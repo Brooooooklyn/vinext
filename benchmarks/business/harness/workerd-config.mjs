@@ -54,6 +54,8 @@ const WORD = 8;
 const STRUCT = 0;
 const LIST = 1;
 const FAR = 2;
+const BYTES = 2;
+const POINTERS = 6;
 const COMPOSITE = 7;
 
 /** Splits an encoded message into its segments. */
@@ -169,6 +171,33 @@ function appendServices(base, extra) {
 
   segments[slot.segment].writeUInt32LE(FAR, slot.word * WORD);
   segments[slot.segment].writeUInt32LE(added, slot.word * WORD + 4);
+  return writeSegments(segments);
+}
+
+/** The config `base` with `v8Flags`, the third pointer of the root struct, set to `flags`. */
+export function addV8Flags(base, flags) {
+  const segments = readSegments(base);
+  const root = follow(segments, 0, 0);
+  if (root.tag.high >>> 16 < 3) throw new Error("The config has no place for v8Flags");
+  const slot = (root.word + (root.tag.high & 0xffff) + 2) * WORD;
+  if (segments[root.segment].readBigUInt64LE(slot) !== 0n) throw new Error("v8Flags are set");
+
+  // The list's landing pad, one pointer per flag, and the texts, which end with a zero byte.
+  const texts = flags.map((flag) => Buffer.from(`${flag}\0`));
+  const words = texts.map((text) => Math.ceil(text.length / WORD));
+  const target = Buffer.alloc((1 + flags.length + words.reduce((a, b) => a + b, 0)) * WORD);
+  target.writeUInt32LE(LIST, 0);
+  target.writeUInt32LE((flags.length << 3) | POINTERS, 4);
+  let at = 1 + flags.length;
+  for (const [index, text] of texts.entries()) {
+    target.writeUInt32LE(((at - (index + 2)) << 2) | LIST, (1 + index) * WORD);
+    target.writeUInt32LE((text.length << 3) | BYTES, (1 + index) * WORD + 4);
+    text.copy(target, at * WORD);
+    at += words[index];
+  }
+  segments.push(target);
+  segments[root.segment].writeUInt32LE(FAR, slot);
+  segments[root.segment].writeUInt32LE(segments.length - 1, slot + 4);
   return writeSegments(segments);
 }
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Price of a million requests of each scenario on both hosts, from what was measured.
 //   node live/cost.mjs results/live.json <Worker run with traces>.json [--json=out.json]
-// Overage prices of December 2026, without plan fees, included amounts and transfer:
+// Overage prices, compared with both price pages on 22 December 2026. Plan fees, included amounts and transfer are left out:
 //   Vercel Pro, iad1: $2.00/M CDN requests, $0.60/M invocations, $0.128 per CPU hour, $0.0106 per GB-hour (2 GB functions)
 //   Workers Paid:     $0.30/M requests (also for each fetch of a cache-enabled entrypoint), $0.02 per million CPU ms,
 //                     R2 class B $0.36/M, Durable Objects $0.15/M. No charge for waiting.

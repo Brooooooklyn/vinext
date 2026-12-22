@@ -23,7 +23,8 @@ node harness/summarise.mjs       # medians over the rounds
 ```
 
 Also: `warmcurve.mjs` (CPU of the 1st, 2nd, ... request of a fresh server), `coldstart.mjs`, `pageweight.mjs`, `profile.mjs`
-(CPU profile of one scenario, for Node.js and workerd alike) and `variant.mjs` (the same app with another checkout of vinext).
+(CPU profile of one scenario, for Node.js and workerd alike), `variant.mjs` (the same app with another checkout of vinext) and
+`v8-flags.mjs` (workerd with other V8 flags).
 
 | Target           | What runs                                                                              |
 | ---------------- | -------------------------------------------------------------------------------------- |
