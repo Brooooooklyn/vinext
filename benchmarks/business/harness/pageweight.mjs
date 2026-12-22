@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-/** What a first visit downloads per page: requests, JS, CSS and HTML, all gzip -6 by this script so server settings do not matter. */
+/** What a first visit downloads per page: requests, JS, CSS and HTML, all gzip -6 by this script so server settings do not matter.
+ *   node harness/pageweight.mjs [--targets=vinext-workerd,next-node] [--out=results/pageweight.json] */
 import { writeFileSync } from "node:fs";
 import { gzipSync } from "node:zlib";
 import { spawn } from "node:child_process";
@@ -12,6 +13,7 @@ const { chromium } = createRequire(import.meta.url)("playwright");
 const { sessionCookie } = await import("./requests.mjs");
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+const arg = (k, d) => process.argv.find((a) => a.startsWith(`--${k}=`))?.slice(k.length + 3) ?? d;
 const PORT = 8500;
 const PAGES = {
   landing: "/",
@@ -30,7 +32,7 @@ await sleep(800);
 const browser = await chromium.launch();
 const rows = [];
 try {
-  for (const target of ["vinext-workerd", "next-node"]) {
+  for (const target of arg("targets", "vinext-workerd,next-node").split(",")) {
     const srv = await startTarget(target, { port: PORT, cpu: 1 });
     try {
       for (const [id, path] of Object.entries(PAGES)) {
@@ -76,5 +78,8 @@ try {
   await browser.close();
   backend.kill();
 }
-writeFileSync(join(root, "results", "pageweight.json"), JSON.stringify(rows, null, 2) + "\n");
+writeFileSync(
+  arg("out", join(root, "results", "pageweight.json")),
+  JSON.stringify(rows, null, 2) + "\n",
+);
 console.table(rows.map((r) => ({ ...r, errors: r.errors.length })));
