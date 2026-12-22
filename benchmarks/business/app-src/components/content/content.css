@@ -1,0 +1,207 @@
+/* Orders, account, login, blog and not-found. Tokens and elements come from styles/globals.css. */
+.content {
+  max-width: 60rem;
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+  gap: var(--space-3);
+  margin-bottom: var(--space-5);
+}
+
+.facts div {
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-m);
+  background: var(--surface);
+}
+
+.facts dt {
+  color: var(--ink-soft);
+  font-size: 0.9rem;
+}
+
+.facts dd {
+  margin: 0;
+  font-size: 1.4rem;
+  font-weight: 600;
+}
+
+/* Orders */
+.order-list {
+  display: grid;
+  gap: var(--space-3);
+  padding: 0;
+  list-style: none;
+}
+
+.order-card {
+  padding: var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-m);
+  background: var(--surface);
+}
+
+.order-card header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+}
+
+.order-card h2 {
+  margin: 0;
+  font: 600 1rem / 1.4 var(--font-body);
+}
+
+.order-card header strong {
+  margin-left: auto;
+}
+
+.order-card ul {
+  margin: var(--space-3) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.order-card ul li {
+  display: grid;
+  grid-template-columns: 1fr auto 8rem;
+  gap: var(--space-3);
+  padding-block: var(--space-2);
+  border-top: 1px solid var(--line);
+}
+
+.order-card ul li span:last-child {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.order-card time,
+.order-sku,
+.order-shipping {
+  color: var(--ink-soft);
+  font-size: 0.9rem;
+}
+
+.order-shipping {
+  margin: var(--space-2) 0 0;
+}
+
+/* Account */
+.account-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr));
+  gap: var(--space-4);
+}
+
+.panel {
+  padding: var(--space-4) var(--space-5);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-m);
+  background: var(--surface);
+}
+
+.panel h2 {
+  font-size: 1.25rem;
+}
+
+.panel dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: var(--space-2) var(--space-4);
+  margin: 0;
+}
+
+.panel dt {
+  color: var(--ink-soft);
+}
+
+.panel dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.panel address {
+  font-style: normal;
+}
+
+.panel ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  padding: 0;
+  list-style: none;
+}
+
+.panel-figure {
+  font-size: 1.4rem;
+  font-weight: 600;
+}
+
+/* Login */
+.login {
+  max-width: 28rem;
+}
+
+.login-form {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.login-error {
+  margin: 0;
+  color: var(--bad);
+}
+
+/* Blog */
+.article-tags {
+  display: flex;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+  padding: 0;
+  list-style: none;
+}
+
+.article-tags li {
+  padding: 0 0.65rem;
+  border-radius: 999px;
+  background: var(--brand-tint);
+  color: var(--brand-dark);
+  font-size: 0.85rem;
+}
+
+.article-toc {
+  margin-bottom: var(--space-5);
+  padding: var(--space-3) var(--space-4);
+  border-left: 3px solid var(--line-strong);
+}
+
+.article-toc ol {
+  margin: 0;
+}
+
+.prose {
+  max-width: 45rem;
+  font-size: 1.05rem;
+}
+
+.prose h2 {
+  margin-top: var(--space-6);
+  scroll-margin-top: 5rem;
+}
+
+.prose pre {
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-m);
+  font: 0.875rem / 1.55 var(--font-mono);
+}
+
+.prose blockquote {
+  margin: var(--space-5) 0;
+  padding-left: var(--space-4);
+  border-left: 3px solid var(--accent);
+  color: var(--ink-soft);
+}

@@ -1,0 +1,144 @@
+{
+  "vinext-workerd": {
+    "builtAt": "2026-12-22T13:58:15.916Z",
+    "command": "npx vite build",
+    "wallSeconds": 7.805,
+    "cpuSeconds": 13.799,
+    "server": {
+      "files": 213,
+      "bytes": 4782422,
+      "gzip": 1737500
+    },
+    "client": {
+      "files": 57,
+      "bytes": 767163,
+      "gzip": 237053,
+      "js": {
+        "files": 38,
+        "bytes": 697891,
+        "gzip": 223349
+      },
+      "css": {
+        "files": 5,
+        "bytes": 19568,
+        "gzip": 5845
+      }
+    }
+  },
+  "vinext-node": {
+    "builtAt": "2026-12-22T13:58:24.095Z",
+    "command": "npx vite build",
+    "wallSeconds": 7.521,
+    "cpuSeconds": 12.595,
+    "server": {
+      "files": 3456,
+      "bytes": 71419175,
+      "gzip": 23295165
+    },
+    "client": {
+      "files": 55,
+      "bytes": 779840,
+      "gzip": 239937,
+      "js": {
+        "files": 38,
+        "bytes": 697891,
+        "gzip": 223349
+      },
+      "css": {
+        "files": 5,
+        "bytes": 32459,
+        "gzip": 8952
+      }
+    }
+  },
+  "next-node": {
+    "builtAt": "2026-12-22T13:58:32.869Z",
+    "command": "npx next build",
+    "wallSeconds": 6.209,
+    "cpuSeconds": 19.577,
+    "server": {
+      "files": 1859,
+      "bytes": 58622966,
+      "gzip": 18558740
+    },
+    "client": {
+      "files": 42,
+      "bytes": 1080264,
+      "gzip": 343843,
+      "js": {
+        "files": 29,
+        "bytes": 1058153,
+        "gzip": 336093
+      },
+      "css": {
+        "files": 5,
+        "bytes": 19568,
+        "gzip": 5845
+      }
+    }
+  },
+  "next-vercel-fn": {
+    "builtAt": "2026-12-22T13:58:43.638Z",
+    "command": "vercel build --prod --yes",
+    "wallSeconds": 7.322,
+    "cpuSeconds": 20.729,
+    "server": {
+      "files": 1628,
+      "bytes": 58328971,
+      "gzip": 19689174
+    },
+    "client": {
+      "files": 43,
+      "bytes": 1093671,
+      "gzip": 346030,
+      "js": {
+        "files": 29,
+        "bytes": 1058153,
+        "gzip": 336089
+      },
+      "css": {
+        "files": 5,
+        "bytes": 19568,
+        "gzip": 5845
+      }
+    },
+    "functions": [
+      {
+        "name": "_global-error.func",
+        "files": 362,
+        "bytes": 5608015,
+        "gzip": 1412591
+      },
+      {
+        "name": "_middleware.func",
+        "files": 98,
+        "bytes": 817604,
+        "gzip": 231915
+      },
+      {
+        "name": "isr-hot/products/[id].func",
+        "files": 247,
+        "bytes": 5126583,
+        "gzip": 1252416
+      },
+      {
+        "name": "api/bff/home.func",
+        "files": 369,
+        "bytes": 37633648,
+        "gzip": 14626033
+      },
+      {
+        "name": "api/legacy/cart.func",
+        "files": 244,
+        "bytes": 5062544,
+        "gzip": 1219890
+      },
+      {
+        "name": "legacy/products/[id].func",
+        "files": 308,
+        "bytes": 4080577,
+        "gzip": 946329
+      }
+    ]
+  }
+}

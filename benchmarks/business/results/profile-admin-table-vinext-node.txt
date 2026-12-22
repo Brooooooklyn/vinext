@@ -1,0 +1,46 @@
+Debugger listening on ws://127.0.0.1:9330/7dc11f5b-072c-4110-a88a-e701def024f9
+For help, see: https://nodejs.org/learn/getting-started/debugging
+Debugger attached.
+Debugger ending on ws://127.0.0.1:9330/7dc11f5b-072c-4110-a88a-e701def024f9
+For help, see: https://nodejs.org/learn/getting-started/debugging
+vinext-node admin-table: 121 requests, {"200":121}, sampled busy 67.58 ms/request
+ 24.7%  16683 us  (garbage collector) :0:0
+ 10.5%   7074 us  eo static/framework%7Eindex%7Epage%7Epage%7Epage%7Epage%7Epage%7Epage%7Epage%7Epage%7Elayout%7Epage%7Enot-found%7Epage%7Epage%7Epage%7Eactions-D8F2IGM8.js:13:44
+  9.0%   6089 us  at ssr/index.js:1:40513
+  6.0%   4033 us  oa static/framework%7Eindex%7Epage%7Epage%7Epage%7Epage%7Epage%7Epage%7Epage%7Epage%7Elayout%7Epage%7Enot-found%7Epage%7Epage%7Epage%7Eactions-D8F2IGM8.js:10:2662
+  4.8%   3256 us  ot ssr/index.js:1:40571
+  4.5%   3073 us  so static/framework%7Eindex%7Epage%7Epage%7Epage%7Epage%7Epage%7Epage%7Epage%7Epage%7Elayout%7Epage%7Enot-found%7Epage%7Epage%7Epage%7Eactions-D8F2IGM8.js:18:1327
+  3.3%   2201 us  writeChunk cjs/react-dom-server.node.production.js:58:20
+  2.6%   1750 us  l static/format-CGLs9KSo.js:1:479
+  1.6%   1084 us  encodeInto :0:0
+  1.6%   1080 us  c ssr/index.js:1:87766
+  1.3%    890 us  (program) :0:0
+  0.9%    614 us  escapeTextForBrowser cjs/react-dom-server.node.production.js:250:30
+  0.9%    611 us  #encodeInto node:internal/encoding:365:14
+  0.8%    553 us  pushAttribute cjs/react-dom-server.node.production.js:877:23
+  0.8%    529 us  a static/framework%7Eindex%7Epage%7Epage%7Epage%7Epage%7Epage%7Epage%7Epage%7Epage%7Elayout%7Epage%7Enot-found%7Epage%7Epage%7Epage%7Eroute-CJhyMR2M.js:1:542
+  0.8%    512 us  a static/format-CGLs9KSo.js:1:397
+  0.7%    457 us  r ssr/index.js:1:41878
+  0.7%    441 us  pushStartInstance cjs/react-dom-server.node.production.js:1310:27
+  0.6%    428 us  byteLengthOfChunk cjs/react-dom-server.node.production.js:143:27
+  0.6%    422 us  renderElement cjs/react-dom-server.node.production.js:4888:23
+  0.6%    401 us  (anonymous) static/page-BYgxswlX.js:1:1082
+  0.6%    395 us  (anonymous) :0:0
+  0.6%    385 us  retryNode cjs/react-dom-server.node.production.js:5632:19
+  0.6%    379 us  iu ssr/index.js:1:76052
+  0.5%    368 us  ia static/framework%7Eindex%7Epage%7Epage%7Epage%7Epage%7Epage%7Epage%7Epage%7Epage%7Elayout%7Epage%7Enot-found%7Epage%7Epage%7Epage%7Eactions-D8F2IGM8.js:10:2152
+  0.5%    321 us  flushSubtree cjs/react-dom-server.node.production.js:6946:22
+  0.5%    321 us  writev :0:0
+  0.5%    317 us  de static/framework%7Eindex%7Epage%7Epage%7Epage%7Epage%7Epage%7Epage%7Epage%7Epage%7Elayout%7Epage%7Enot-found%7Epage%7Epage%7Epage%7Eactions-D8F2IGM8.js:1:3738
+  0.5%    312 us  pushStartGenericElement cjs/react-dom-server.node.production.js:1271:33
+  0.4%    269 us  ye ssr/index.js:1:33893
+  0.4%    255 us  renderNodeDestructive cjs/react-dom-server.node.production.js:5622:31
+  0.4%    238 us  lo static/framework%7Eindex%7Epage%7Epage%7Epage%7Epage%7Epage%7Epage%7Epage%7Epage%7Elayout%7Epage%7Enot-found%7Epage%7Epage%7Epage%7Eactions-D8F2IGM8.js:19:144
+  0.3%    202 us  ea static/framework%7Eindex%7Epage%7Epage%7Epage%7Epage%7Epage%7Epage%7Epage%7Epage%7Elayout%7Epage%7Enot-found%7Epage%7Epage%7Epage%7Eactions-D8F2IGM8.js:10:784
+  0.3%    198 us  l static/page-BYgxswlX.js:1:375
+  0.3%    183 us  oe static/framework%7Eindex%7Epage%7Epage%7Epage%7Epage%7Epage%7Epage%7Epage%7Epage%7Elayout%7Epage%7Enot-found%7Epage%7Epage%7Epage%7Eactions-D8F2IGM8.js:1:3453
+  0.3%    179 us  pushStringAttribute cjs/react-dom-server.node.production.js:791:29
+  0.2%    165 us  pushTreeContext cjs/react-dom-server.node.production.js:3430:25
+  0.2%    164 us  endChunkForTag cjs/react-dom-server.node.production.js:2379:24
+  0.2%    164 us  startChunkForTag cjs/react-dom-server.node.production.js:1300:26
+  0.2%    155 us  finishedSegment cjs/react-dom-server.node.production.js:6514:25

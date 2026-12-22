@@ -1,0 +1,63 @@
+# Business scenarios: vinext on workerd against Next.js on Node.js and Vercel
+
+One Next.js app with 26 common requests (storefront, back office, accounts, content, APIs), built unchanged with vinext and with
+Next.js, and measured in two ways:
+
+- **Local** (`harness/`): each server is one process on one CPU core. Measures CPU time per request, throughput, time in the server,
+  cold start, page weight and memory.
+- **Hosted** (`live/`): the same app on Vercel and on Cloudflare Workers, a few thousand requests in total, one at a time. Measures
+  CPU time and waiting _inside_ the servers. It is not a load test: Vercel allows those only on Enterprise plans.
+
+## Local
+
+Needs Linux with 4 CPUs, Postgres and pgbouncer, `wrk`, `oha` and Node.js 24 and 26 in `/opt/nodes`.
+
+```sh
+node harness/setup.mjs           # packs vinext from this repository, installs the projects in targets/
+node harness/build.mjs           # builds the four targets
+node harness/capture.mjs         # records the client navigation and the Server Action in a browser
+node harness/browsercheck.mjs    # every page works in a browser
+node harness/parity.mjs          # the targets do the same work
+node harness/bench.mjs --round=1 --out=results/local.jsonl     # repeat for rounds 2, 3, ...
+node harness/summarise.mjs       # medians over the rounds
+```
+
+Also: `warmcurve.mjs` (CPU of the 1st, 2nd, ... request of a fresh server), `coldstart.mjs`, `pageweight.mjs`, `profile.mjs`
+(CPU profile of one scenario, for Node.js and workerd alike) and `variant.mjs` (the same app with another checkout of vinext).
+
+| Target           | What runs                                                                              |
+| ---------------- | -------------------------------------------------------------------------------------- |
+| `vinext-workerd` | `workerd serve`, one isolate with the 128 MB limit of Workers, never `--multithreaded` |
+| `vinext-node`    | vinext's standalone Node.js server                                                     |
+| `next-node`      | Next.js standalone server                                                              |
+| `next-vercel-fn` | the functions of `vercel build` behind a small local launcher; not in the main table   |
+
+The server runs on CPU 1, the load generator on CPU 2, the mock API and the database on CPU 3. Nothing else may use the machine.
+
+## Hosted
+
+`live/prepare.mjs` makes the two projects and `live/state.json` (names and account, not committed). Deploy them, then:
+
+```sh
+node live/measure.mjs --target=next           # stops at 10,000 requests per host over all runs
+node live/measure.mjs --target=vinextEast
+node live/collect.mjs results/<run>.json      # downloads the Workers logs and traces of that run
+node live/analyse.mjs --next=... --cpu=... --waits=...
+node live/cost.mjs results/live.json results/<run with traces>.json
+```
+
+CPU time on Vercel is the process's own counter, read before and after each scenario. On Workers it is `cpuTimeMs` of the Worker and
+its cache Workers. Tracing is off when CPU is measured, and a second run with tracing on shows what a request waits for.
+
+## What to know before quoting a number
+
+- `app-src/` has no code for one framework only, except `lib/db.ts`: a pool on Node.js, one connection per request on workerd.
+- Locally, workerd is the npm release named in `harness/package.json`, and pgbouncer stands in for Hyperdrive.
+- vinext renders 57 pages fewer at build time than Next.js, so build times are not comparable.
+- Compression is off everywhere. Next.js also computes ETags, vinext does not.
+- `og-image` on `vinext-node` uses native `sharp`, the others a WebAssembly renderer: not comparable.
+- `isr-churn` depends on time as well as on requests: compare the calls to the mock API too.
+- Local cached pages come from memory. On Vercel the CDN answers them, and on Workers the Response Store does.
+- Over 128 MB, workerd stops the isolate with everything in flight; Cloudflare lets those requests finish. So `admin-table` runs with
+  8 connections.
+- Not covered: image optimisation, Partial Prerendering and Cache Components.

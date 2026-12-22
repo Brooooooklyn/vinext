@@ -1,0 +1,4657 @@
+{
+  "at": "2026-12-22T14:28:01.519Z",
+  "reference": "next-node",
+  "cells": [
+    {
+      "scenario": "landing",
+      "target": "next-node",
+      "request": "GET /",
+      "statuses": "200",
+      "status": 200,
+      "contentType": "text/html; charset=utf-8",
+      "bytes": 42069,
+      "upstream": {
+        "total": 0,
+        "calls": {}
+      },
+      "headers": {
+        "cache-control": "s-maxage=31536000",
+        "x-nextjs-cache": "HIT",
+        "vary": "rsc, next-router-state-tree, next-router-prefetch, next-router-segment-prefetch, Accept-Encoding"
+      },
+      "cookies": [],
+      "textCharacters": 4382,
+      "checks": {
+        "status": {
+          "ok": true
+        },
+        "success": {
+          "ok": true
+        },
+        "content type": {
+          "ok": true
+        },
+        "cookies": {
+          "ok": true
+        },
+        "upstream calls": {
+          "ok": true
+        },
+        "text": {
+          "ok": true
+        },
+        "title": {
+          "ok": true
+        },
+        "has text": {
+          "ok": true
+        }
+      },
+      "result": "same"
+    },
+    {
+      "scenario": "isr-product",
+      "target": "next-node",
+      "request": "GET /isr/products/42",
+      "statuses": "200",
+      "status": 200,
+      "contentType": "text/html; charset=utf-8",
+      "bytes": 73599,
+      "upstream": {
+        "total": 0,
+        "calls": {}
+      },
+      "headers": {
+        "cache-control": "s-maxage=3600, stale-while-revalidate=31532400",
+        "x-nextjs-cache": "HIT",
+        "vary": "rsc, next-router-state-tree, next-router-prefetch, next-router-segment-prefetch, Accept-Encoding"
+      },
+      "cookies": [],
+      "textCharacters": 7136,
+      "checks": {
+        "status": {
+          "ok": true
+        },
+        "success": {
+          "ok": true
+        },
+        "content type": {
+          "ok": true
+        },
+        "cookies": {
+          "ok": true
+        },
+        "upstream calls": {
+          "ok": true
+        },
+        "text": {
+          "ok": true
+        },
+        "title": {
+          "ok": true
+        },
+        "has text": {
+          "ok": true
+        },
+        "cache hit": {
+          "ok": true
+        }
+      },
+      "result": "same"
+    },
+    {
+      "scenario": "isr-churn",
+      "target": "next-node",
+      "request": "GET /isr-hot/products/7",
+      "statuses": "200",
+      "status": 200,
+      "contentType": "text/html; charset=utf-8",
+      "bytes": 73980,
+      "upstream": {
+        "total": 3,
+        "calls": {
+          "GET /products/:id": 1,
+          "GET /products/:id/reviews": 1,
+          "GET /products/:id/related": 1
+        }
+      },
+      "headers": {
+        "cache-control": "s-maxage=1, stale-while-revalidate=31535999",
+        "x-nextjs-cache": "STALE",
+        "vary": "rsc, next-router-state-tree, next-router-prefetch, next-router-segment-prefetch, Accept-Encoding"
+      },
+      "cookies": [],
+      "textCharacters": 7066,
+      "checks": {
+        "status": {
+          "ok": true
+        },
+        "success": {
+          "ok": true
+        },
+        "content type": {
+          "ok": true
+        },
+        "cookies": {
+          "ok": true
+        },
+        "upstream calls": {
+          "ok": true
+        },
+        "text": {
+          "ok": true
+        },
+        "title": {
+          "ok": true
+        },
+        "has text": {
+          "ok": true
+        }
+      },
+      "result": "same"
+    },
+    {
+      "scenario": "product-ssr",
+      "target": "next-node",
+      "request": "GET /products/42",
+      "statuses": "200",
+      "status": 200,
+      "contentType": "text/html; charset=utf-8",
+      "bytes": 72804,
+      "upstream": {
+        "total": 3,
+        "calls": {
+          "GET /products/:id": 1,
+          "GET /products/:id/reviews": 1,
+          "GET /products/:id/related": 1
+        }
+      },
+      "headers": {
+        "cache-control": "private, no-cache, no-store, max-age=0, must-revalidate",
+        "vary": "rsc, next-router-state-tree, next-router-prefetch, next-router-segment-prefetch, Accept-Encoding"
+      },
+      "cookies": [],
+      "textCharacters": 7175,
+      "checks": {
+        "status": {
+          "ok": true
+        },
+        "success": {
+          "ok": true
+        },
+        "content type": {
+          "ok": true
+        },
+        "cookies": {
+          "ok": true
+        },
+        "upstream calls": {
+          "ok": true
+        },
+        "text": {
+          "ok": true
+        },
+        "title": {
+          "ok": true
+        },
+        "has text": {
+          "ok": true
+        }
+      },
+      "result": "same"
+    },
+    {
+      "scenario": "product-cached",
+      "target": "next-node",
+      "request": "GET /cached/products/42",
+      "statuses": "200",
+      "status": 200,
+      "contentType": "text/html; charset=utf-8",
+      "bytes": 73238,
+      "upstream": {
+        "total": 0,
+        "calls": {}
+      },
+      "headers": {
+        "cache-control": "private, no-cache, no-store, max-age=0, must-revalidate",
+        "vary": "rsc, next-router-state-tree, next-router-prefetch, next-router-segment-prefetch, Accept-Encoding"
+      },
+      "cookies": [],
+      "textCharacters": 7175,
+      "checks": {
+        "status": {
+          "ok": true
+        },
+        "success": {
+          "ok": true
+        },
+        "content type": {
+          "ok": true
+        },
+        "cookies": {
+          "ok": true
+        },
+        "upstream calls": {
+          "ok": true
+        },
+        "text": {
+          "ok": true
+        },
+        "title": {
+          "ok": true
+        },
+        "has text": {
+          "ok": true
+        }
+      },
+      "result": "same"
+    },
+    {
+      "scenario": "listing",
+      "target": "next-node",
+      "request": "GET /category/shoes?page=2&sort=price",
+      "statuses": "200",
+      "status": 200,
+      "contentType": "text/html; charset=utf-8",
+      "bytes": 125834,
+      "upstream": {
+        "total": 1,
+        "calls": {
+          "GET /category/:slug": 1
+        }
+      },
+      "headers": {
+        "cache-control": "private, no-cache, no-store, max-age=0, must-revalidate",
+        "vary": "rsc, next-router-state-tree, next-router-prefetch, next-router-segment-prefetch, Accept-Encoding"
+      },
+      "cookies": [],
+      "textCharacters": 5859,
+      "checks": {
+        "status": {
+          "ok": true
+        },
+        "success": {
+          "ok": true
+        },
+        "content type": {
+          "ok": true
+        },
+        "cookies": {
+          "ok": true
+        },
+        "upstream calls": {
+          "ok": true
+        },
+        "text": {
+          "ok": true
+        },
+        "title": {
+          "ok": true
+        },
+        "has text": {
+          "ok": true
+        }
+      },
+      "result": "same"
+    },
+    {
+      "scenario": "rsc-nav",
+      "target": "next-node",
+      "request": "GET /category/shoes?page=2&sort=price&_rsc=SJ0ABXzmYpTA5Ah1",
+      "statuses": "200",
+      "status": 200,
+      "contentType": "text/x-component",
+      "bytes": 58044,
+      "upstream": {
+        "total": 1,
+        "calls": {
+          "GET /category/:slug": 1
+        }
+      },
+      "headers": {
+        "cache-control": "private, no-cache, no-store, max-age=0, must-revalidate",
+        "vary": "rsc, next-router-state-tree, next-router-prefetch, next-router-segment-prefetch, Accept-Encoding"
+      },
+      "cookies": [],
+      "rsc": {
+        "skus": "SHO-00249 SHO-01137 SHO-00681 SHO-00297 SHO-00841 SHO-01249 SHO-01113 SHO-00633 SHO-00217 SHO-01681 SHO-01737 SHO-00617 SHO-01313 SHO-01657 SHO-00057 SHO-01593 SHO-01913 SHO-01497 SHO-00537 SHO-01473 SHO-01569 SHO-01401 SHO-00713 SHO-01553 SHO-00321 SHO-00193 SHO-00329 SHO-00425 SHO-00593 SHO-01585 SHO-00545 SHO-01377 SHO-01033 SHO-01177 SHO-00825 SHO-00073 SHO-00705 SHO-00697 SHO-01265 SHO-00233 SHO-01961 SHO-00489 SHO-00641 SHO-00777 SHO-00945 SHO-01889 SHO-00793 SHO-01529",
+        "summary": true
+      },
+      "checks": {
+        "status": {
+          "ok": true
+        },
+        "success": {
+          "ok": true
+        },
+        "content type": {
+          "ok": true
+        },
+        "cookies": {
+          "ok": true
+        },
+        "upstream calls": {
+          "ok": true
+        },
+        "products in RSC payload": {
+          "ok": true
+        },
+        "all 48 products": {
+          "ok": true
+        }
+      },
+      "result": "same"
+    },
+    {
+      "scenario": "server-action",
+      "target": "next-node",
+      "request": "POST /category/shoes?page=2&sort=price",
+      "statuses": "200",
+      "status": 200,
+      "contentType": "text/x-component",
+      "bytes": 63376,
+      "upstream": {
+        "total": 1,
+        "calls": {
+          "GET /category/:slug": 1
+        }
+      },
+      "headers": {
+        "cache-control": "no-cache, no-store, max-age=0, must-revalidate",
+        "vary": "rsc, next-router-state-tree, next-router-prefetch, next-router-segment-prefetch, Accept-Encoding"
+      },
+      "cookies": ["cart=SHO-00249.1; expires=<date>; max-age=2592000; path=/; samesite=lax"],
+      "rsc": {
+        "skus": "SHO-00249 SHO-01137 SHO-00681 SHO-00297 SHO-00841 SHO-01249 SHO-01113 SHO-00633 SHO-00217 SHO-01681 SHO-01737 SHO-00617 SHO-01313 SHO-01657 SHO-00057 SHO-01593 SHO-01913 SHO-01497 SHO-00537 SHO-01473 SHO-01569 SHO-01401 SHO-00713 SHO-01553 SHO-00321 SHO-00193 SHO-00329 SHO-00425 SHO-00593 SHO-01585 SHO-00545 SHO-01377 SHO-01033 SHO-01177 SHO-00825 SHO-00073 SHO-00705 SHO-00697 SHO-01265 SHO-00233 SHO-01961 SHO-00489 SHO-00641 SHO-00777 SHO-00945 SHO-01889 SHO-00793 SHO-01529",
+        "summary": true
+      },
+      "result": "same",
+      "checks": {
+        "status": {
+          "ok": true
+        },
+        "success": {
+          "ok": true
+        },
+        "content type": {
+          "ok": true
+        },
+        "cookies": {
+          "ok": true
+        },
+        "upstream calls": {
+          "ok": true
+        },
+        "products in RSC payload": {
+          "ok": true
+        },
+        "action result": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "scenario": "admin-table",
+      "target": "next-node",
+      "request": "GET /admin/orders?rows=500",
+      "statuses": "200",
+      "status": 200,
+      "contentType": "text/html; charset=utf-8",
+      "bytes": 656824,
+      "upstream": {
+        "total": 0,
+        "calls": {}
+      },
+      "headers": {
+        "cache-control": "private, no-cache, no-store, max-age=0, must-revalidate",
+        "vary": "rsc, next-router-state-tree, next-router-prefetch, next-router-segment-prefetch, Accept-Encoding"
+      },
+      "cookies": [],
+      "textCharacters": 39961,
+      "checks": {
+        "status": {
+          "ok": true
+        },
+        "success": {
+          "ok": true
+        },
+        "content type": {
+          "ok": true
+        },
+        "cookies": {
+          "ok": true
+        },
+        "upstream calls": {
+          "ok": true
+        },
+        "text": {
+          "ok": true
+        },
+        "title": {
+          "ok": true
+        },
+        "has text": {
+          "ok": true
+        }
+      },
+      "result": "same"
+    },
+    {
+      "scenario": "dashboard",
+      "target": "next-node",
+      "request": "GET /dashboard",
+      "statuses": "200",
+      "status": 200,
+      "contentType": "text/html; charset=utf-8",
+      "bytes": 53495,
+      "upstream": {
+        "total": 4,
+        "calls": {
+          "GET /widget/revenue": 1,
+          "GET /widget/orders": 1,
+          "GET /widget/traffic": 1,
+          "GET /widget/alerts": 1
+        }
+      },
+      "headers": {
+        "cache-control": "private, no-cache, no-store, max-age=0, must-revalidate",
+        "vary": "rsc, next-router-state-tree, next-router-prefetch, next-router-segment-prefetch, Accept-Encoding"
+      },
+      "cookies": [],
+      "textCharacters": 2578,
+      "timing": {
+        "firstByte": 6.7,
+        "revenue": 28.4,
+        "orders": 58.7,
+        "traffic": 109.3,
+        "alerts": 158.3
+      },
+      "checks": {
+        "status": {
+          "ok": true
+        },
+        "success": {
+          "ok": true
+        },
+        "content type": {
+          "ok": true
+        },
+        "cookies": {
+          "ok": true
+        },
+        "upstream calls": {
+          "ok": true
+        },
+        "text": {
+          "ok": true
+        },
+        "title": {
+          "ok": true
+        },
+        "has text": {
+          "ok": true
+        },
+        "revenue streams": {
+          "ok": true
+        },
+        "orders streams": {
+          "ok": true
+        },
+        "traffic streams": {
+          "ok": true
+        },
+        "alerts streams": {
+          "ok": true
+        },
+        "shell comes first": {
+          "ok": true
+        }
+      },
+      "result": "same"
+    },
+    {
+      "scenario": "orders-db",
+      "target": "next-node",
+      "request": "GET /orders",
+      "statuses": "200",
+      "status": 200,
+      "contentType": "text/html; charset=utf-8",
+      "bytes": 123947,
+      "upstream": {
+        "total": 0,
+        "calls": {}
+      },
+      "headers": {
+        "cache-control": "private, no-cache, no-store, max-age=0, must-revalidate",
+        "vary": "rsc, next-router-state-tree, next-router-prefetch, next-router-segment-prefetch, Accept-Encoding"
+      },
+      "cookies": [],
+      "textCharacters": 9560,
+      "checks": {
+        "status": {
+          "ok": true
+        },
+        "success": {
+          "ok": true
+        },
+        "content type": {
+          "ok": true
+        },
+        "cookies": {
+          "ok": true
+        },
+        "upstream calls": {
+          "ok": true
+        },
+        "text": {
+          "ok": true
+        },
+        "title": {
+          "ok": true
+        },
+        "has text": {
+          "ok": true
+        }
+      },
+      "result": "same"
+    },
+    {
+      "scenario": "account",
+      "target": "next-node",
+      "request": "GET /account",
+      "statuses": "200",
+      "status": 200,
+      "contentType": "text/html; charset=utf-8",
+      "bytes": 17505,
+      "upstream": {
+        "total": 1,
+        "calls": {
+          "GET /user/:id": 1
+        }
+      },
+      "headers": {
+        "cache-control": "private, no-cache, no-store, max-age=0, must-revalidate",
+        "vary": "rsc, next-router-state-tree, next-router-prefetch, next-router-segment-prefetch, Accept-Encoding"
+      },
+      "cookies": [],
+      "textCharacters": 818,
+      "checks": {
+        "status": {
+          "ok": true
+        },
+        "success": {
+          "ok": true
+        },
+        "content type": {
+          "ok": true
+        },
+        "cookies": {
+          "ok": true
+        },
+        "upstream calls": {
+          "ok": true
+        },
+        "text": {
+          "ok": true
+        },
+        "title": {
+          "ok": true
+        },
+        "has text": {
+          "ok": true
+        }
+      },
+      "result": "same"
+    },
+    {
+      "scenario": "account-redirect",
+      "target": "next-node",
+      "request": "GET /account",
+      "statuses": "307",
+      "status": 307,
+      "contentType": "none",
+      "bytes": 6,
+      "upstream": {
+        "total": 0,
+        "calls": {}
+      },
+      "headers": {},
+      "cookies": [],
+      "location": "/login",
+      "checks": {
+        "status": {
+          "ok": true
+        },
+        "success": {
+          "ok": true
+        },
+        "content type": {
+          "ok": true
+        },
+        "cookies": {
+          "ok": true
+        },
+        "upstream calls": {
+          "ok": true
+        },
+        "location": {
+          "ok": true
+        }
+      },
+      "result": "same"
+    },
+    {
+      "scenario": "api-login",
+      "target": "next-node",
+      "request": "POST /api/login",
+      "statuses": "200",
+      "status": 200,
+      "contentType": "application/json",
+      "bytes": 64,
+      "upstream": {
+        "total": 0,
+        "calls": {}
+      },
+      "headers": {
+        "vary": "rsc, next-router-state-tree, next-router-prefetch, next-router-segment-prefetch, Accept-Encoding"
+      },
+      "cookies": [
+        "expires=<date>; httponly; max-age=604800; path=/; samesite=lax; session=<token>"
+      ],
+      "checks": {
+        "status": {
+          "ok": true
+        },
+        "success": {
+          "ok": true
+        },
+        "content type": {
+          "ok": true
+        },
+        "cookies": {
+          "ok": true
+        },
+        "upstream calls": {
+          "ok": true
+        },
+        "JSON": {
+          "ok": true
+        }
+      },
+      "result": "same"
+    },
+    {
+      "scenario": "blog",
+      "target": "next-node",
+      "request": "GET /blog/hello-world",
+      "statuses": "200",
+      "status": 200,
+      "contentType": "text/html; charset=utf-8",
+      "bytes": 75723,
+      "upstream": {
+        "total": 1,
+        "calls": {
+          "GET /cms/:slug": 1
+        }
+      },
+      "headers": {
+        "cache-control": "private, no-cache, no-store, max-age=0, must-revalidate",
+        "vary": "rsc, next-router-state-tree, next-router-prefetch, next-router-segment-prefetch, Accept-Encoding"
+      },
+      "cookies": [],
+      "textCharacters": 11545,
+      "checks": {
+        "status": {
+          "ok": true
+        },
+        "success": {
+          "ok": true
+        },
+        "content type": {
+          "ok": true
+        },
+        "cookies": {
+          "ok": true
+        },
+        "upstream calls": {
+          "ok": true
+        },
+        "text": {
+          "ok": true
+        },
+        "title": {
+          "ok": true
+        },
+        "has text": {
+          "ok": true
+        }
+      },
+      "result": "same"
+    },
+    {
+      "scenario": "og-image",
+      "target": "next-node",
+      "request": "GET /api/og?title=Hello",
+      "statuses": "200",
+      "status": 200,
+      "contentType": "image/png",
+      "bytes": 140509,
+      "upstream": {
+        "total": 0,
+        "calls": {}
+      },
+      "headers": {
+        "cache-control": "public, max-age=0, must-revalidate",
+        "vary": "rsc, next-router-state-tree, next-router-prefetch, next-router-segment-prefetch"
+      },
+      "cookies": [],
+      "image": "1200x630",
+      "checks": {
+        "status": {
+          "ok": true
+        },
+        "success": {
+          "ok": true
+        },
+        "content type": {
+          "ok": true
+        },
+        "cookies": {
+          "ok": true
+        },
+        "upstream calls": {
+          "ok": true
+        },
+        "image size": {
+          "ok": true
+        }
+      },
+      "result": "same"
+    },
+    {
+      "scenario": "api-json",
+      "target": "next-node",
+      "request": "GET /api/products?limit=50&q=shoe",
+      "statuses": "200",
+      "status": 200,
+      "contentType": "application/json",
+      "bytes": 18709,
+      "upstream": {
+        "total": 0,
+        "calls": {}
+      },
+      "headers": {
+        "vary": "rsc, next-router-state-tree, next-router-prefetch, next-router-segment-prefetch, Accept-Encoding"
+      },
+      "cookies": [],
+      "checks": {
+        "status": {
+          "ok": true
+        },
+        "success": {
+          "ok": true
+        },
+        "content type": {
+          "ok": true
+        },
+        "cookies": {
+          "ok": true
+        },
+        "upstream calls": {
+          "ok": true
+        },
+        "JSON": {
+          "ok": true
+        }
+      },
+      "result": "same"
+    },
+    {
+      "scenario": "api-order",
+      "target": "next-node",
+      "request": "POST /api/orders",
+      "statuses": "201",
+      "status": 201,
+      "contentType": "application/json",
+      "bytes": 1493,
+      "upstream": {
+        "total": 0,
+        "calls": {}
+      },
+      "headers": {
+        "vary": "rsc, next-router-state-tree, next-router-prefetch, next-router-segment-prefetch, Accept-Encoding"
+      },
+      "cookies": [],
+      "location": "/api/orders/<uuid>",
+      "checks": {
+        "status": {
+          "ok": true
+        },
+        "success": {
+          "ok": true
+        },
+        "content type": {
+          "ok": true
+        },
+        "cookies": {
+          "ok": true
+        },
+        "upstream calls": {
+          "ok": true
+        },
+        "location": {
+          "ok": true
+        },
+        "JSON": {
+          "ok": true
+        }
+      },
+      "result": "same"
+    },
+    {
+      "scenario": "api-webhook",
+      "target": "next-node",
+      "request": "POST /api/webhooks/payment",
+      "statuses": "200",
+      "status": 200,
+      "contentType": "application/json",
+      "bytes": 142,
+      "upstream": {
+        "total": 0,
+        "calls": {}
+      },
+      "headers": {
+        "vary": "rsc, next-router-state-tree, next-router-prefetch, next-router-segment-prefetch, Accept-Encoding"
+      },
+      "cookies": [],
+      "checks": {
+        "status": {
+          "ok": true
+        },
+        "success": {
+          "ok": true
+        },
+        "content type": {
+          "ok": true
+        },
+        "cookies": {
+          "ok": true
+        },
+        "upstream calls": {
+          "ok": true
+        },
+        "JSON": {
+          "ok": true
+        }
+      },
+      "result": "same"
+    },
+    {
+      "scenario": "api-bff",
+      "target": "next-node",
+      "request": "GET /api/bff/home",
+      "statuses": "200",
+      "status": 200,
+      "contentType": "application/json",
+      "bytes": 4591,
+      "upstream": {
+        "total": 5,
+        "calls": {
+          "GET /products/:id": 1,
+          "GET /products/:id/related": 1,
+          "GET /user/:id": 1,
+          "GET /category/:slug": 1,
+          "GET /cms/:slug": 1
+        }
+      },
+      "headers": {
+        "vary": "rsc, next-router-state-tree, next-router-prefetch, next-router-segment-prefetch, Accept-Encoding"
+      },
+      "cookies": [],
+      "checks": {
+        "status": {
+          "ok": true
+        },
+        "success": {
+          "ok": true
+        },
+        "content type": {
+          "ok": true
+        },
+        "cookies": {
+          "ok": true
+        },
+        "upstream calls": {
+          "ok": true
+        },
+        "JSON": {
+          "ok": true
+        }
+      },
+      "result": "same"
+    },
+    {
+      "scenario": "api-chat",
+      "target": "next-node",
+      "request": "GET /api/chat?tokens=50",
+      "statuses": "200",
+      "status": 200,
+      "contentType": "text/event-stream; charset=utf-8",
+      "bytes": 8413,
+      "upstream": {
+        "total": 0,
+        "calls": {}
+      },
+      "headers": {
+        "cache-control": "no-cache, no-transform",
+        "vary": "rsc, next-router-state-tree, next-router-prefetch, next-router-segment-prefetch"
+      },
+      "cookies": [],
+      "timing": {
+        "events": 50,
+        "firstEvent": 24.7,
+        "lastEvent": 1022.2,
+        "medianGap": 20.5,
+        "maxGap": 23.8,
+        "bodyChunks": 50
+      },
+      "checks": {
+        "status": {
+          "ok": true
+        },
+        "success": {
+          "ok": true
+        },
+        "content type": {
+          "ok": true
+        },
+        "cookies": {
+          "ok": true
+        },
+        "upstream calls": {
+          "ok": true
+        },
+        "JSON": {
+          "ok": true
+        },
+        "50 events, one by one": {
+          "ok": true
+        },
+        "lasts about 1 s": {
+          "ok": true
+        }
+      },
+      "result": "same"
+    },
+    {
+      "scenario": "api-csv",
+      "target": "next-node",
+      "request": "GET /api/export?rows=20000",
+      "statuses": "200",
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "bytes": 1903897,
+      "upstream": {
+        "total": 0,
+        "calls": {}
+      },
+      "headers": {
+        "cache-control": "no-store",
+        "vary": "rsc, next-router-state-tree, next-router-prefetch, next-router-segment-prefetch, Accept-Encoding"
+      },
+      "cookies": [],
+      "sha256": "c95c626123d58345c364eeddb5eccba83776a9bf73e55e48c22725dfa1406205",
+      "timing": {
+        "firstByte": 5.4,
+        "end": 41.5,
+        "bodyChunks": 40
+      },
+      "checks": {
+        "status": {
+          "ok": true
+        },
+        "success": {
+          "ok": true
+        },
+        "content type": {
+          "ok": true
+        },
+        "cookies": {
+          "ok": true
+        },
+        "upstream calls": {
+          "ok": true
+        },
+        "body": {
+          "ok": true
+        },
+        "streams": {
+          "ok": true
+        }
+      },
+      "result": "same"
+    },
+    {
+      "scenario": "api-upload",
+      "target": "next-node",
+      "request": "POST /api/upload",
+      "statuses": "201",
+      "status": 201,
+      "contentType": "application/json",
+      "bytes": 131,
+      "upstream": {
+        "total": 0,
+        "calls": {}
+      },
+      "headers": {
+        "vary": "rsc, next-router-state-tree, next-router-prefetch, next-router-segment-prefetch, Accept-Encoding"
+      },
+      "cookies": [],
+      "checks": {
+        "status": {
+          "ok": true
+        },
+        "success": {
+          "ok": true
+        },
+        "content type": {
+          "ok": true
+        },
+        "cookies": {
+          "ok": true
+        },
+        "upstream calls": {
+          "ok": true
+        },
+        "JSON": {
+          "ok": true
+        }
+      },
+      "result": "same"
+    },
+    {
+      "scenario": "pages-ssr",
+      "target": "next-node",
+      "request": "GET /legacy/products/42",
+      "statuses": "200",
+      "status": 200,
+      "contentType": "text/html; charset=utf-8",
+      "bytes": 39254,
+      "upstream": {
+        "total": 3,
+        "calls": {
+          "GET /products/:id": 1,
+          "GET /products/:id/reviews": 1,
+          "GET /products/:id/related": 1
+        }
+      },
+      "headers": {
+        "cache-control": "private, no-cache, no-store, max-age=0, must-revalidate",
+        "vary": "Accept-Encoding"
+      },
+      "cookies": [],
+      "textCharacters": 7175,
+      "checks": {
+        "status": {
+          "ok": true
+        },
+        "success": {
+          "ok": true
+        },
+        "content type": {
+          "ok": true
+        },
+        "cookies": {
+          "ok": true
+        },
+        "upstream calls": {
+          "ok": true
+        },
+        "text": {
+          "ok": true
+        },
+        "title": {
+          "ok": true
+        },
+        "has text": {
+          "ok": true
+        }
+      },
+      "result": "same"
+    },
+    {
+      "scenario": "pages-api",
+      "target": "next-node",
+      "request": "GET /api/legacy/products?limit=50&q=shoe",
+      "statuses": "200",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "bytes": 18709,
+      "upstream": {
+        "total": 0,
+        "calls": {}
+      },
+      "headers": {
+        "vary": "Accept-Encoding"
+      },
+      "cookies": [],
+      "checks": {
+        "status": {
+          "ok": true
+        },
+        "success": {
+          "ok": true
+        },
+        "content type": {
+          "ok": true
+        },
+        "cookies": {
+          "ok": true
+        },
+        "upstream calls": {
+          "ok": true
+        },
+        "JSON": {
+          "ok": true
+        }
+      },
+      "result": "same"
+    },
+    {
+      "scenario": "static-js",
+      "target": "next-node",
+      "request": "GET /_next/static/chunks/34iadwiy_k_kf.js",
+      "statuses": "200",
+      "status": 200,
+      "contentType": "text/javascript; charset=utf-8",
+      "bytes": 44718,
+      "upstream": {
+        "total": 0,
+        "calls": {}
+      },
+      "headers": {
+        "cache-control": "public, max-age=31536000, immutable",
+        "vary": "Accept-Encoding"
+      },
+      "cookies": [],
+      "checks": {
+        "status": {
+          "ok": true
+        },
+        "success": {
+          "ok": true
+        },
+        "content type": {
+          "ok": true
+        },
+        "cookies": {
+          "ok": true
+        },
+        "upstream calls": {
+          "ok": true
+        }
+      },
+      "result": "same"
+    },
+    {
+      "scenario": "mixed",
+      "target": "next-node",
+      "result": "not applicable",
+      "reason": "Made of other scenarios, which are checked one by one"
+    },
+    {
+      "scenario": "landing",
+      "target": "vinext-workerd",
+      "request": "GET /",
+      "statuses": "200",
+      "status": 200,
+      "contentType": "text/html; charset=utf-8",
+      "bytes": 48181,
+      "upstream": {
+        "total": 0,
+        "calls": {}
+      },
+      "headers": {
+        "cache-control": "s-maxage=31536000, stale-while-revalidate",
+        "x-nextjs-cache": "HIT",
+        "x-vinext-cache": "HIT",
+        "vary": "RSC, Next-Router-State-Tree, Next-Router-Prefetch, Next-Router-Segment-Prefetch, Next-Url, X-Vinext-Interception-Context, X-Vinext-Interception-Id, X-Vinext-Mounted-Slots, X-Vinext-Rsc-Render-Mode, X-Vinext-Rsc-State-Fingerprint"
+      },
+      "cookies": [],
+      "textCharacters": 4382,
+      "checks": {
+        "status": {
+          "ok": true
+        },
+        "success": {
+          "ok": true
+        },
+        "content type": {
+          "ok": true
+        },
+        "cookies": {
+          "ok": true
+        },
+        "upstream calls": {
+          "ok": true
+        },
+        "text": {
+          "ok": true
+        },
+        "title": {
+          "ok": true
+        },
+        "has text": {
+          "ok": true
+        }
+      },
+      "result": "same"
+    },
+    {
+      "scenario": "isr-product",
+      "target": "vinext-workerd",
+      "request": "GET /isr/products/42",
+      "statuses": "200",
+      "status": 200,
+      "contentType": "text/html; charset=utf-8",
+      "bytes": 80106,
+      "upstream": {
+        "total": 0,
+        "calls": {}
+      },
+      "headers": {
+        "cache-control": "s-maxage=3600, stale-while-revalidate=31532400",
+        "x-nextjs-cache": "HIT",
+        "x-vinext-cache": "HIT",
+        "vary": "RSC, Next-Router-State-Tree, Next-Router-Prefetch, Next-Router-Segment-Prefetch, Next-Url, X-Vinext-Interception-Context, X-Vinext-Interception-Id, X-Vinext-Mounted-Slots, X-Vinext-Rsc-Render-Mode, X-Vinext-Rsc-State-Fingerprint"
+      },
+      "cookies": [],
+      "textCharacters": 7136,
+      "checks": {
+        "status": {
+          "ok": true
+        },
+        "success": {
+          "ok": true
+        },
+        "content type": {
+          "ok": true
+        },
+        "cookies": {
+          "ok": true
+        },
+        "upstream calls": {
+          "ok": true
+        },
+        "text": {
+          "ok": true
+        },
+        "title": {
+          "ok": true
+        },
+        "has text": {
+          "ok": true
+        },
+        "cache hit": {
+          "ok": true
+        }
+      },
+      "result": "same"
+    },
+    {
+      "scenario": "isr-churn",
+      "target": "vinext-workerd",
+      "request": "GET /isr-hot/products/7",
+      "statuses": "200",
+      "status": 200,
+      "contentType": "text/html; charset=utf-8",
+      "bytes": 78221,
+      "upstream": {
+        "total": 3,
+        "calls": {
+          "GET /products/:id": 1,
+          "GET /products/:id/reviews": 1,
+          "GET /products/:id/related": 1
+        }
+      },
+      "headers": {
+        "cache-control": "s-maxage=1, stale-while-revalidate=31535999",
+        "x-nextjs-cache": "STALE",
+        "x-vinext-cache": "STALE",
+        "vary": "RSC, Next-Router-State-Tree, Next-Router-Prefetch, Next-Router-Segment-Prefetch, Next-Url, X-Vinext-Interception-Context, X-Vinext-Interception-Id, X-Vinext-Mounted-Slots, X-Vinext-Rsc-Render-Mode, X-Vinext-Rsc-State-Fingerprint"
+      },
+      "cookies": [],
+      "textCharacters": 7066,
+      "checks": {
+        "status": {
+          "ok": true
+        },
+        "success": {
+          "ok": true
+        },
+        "content type": {
+          "ok": true
+        },
+        "cookies": {
+          "ok": true
+        },
+        "upstream calls": {
+          "ok": true
+        },
+        "text": {
+          "ok": true
+        },
+        "title": {
+          "ok": true
+        },
+        "has text": {
+          "ok": true
+        }
+      },
+      "result": "same"
+    },
+    {
+      "scenario": "product-ssr",
+      "target": "vinext-workerd",
+      "request": "GET /products/42",
+      "statuses": "200",
+      "status": 200,
+      "contentType": "text/html; charset=utf-8",
+      "bytes": 80273,
+      "upstream": {
+        "total": 3,
+        "calls": {
+          "GET /products/:id": 1,
+          "GET /products/:id/reviews": 1,
+          "GET /products/:id/related": 1
+        }
+      },
+      "headers": {
+        "cache-control": "private, no-cache, no-store, max-age=0, must-revalidate",
+        "vary": "RSC, Next-Router-State-Tree, Next-Router-Prefetch, Next-Router-Segment-Prefetch, Next-Url, X-Vinext-Interception-Context, X-Vinext-Interception-Id, X-Vinext-Mounted-Slots, X-Vinext-Rsc-Render-Mode, X-Vinext-Rsc-State-Fingerprint"
+      },
+      "cookies": [],
+      "textCharacters": 7175,
+      "checks": {
+        "status": {
+          "ok": true
+        },
+        "success": {
+          "ok": true
+        },
+        "content type": {
+          "ok": true
+        },
+        "cookies": {
+          "ok": true
+        },
+        "upstream calls": {
+          "ok": true
+        },
+        "text": {
+          "ok": true
+        },
+        "title": {
+          "ok": true
+        },
+        "has text": {
+          "ok": true
+        }
+      },
+      "result": "same"
+    },
+    {
+      "scenario": "product-cached",
+      "target": "vinext-workerd",
+      "request": "GET /cached/products/42",
+      "statuses": "200",
+      "status": 200,
+      "contentType": "text/html; charset=utf-8",
+      "bytes": 80452,
+      "upstream": {
+        "total": 0,
+        "calls": {}
+      },
+      "headers": {
+        "cache-control": "private, no-cache, no-store, max-age=0, must-revalidate",
+        "vary": "RSC, Next-Router-State-Tree, Next-Router-Prefetch, Next-Router-Segment-Prefetch, Next-Url, X-Vinext-Interception-Context, X-Vinext-Interception-Id, X-Vinext-Mounted-Slots, X-Vinext-Rsc-Render-Mode, X-Vinext-Rsc-State-Fingerprint"
+      },
+      "cookies": [],
+      "textCharacters": 7175,
+      "checks": {
+        "status": {
+          "ok": true
+        },
+        "success": {
+          "ok": true
+        },
+        "content type": {
+          "ok": true
+        },
+        "cookies": {
+          "ok": true
+        },
+        "upstream calls": {
+          "ok": true
+        },
+        "text": {
+          "ok": true
+        },
+        "title": {
+          "ok": true
+        },
+        "has text": {
+          "ok": true
+        }
+      },
+      "result": "same"
+    },
+    {
+      "scenario": "listing",
+      "target": "vinext-workerd",
+      "request": "GET /category/shoes?page=2&sort=price",
+      "statuses": "200",
+      "status": 200,
+      "contentType": "text/html; charset=utf-8",
+      "bytes": 133305,
+      "upstream": {
+        "total": 1,
+        "calls": {
+          "GET /category/:slug": 1
+        }
+      },
+      "headers": {
+        "cache-control": "private, no-cache, no-store, max-age=0, must-revalidate",
+        "vary": "RSC, Next-Router-State-Tree, Next-Router-Prefetch, Next-Router-Segment-Prefetch, Next-Url, X-Vinext-Interception-Context, X-Vinext-Interception-Id, X-Vinext-Mounted-Slots, X-Vinext-Rsc-Render-Mode, X-Vinext-Rsc-State-Fingerprint"
+      },
+      "cookies": [],
+      "textCharacters": 5859,
+      "checks": {
+        "status": {
+          "ok": true
+        },
+        "success": {
+          "ok": true
+        },
+        "content type": {
+          "ok": true
+        },
+        "cookies": {
+          "ok": true
+        },
+        "upstream calls": {
+          "ok": true
+        },
+        "text": {
+          "ok": true
+        },
+        "title": {
+          "ok": true
+        },
+        "has text": {
+          "ok": true
+        }
+      },
+      "result": "same"
+    },
+    {
+      "scenario": "rsc-nav",
+      "target": "vinext-workerd",
+      "request": "GET /category/shoes?page=2&sort=price&_rsc=0LSbBcPp_R2xbw4E",
+      "statuses": "200",
+      "status": 200,
+      "contentType": "text/x-component",
+      "bytes": 63175,
+      "upstream": {
+        "total": 1,
+        "calls": {
+          "GET /category/:slug": 1
+        }
+      },
+      "headers": {
+        "cache-control": "private, no-cache, no-store, max-age=0, must-revalidate",
+        "vary": "RSC, Next-Router-State-Tree, Next-Router-Prefetch, Next-Router-Segment-Prefetch, Next-Url, X-Vinext-Interception-Context, X-Vinext-Interception-Id, X-Vinext-Mounted-Slots, X-Vinext-Rsc-Render-Mode, X-Vinext-Rsc-State-Fingerprint"
+      },
+      "cookies": [],
+      "rsc": {
+        "skus": "SHO-00249 SHO-01137 SHO-00681 SHO-00297 SHO-00841 SHO-01249 SHO-01113 SHO-00633 SHO-00217 SHO-01681 SHO-01737 SHO-00617 SHO-01313 SHO-01657 SHO-00057 SHO-01593 SHO-01913 SHO-01497 SHO-00537 SHO-01473 SHO-01569 SHO-01401 SHO-00713 SHO-01553 SHO-00321 SHO-00193 SHO-00329 SHO-00425 SHO-00593 SHO-01585 SHO-00545 SHO-01377 SHO-01033 SHO-01177 SHO-00825 SHO-00073 SHO-00705 SHO-00697 SHO-01265 SHO-00233 SHO-01961 SHO-00489 SHO-00641 SHO-00777 SHO-00945 SHO-01889 SHO-00793 SHO-01529",
+        "summary": true
+      },
+      "checks": {
+        "status": {
+          "ok": true
+        },
+        "success": {
+          "ok": true
+        },
+        "content type": {
+          "ok": true
+        },
+        "cookies": {
+          "ok": true
+        },
+        "upstream calls": {
+          "ok": true
+        },
+        "products in RSC payload": {
+          "ok": true
+        },
+        "all 48 products": {
+          "ok": true
+        }
+      },
+      "result": "same"
+    },
+    {
+      "scenario": "server-action",
+      "target": "vinext-workerd",
+      "request": "POST /category/shoes?page=2&sort=price",
+      "statuses": "200",
+      "status": 200,
+      "contentType": "text/x-component",
+      "bytes": 67311,
+      "upstream": {
+        "total": 2,
+        "calls": {
+          "GET /category/:slug": 2
+        }
+      },
+      "headers": {
+        "cache-control": "no-cache, no-store, max-age=0, must-revalidate",
+        "vary": "RSC, Next-Router-State-Tree, Next-Router-Prefetch, Next-Router-Segment-Prefetch, Next-Url, X-Vinext-Interception-Context, X-Vinext-Interception-Id, X-Vinext-Mounted-Slots, X-Vinext-Rsc-Render-Mode, X-Vinext-Rsc-State-Fingerprint"
+      },
+      "cookies": ["cart=SHO-00249.1; expires=<date>; max-age=2592000; path=/; samesite=lax"],
+      "rsc": {
+        "skus": "SHO-00249 SHO-01137 SHO-00681 SHO-00297 SHO-00841 SHO-01249 SHO-01113 SHO-00633 SHO-00217 SHO-01681 SHO-01737 SHO-00617 SHO-01313 SHO-01657 SHO-00057 SHO-01593 SHO-01913 SHO-01497 SHO-00537 SHO-01473 SHO-01569 SHO-01401 SHO-00713 SHO-01553 SHO-00321 SHO-00193 SHO-00329 SHO-00425 SHO-00593 SHO-01585 SHO-00545 SHO-01377 SHO-01033 SHO-01177 SHO-00825 SHO-00073 SHO-00705 SHO-00697 SHO-01265 SHO-00233 SHO-01961 SHO-00489 SHO-00641 SHO-00777 SHO-00945 SHO-01889 SHO-00793 SHO-01529",
+        "summary": true
+      },
+      "result": "known difference",
+      "checks": {
+        "status": {
+          "ok": true
+        },
+        "success": {
+          "ok": true
+        },
+        "content type": {
+          "ok": true
+        },
+        "cookies": {
+          "ok": true
+        },
+        "upstream calls": {
+          "ok": false,
+          "actual": "{\"GET /category/:slug\":2}",
+          "expected": "{\"GET /category/:slug\":1}",
+          "reason": "vinext bug: the re-render after a Server Action does not deduplicate fetches. generateMetadata and the page load the same listing, which is one call on a GET, but two calls, at about the same time, here. packages/vinext/src/server/app-server-action-execution.ts builds the page element without runWithFetchDedupe, which app-page-dispatch.ts has around a page render. /products/42 shows the same: 3 calls for a GET, 4 after an action."
+        },
+        "products in RSC payload": {
+          "ok": true
+        },
+        "action result": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "scenario": "admin-table",
+      "target": "vinext-workerd",
+      "request": "GET /admin/orders?rows=500",
+      "statuses": "200",
+      "status": 200,
+      "contentType": "text/html; charset=utf-8",
+      "bytes": 663340,
+      "upstream": {
+        "total": 0,
+        "calls": {}
+      },
+      "headers": {
+        "cache-control": "private, no-cache, no-store, max-age=0, must-revalidate",
+        "vary": "RSC, Next-Router-State-Tree, Next-Router-Prefetch, Next-Router-Segment-Prefetch, Next-Url, X-Vinext-Interception-Context, X-Vinext-Interception-Id, X-Vinext-Mounted-Slots, X-Vinext-Rsc-Render-Mode, X-Vinext-Rsc-State-Fingerprint"
+      },
+      "cookies": [],
+      "textCharacters": 39961,
+      "checks": {
+        "status": {
+          "ok": true
+        },
+        "success": {
+          "ok": true
+        },
+        "content type": {
+          "ok": true
+        },
+        "cookies": {
+          "ok": true
+        },
+        "upstream calls": {
+          "ok": true
+        },
+        "text": {
+          "ok": true
+        },
+        "title": {
+          "ok": true
+        },
+        "has text": {
+          "ok": true
+        }
+      },
+      "result": "same"
+    },
+    {
+      "scenario": "dashboard",
+      "target": "vinext-workerd",
+      "request": "GET /dashboard",
+      "statuses": "200",
+      "status": 200,
+      "contentType": "text/html; charset=utf-8",
+      "bytes": 59950,
+      "upstream": {
+        "total": 4,
+        "calls": {
+          "GET /widget/revenue": 1,
+          "GET /widget/orders": 1,
+          "GET /widget/traffic": 1,
+          "GET /widget/alerts": 1
+        }
+      },
+      "headers": {
+        "cache-control": "private, no-cache, no-store, max-age=0, must-revalidate",
+        "vary": "RSC, Next-Router-State-Tree, Next-Router-Prefetch, Next-Router-Segment-Prefetch, Next-Url, X-Vinext-Interception-Context, X-Vinext-Interception-Id, X-Vinext-Mounted-Slots, X-Vinext-Rsc-Render-Mode, X-Vinext-Rsc-State-Fingerprint"
+      },
+      "cookies": [],
+      "textCharacters": 2578,
+      "timing": {
+        "firstByte": 7.6,
+        "revenue": 28.2,
+        "orders": 59.4,
+        "traffic": 108.9,
+        "alerts": 159.3
+      },
+      "checks": {
+        "status": {
+          "ok": true
+        },
+        "success": {
+          "ok": true
+        },
+        "content type": {
+          "ok": true
+        },
+        "cookies": {
+          "ok": true
+        },
+        "upstream calls": {
+          "ok": true
+        },
+        "text": {
+          "ok": true
+        },
+        "title": {
+          "ok": true
+        },
+        "has text": {
+          "ok": true
+        },
+        "revenue streams": {
+          "ok": true
+        },
+        "orders streams": {
+          "ok": true
+        },
+        "traffic streams": {
+          "ok": true
+        },
+        "alerts streams": {
+          "ok": true
+        },
+        "shell comes first": {
+          "ok": true
+        }
+      },
+      "result": "same"
+    },
+    {
+      "scenario": "orders-db",
+      "target": "vinext-workerd",
+      "request": "GET /orders",
+      "statuses": "200",
+      "status": 200,
+      "contentType": "text/html; charset=utf-8",
+      "bytes": 129936,
+      "upstream": {
+        "total": 0,
+        "calls": {}
+      },
+      "headers": {
+        "cache-control": "private, no-cache, no-store, max-age=0, must-revalidate",
+        "vary": "RSC, Next-Router-State-Tree, Next-Router-Prefetch, Next-Router-Segment-Prefetch, Next-Url, X-Vinext-Interception-Context, X-Vinext-Interception-Id, X-Vinext-Mounted-Slots, X-Vinext-Rsc-Render-Mode, X-Vinext-Rsc-State-Fingerprint"
+      },
+      "cookies": [],
+      "textCharacters": 9560,
+      "checks": {
+        "status": {
+          "ok": true
+        },
+        "success": {
+          "ok": true
+        },
+        "content type": {
+          "ok": true
+        },
+        "cookies": {
+          "ok": true
+        },
+        "upstream calls": {
+          "ok": true
+        },
+        "text": {
+          "ok": true
+        },
+        "title": {
+          "ok": true
+        },
+        "has text": {
+          "ok": true
+        }
+      },
+      "result": "same"
+    },
+    {
+      "scenario": "account",
+      "target": "vinext-workerd",
+      "request": "GET /account",
+      "statuses": "200",
+      "status": 200,
+      "contentType": "text/html; charset=utf-8",
+      "bytes": 23171,
+      "upstream": {
+        "total": 1,
+        "calls": {
+          "GET /user/:id": 1
+        }
+      },
+      "headers": {
+        "cache-control": "private, no-cache, no-store, max-age=0, must-revalidate",
+        "vary": "RSC, Next-Router-State-Tree, Next-Router-Prefetch, Next-Router-Segment-Prefetch, Next-Url, X-Vinext-Interception-Context, X-Vinext-Interception-Id, X-Vinext-Mounted-Slots, X-Vinext-Rsc-Render-Mode, X-Vinext-Rsc-State-Fingerprint"
+      },
+      "cookies": [],
+      "textCharacters": 818,
+      "checks": {
+        "status": {
+          "ok": true
+        },
+        "success": {
+          "ok": true
+        },
+        "content type": {
+          "ok": true
+        },
+        "cookies": {
+          "ok": true
+        },
+        "upstream calls": {
+          "ok": true
+        },
+        "text": {
+          "ok": true
+        },
+        "title": {
+          "ok": true
+        },
+        "has text": {
+          "ok": true
+        }
+      },
+      "result": "same"
+    },
+    {
+      "scenario": "account-redirect",
+      "target": "vinext-workerd",
+      "request": "GET /account",
+      "statuses": "307",
+      "status": 307,
+      "contentType": "none",
+      "bytes": 0,
+      "upstream": {
+        "total": 0,
+        "calls": {}
+      },
+      "headers": {},
+      "cookies": [],
+      "location": "/login",
+      "checks": {
+        "status": {
+          "ok": true
+        },
+        "success": {
+          "ok": true
+        },
+        "content type": {
+          "ok": true
+        },
+        "cookies": {
+          "ok": true
+        },
+        "upstream calls": {
+          "ok": true
+        },
+        "location": {
+          "ok": true
+        }
+      },
+      "result": "same"
+    },
+    {
+      "scenario": "api-login",
+      "target": "vinext-workerd",
+      "request": "POST /api/login",
+      "statuses": "200",
+      "status": 200,
+      "contentType": "application/json",
+      "bytes": 64,
+      "upstream": {
+        "total": 0,
+        "calls": {}
+      },
+      "headers": {
+        "cache-control": "private, no-cache, no-store, max-age=0, must-revalidate",
+        "vary": "RSC, Next-Router-State-Tree, Next-Router-Prefetch, Next-Router-Segment-Prefetch, Next-Url, X-Vinext-Interception-Context, X-Vinext-Interception-Id, X-Vinext-Mounted-Slots, X-Vinext-Rsc-Render-Mode, X-Vinext-Rsc-State-Fingerprint"
+      },
+      "cookies": [
+        "expires=<date>; httponly; max-age=604800; path=/; samesite=lax; session=<token>"
+      ],
+      "checks": {
+        "status": {
+          "ok": true
+        },
+        "success": {
+          "ok": true
+        },
+        "content type": {
+          "ok": true
+        },
+        "cookies": {
+          "ok": true
+        },
+        "upstream calls": {
+          "ok": true
+        },
+        "JSON": {
+          "ok": true
+        }
+      },
+      "result": "same"
+    },
+    {
+      "scenario": "blog",
+      "target": "vinext-workerd",
+      "request": "GET /blog/hello-world",
+      "statuses": "200",
+      "status": 200,
+      "contentType": "text/html; charset=utf-8",
+      "bytes": 73949,
+      "upstream": {
+        "total": 1,
+        "calls": {
+          "GET /cms/:slug": 1
+        }
+      },
+      "headers": {
+        "cache-control": "private, no-cache, no-store, max-age=0, must-revalidate",
+        "vary": "RSC, Next-Router-State-Tree, Next-Router-Prefetch, Next-Router-Segment-Prefetch, Next-Url, X-Vinext-Interception-Context, X-Vinext-Interception-Id, X-Vinext-Mounted-Slots, X-Vinext-Rsc-Render-Mode, X-Vinext-Rsc-State-Fingerprint"
+      },
+      "cookies": [],
+      "textCharacters": 11545,
+      "checks": {
+        "status": {
+          "ok": true
+        },
+        "success": {
+          "ok": true
+        },
+        "content type": {
+          "ok": true
+        },
+        "cookies": {
+          "ok": true
+        },
+        "upstream calls": {
+          "ok": true
+        },
+        "text": {
+          "ok": true
+        },
+        "title": {
+          "ok": true
+        },
+        "has text": {
+          "ok": true
+        }
+      },
+      "result": "same"
+    },
+    {
+      "scenario": "og-image",
+      "target": "vinext-workerd",
+      "request": "GET /api/og?title=Hello",
+      "statuses": "200",
+      "status": 200,
+      "contentType": "image/png",
+      "bytes": 140412,
+      "upstream": {
+        "total": 0,
+        "calls": {}
+      },
+      "headers": {
+        "cache-control": "public, max-age=0, must-revalidate",
+        "vary": "RSC, Next-Router-State-Tree, Next-Router-Prefetch, Next-Router-Segment-Prefetch, Next-Url, X-Vinext-Interception-Context, X-Vinext-Interception-Id, X-Vinext-Mounted-Slots, X-Vinext-Rsc-Render-Mode, X-Vinext-Rsc-State-Fingerprint"
+      },
+      "cookies": [],
+      "image": "1200x630",
+      "checks": {
+        "status": {
+          "ok": true
+        },
+        "success": {
+          "ok": true
+        },
+        "content type": {
+          "ok": true
+        },
+        "cookies": {
+          "ok": true
+        },
+        "upstream calls": {
+          "ok": true
+        },
+        "image size": {
+          "ok": true
+        }
+      },
+      "result": "same"
+    },
+    {
+      "scenario": "api-json",
+      "target": "vinext-workerd",
+      "request": "GET /api/products?limit=50&q=shoe",
+      "statuses": "200",
+      "status": 200,
+      "contentType": "application/json",
+      "bytes": 18709,
+      "upstream": {
+        "total": 0,
+        "calls": {}
+      },
+      "headers": {
+        "cache-control": "private, no-cache, no-store, max-age=0, must-revalidate",
+        "vary": "RSC, Next-Router-State-Tree, Next-Router-Prefetch, Next-Router-Segment-Prefetch, Next-Url, X-Vinext-Interception-Context, X-Vinext-Interception-Id, X-Vinext-Mounted-Slots, X-Vinext-Rsc-Render-Mode, X-Vinext-Rsc-State-Fingerprint"
+      },
+      "cookies": [],
+      "checks": {
+        "status": {
+          "ok": true
+        },
+        "success": {
+          "ok": true
+        },
+        "content type": {
+          "ok": true
+        },
+        "cookies": {
+          "ok": true
+        },
+        "upstream calls": {
+          "ok": true
+        },
+        "JSON": {
+          "ok": true
+        }
+      },
+      "result": "same"
+    },
+    {
+      "scenario": "api-order",
+      "target": "vinext-workerd",
+      "request": "POST /api/orders",
+      "statuses": "201",
+      "status": 201,
+      "contentType": "application/json",
+      "bytes": 1493,
+      "upstream": {
+        "total": 0,
+        "calls": {}
+      },
+      "headers": {
+        "cache-control": "private, no-cache, no-store, max-age=0, must-revalidate",
+        "vary": "RSC, Next-Router-State-Tree, Next-Router-Prefetch, Next-Router-Segment-Prefetch, Next-Url, X-Vinext-Interception-Context, X-Vinext-Interception-Id, X-Vinext-Mounted-Slots, X-Vinext-Rsc-Render-Mode, X-Vinext-Rsc-State-Fingerprint"
+      },
+      "cookies": [],
+      "location": "/api/orders/<uuid>",
+      "checks": {
+        "status": {
+          "ok": true
+        },
+        "success": {
+          "ok": true
+        },
+        "content type": {
+          "ok": true
+        },
+        "cookies": {
+          "ok": true
+        },
+        "upstream calls": {
+          "ok": true
+        },
+        "location": {
+          "ok": true
+        },
+        "JSON": {
+          "ok": true
+        }
+      },
+      "result": "same"
+    },
+    {
+      "scenario": "api-webhook",
+      "target": "vinext-workerd",
+      "request": "POST /api/webhooks/payment",
+      "statuses": "200",
+      "status": 200,
+      "contentType": "application/json",
+      "bytes": 142,
+      "upstream": {
+        "total": 0,
+        "calls": {}
+      },
+      "headers": {
+        "cache-control": "private, no-cache, no-store, max-age=0, must-revalidate",
+        "vary": "RSC, Next-Router-State-Tree, Next-Router-Prefetch, Next-Router-Segment-Prefetch, Next-Url, X-Vinext-Interception-Context, X-Vinext-Interception-Id, X-Vinext-Mounted-Slots, X-Vinext-Rsc-Render-Mode, X-Vinext-Rsc-State-Fingerprint"
+      },
+      "cookies": [],
+      "checks": {
+        "status": {
+          "ok": true
+        },
+        "success": {
+          "ok": true
+        },
+        "content type": {
+          "ok": true
+        },
+        "cookies": {
+          "ok": true
+        },
+        "upstream calls": {
+          "ok": true
+        },
+        "JSON": {
+          "ok": true
+        }
+      },
+      "result": "same"
+    },
+    {
+      "scenario": "api-bff",
+      "target": "vinext-workerd",
+      "request": "GET /api/bff/home",
+      "statuses": "200",
+      "status": 200,
+      "contentType": "application/json",
+      "bytes": 4591,
+      "upstream": {
+        "total": 5,
+        "calls": {
+          "GET /products/:id": 1,
+          "GET /products/:id/related": 1,
+          "GET /user/:id": 1,
+          "GET /category/:slug": 1,
+          "GET /cms/:slug": 1
+        }
+      },
+      "headers": {
+        "cache-control": "private, no-cache, no-store, max-age=0, must-revalidate",
+        "vary": "RSC, Next-Router-State-Tree, Next-Router-Prefetch, Next-Router-Segment-Prefetch, Next-Url, X-Vinext-Interception-Context, X-Vinext-Interception-Id, X-Vinext-Mounted-Slots, X-Vinext-Rsc-Render-Mode, X-Vinext-Rsc-State-Fingerprint"
+      },
+      "cookies": [],
+      "checks": {
+        "status": {
+          "ok": true
+        },
+        "success": {
+          "ok": true
+        },
+        "content type": {
+          "ok": true
+        },
+        "cookies": {
+          "ok": true
+        },
+        "upstream calls": {
+          "ok": true
+        },
+        "JSON": {
+          "ok": true
+        }
+      },
+      "result": "same"
+    },
+    {
+      "scenario": "api-chat",
+      "target": "vinext-workerd",
+      "request": "GET /api/chat?tokens=50",
+      "statuses": "200",
+      "status": 200,
+      "contentType": "text/event-stream; charset=utf-8",
+      "bytes": 8413,
+      "upstream": {
+        "total": 0,
+        "calls": {}
+      },
+      "headers": {
+        "cache-control": "no-cache, no-transform",
+        "vary": "RSC, Next-Router-State-Tree, Next-Router-Prefetch, Next-Router-Segment-Prefetch, Next-Url, X-Vinext-Interception-Context, X-Vinext-Interception-Id, X-Vinext-Mounted-Slots, X-Vinext-Rsc-Render-Mode, X-Vinext-Rsc-State-Fingerprint"
+      },
+      "cookies": [],
+      "timing": {
+        "events": 50,
+        "firstEvent": 24.7,
+        "lastEvent": 1069.6,
+        "medianGap": 21.5,
+        "maxGap": 22.9,
+        "bodyChunks": 51
+      },
+      "checks": {
+        "status": {
+          "ok": true
+        },
+        "success": {
+          "ok": true
+        },
+        "content type": {
+          "ok": true
+        },
+        "cookies": {
+          "ok": true
+        },
+        "upstream calls": {
+          "ok": true
+        },
+        "JSON": {
+          "ok": true
+        },
+        "50 events, one by one": {
+          "ok": true
+        },
+        "lasts about 1 s": {
+          "ok": true
+        }
+      },
+      "result": "same"
+    },
+    {
+      "scenario": "api-csv",
+      "target": "vinext-workerd",
+      "request": "GET /api/export?rows=20000",
+      "statuses": "200",
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "bytes": 1903897,
+      "upstream": {
+        "total": 0,
+        "calls": {}
+      },
+      "headers": {
+        "cache-control": "no-store",
+        "vary": "RSC, Next-Router-State-Tree, Next-Router-Prefetch, Next-Router-Segment-Prefetch, Next-Url, X-Vinext-Interception-Context, X-Vinext-Interception-Id, X-Vinext-Mounted-Slots, X-Vinext-Rsc-Render-Mode, X-Vinext-Rsc-State-Fingerprint"
+      },
+      "cookies": [],
+      "sha256": "c95c626123d58345c364eeddb5eccba83776a9bf73e55e48c22725dfa1406205",
+      "timing": {
+        "firstByte": 4.1,
+        "end": 51.4,
+        "bodyChunks": 41
+      },
+      "checks": {
+        "status": {
+          "ok": true
+        },
+        "success": {
+          "ok": true
+        },
+        "content type": {
+          "ok": true
+        },
+        "cookies": {
+          "ok": true
+        },
+        "upstream calls": {
+          "ok": true
+        },
+        "body": {
+          "ok": true
+        },
+        "streams": {
+          "ok": true
+        }
+      },
+      "result": "same"
+    },
+    {
+      "scenario": "api-upload",
+      "target": "vinext-workerd",
+      "request": "POST /api/upload",
+      "statuses": "201",
+      "status": 201,
+      "contentType": "application/json",
+      "bytes": 131,
+      "upstream": {
+        "total": 0,
+        "calls": {}
+      },
+      "headers": {
+        "cache-control": "private, no-cache, no-store, max-age=0, must-revalidate",
+        "vary": "RSC, Next-Router-State-Tree, Next-Router-Prefetch, Next-Router-Segment-Prefetch, Next-Url, X-Vinext-Interception-Context, X-Vinext-Interception-Id, X-Vinext-Mounted-Slots, X-Vinext-Rsc-Render-Mode, X-Vinext-Rsc-State-Fingerprint"
+      },
+      "cookies": [],
+      "checks": {
+        "status": {
+          "ok": true
+        },
+        "success": {
+          "ok": true
+        },
+        "content type": {
+          "ok": true
+        },
+        "cookies": {
+          "ok": true
+        },
+        "upstream calls": {
+          "ok": true
+        },
+        "JSON": {
+          "ok": true
+        }
+      },
+      "result": "same"
+    },
+    {
+      "scenario": "pages-ssr",
+      "target": "vinext-workerd",
+      "request": "GET /legacy/products/42",
+      "statuses": "200",
+      "status": 200,
+      "contentType": "text/html; charset=utf-8",
+      "bytes": 40388,
+      "upstream": {
+        "total": 3,
+        "calls": {
+          "GET /products/:id": 1,
+          "GET /products/:id/reviews": 1,
+          "GET /products/:id/related": 1
+        }
+      },
+      "headers": {
+        "cache-control": "private, no-cache, no-store, max-age=0, must-revalidate",
+        "vary": "RSC, Next-Router-State-Tree, Next-Router-Prefetch, Next-Router-Segment-Prefetch, Next-Url, X-Vinext-Interception-Context, X-Vinext-Interception-Id, X-Vinext-Mounted-Slots, X-Vinext-Rsc-Render-Mode, X-Vinext-Rsc-State-Fingerprint"
+      },
+      "cookies": [],
+      "textCharacters": 7175,
+      "checks": {
+        "status": {
+          "ok": true
+        },
+        "success": {
+          "ok": true
+        },
+        "content type": {
+          "ok": true
+        },
+        "cookies": {
+          "ok": true
+        },
+        "upstream calls": {
+          "ok": true
+        },
+        "text": {
+          "ok": true
+        },
+        "title": {
+          "ok": true
+        },
+        "has text": {
+          "ok": true
+        }
+      },
+      "result": "same"
+    },
+    {
+      "scenario": "pages-api",
+      "target": "vinext-workerd",
+      "request": "GET /api/legacy/products?limit=50&q=shoe",
+      "statuses": "200",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "bytes": 18709,
+      "upstream": {
+        "total": 0,
+        "calls": {}
+      },
+      "headers": {
+        "vary": "RSC, Next-Router-State-Tree, Next-Router-Prefetch, Next-Router-Segment-Prefetch, Next-Url, X-Vinext-Interception-Context, X-Vinext-Interception-Id, X-Vinext-Mounted-Slots, X-Vinext-Rsc-Render-Mode, X-Vinext-Rsc-State-Fingerprint"
+      },
+      "cookies": [],
+      "checks": {
+        "status": {
+          "ok": true
+        },
+        "success": {
+          "ok": true
+        },
+        "content type": {
+          "ok": true
+        },
+        "cookies": {
+          "ok": true
+        },
+        "upstream calls": {
+          "ok": true
+        },
+        "JSON": {
+          "ok": true
+        }
+      },
+      "result": "same"
+    },
+    {
+      "scenario": "static-js",
+      "target": "vinext-workerd",
+      "request": "GET /_next/static/chunks/xF_lSKET.js",
+      "statuses": "200",
+      "status": 200,
+      "contentType": "text/javascript; charset=utf-8",
+      "bytes": 46611,
+      "upstream": {
+        "total": 0,
+        "calls": {}
+      },
+      "headers": {
+        "cache-control": "public, max-age=31536000, immutable"
+      },
+      "cookies": [],
+      "checks": {
+        "status": {
+          "ok": true
+        },
+        "success": {
+          "ok": true
+        },
+        "content type": {
+          "ok": true
+        },
+        "cookies": {
+          "ok": true
+        },
+        "upstream calls": {
+          "ok": true
+        }
+      },
+      "result": "same"
+    },
+    {
+      "scenario": "mixed",
+      "target": "vinext-workerd",
+      "result": "not applicable",
+      "reason": "Made of other scenarios, which are checked one by one"
+    },
+    {
+      "scenario": "landing",
+      "target": "vinext-node",
+      "request": "GET /",
+      "statuses": "200",
+      "status": 200,
+      "contentType": "text/html; charset=utf-8",
+      "bytes": 48004,
+      "upstream": {
+        "total": 0,
+        "calls": {}
+      },
+      "headers": {
+        "cache-control": "s-maxage=31536000, stale-while-revalidate",
+        "x-nextjs-cache": "HIT",
+        "x-vinext-cache": "HIT",
+        "vary": "RSC, Next-Router-State-Tree, Next-Router-Prefetch, Next-Router-Segment-Prefetch, Next-Url, X-Vinext-Interception-Context, X-Vinext-Interception-Id, X-Vinext-Mounted-Slots, X-Vinext-Rsc-Render-Mode, X-Vinext-Rsc-State-Fingerprint, Accept-Encoding"
+      },
+      "cookies": [],
+      "textCharacters": 4382,
+      "checks": {
+        "status": {
+          "ok": true
+        },
+        "success": {
+          "ok": true
+        },
+        "content type": {
+          "ok": true
+        },
+        "cookies": {
+          "ok": true
+        },
+        "upstream calls": {
+          "ok": true
+        },
+        "text": {
+          "ok": true
+        },
+        "title": {
+          "ok": true
+        },
+        "has text": {
+          "ok": true
+        }
+      },
+      "result": "same"
+    },
+    {
+      "scenario": "isr-product",
+      "target": "vinext-node",
+      "request": "GET /isr/products/42",
+      "statuses": "200",
+      "status": 200,
+      "contentType": "text/html; charset=utf-8",
+      "bytes": 79929,
+      "upstream": {
+        "total": 0,
+        "calls": {}
+      },
+      "headers": {
+        "cache-control": "s-maxage=3600, stale-while-revalidate=31532400",
+        "x-nextjs-cache": "HIT",
+        "x-vinext-cache": "HIT",
+        "vary": "RSC, Next-Router-State-Tree, Next-Router-Prefetch, Next-Router-Segment-Prefetch, Next-Url, X-Vinext-Interception-Context, X-Vinext-Interception-Id, X-Vinext-Mounted-Slots, X-Vinext-Rsc-Render-Mode, X-Vinext-Rsc-State-Fingerprint, Accept-Encoding"
+      },
+      "cookies": [],
+      "textCharacters": 7136,
+      "checks": {
+        "status": {
+          "ok": true
+        },
+        "success": {
+          "ok": true
+        },
+        "content type": {
+          "ok": true
+        },
+        "cookies": {
+          "ok": true
+        },
+        "upstream calls": {
+          "ok": true
+        },
+        "text": {
+          "ok": true
+        },
+        "title": {
+          "ok": true
+        },
+        "has text": {
+          "ok": true
+        },
+        "cache hit": {
+          "ok": true
+        }
+      },
+      "result": "same"
+    },
+    {
+      "scenario": "isr-churn",
+      "target": "vinext-node",
+      "request": "GET /isr-hot/products/7",
+      "statuses": "200",
+      "status": 200,
+      "contentType": "text/html; charset=utf-8",
+      "bytes": 78044,
+      "upstream": {
+        "total": 3,
+        "calls": {
+          "GET /products/:id": 1,
+          "GET /products/:id/reviews": 1,
+          "GET /products/:id/related": 1
+        }
+      },
+      "headers": {
+        "cache-control": "s-maxage=1, stale-while-revalidate=31535999",
+        "x-nextjs-cache": "STALE",
+        "x-vinext-cache": "STALE",
+        "vary": "RSC, Next-Router-State-Tree, Next-Router-Prefetch, Next-Router-Segment-Prefetch, Next-Url, X-Vinext-Interception-Context, X-Vinext-Interception-Id, X-Vinext-Mounted-Slots, X-Vinext-Rsc-Render-Mode, X-Vinext-Rsc-State-Fingerprint, Accept-Encoding"
+      },
+      "cookies": [],
+      "textCharacters": 7066,
+      "checks": {
+        "status": {
+          "ok": true
+        },
+        "success": {
+          "ok": true
+        },
+        "content type": {
+          "ok": true
+        },
+        "cookies": {
+          "ok": true
+        },
+        "upstream calls": {
+          "ok": true
+        },
+        "text": {
+          "ok": true
+        },
+        "title": {
+          "ok": true
+        },
+        "has text": {
+          "ok": true
+        }
+      },
+      "result": "same"
+    },
+    {
+      "scenario": "product-ssr",
+      "target": "vinext-node",
+      "request": "GET /products/42",
+      "statuses": "200",
+      "status": 200,
+      "contentType": "text/html; charset=utf-8",
+      "bytes": 80096,
+      "upstream": {
+        "total": 3,
+        "calls": {
+          "GET /products/:id": 1,
+          "GET /products/:id/reviews": 1,
+          "GET /products/:id/related": 1
+        }
+      },
+      "headers": {
+        "cache-control": "private, no-cache, no-store, max-age=0, must-revalidate",
+        "vary": "RSC, Next-Router-State-Tree, Next-Router-Prefetch, Next-Router-Segment-Prefetch, Next-Url, X-Vinext-Interception-Context, X-Vinext-Interception-Id, X-Vinext-Mounted-Slots, X-Vinext-Rsc-Render-Mode, X-Vinext-Rsc-State-Fingerprint, Accept-Encoding"
+      },
+      "cookies": [],
+      "textCharacters": 7175,
+      "checks": {
+        "status": {
+          "ok": true
+        },
+        "success": {
+          "ok": true
+        },
+        "content type": {
+          "ok": true
+        },
+        "cookies": {
+          "ok": true
+        },
+        "upstream calls": {
+          "ok": true
+        },
+        "text": {
+          "ok": true
+        },
+        "title": {
+          "ok": true
+        },
+        "has text": {
+          "ok": true
+        }
+      },
+      "result": "same"
+    },
+    {
+      "scenario": "product-cached",
+      "target": "vinext-node",
+      "request": "GET /cached/products/42",
+      "statuses": "200",
+      "status": 200,
+      "contentType": "text/html; charset=utf-8",
+      "bytes": 80275,
+      "upstream": {
+        "total": 0,
+        "calls": {}
+      },
+      "headers": {
+        "cache-control": "private, no-cache, no-store, max-age=0, must-revalidate",
+        "vary": "RSC, Next-Router-State-Tree, Next-Router-Prefetch, Next-Router-Segment-Prefetch, Next-Url, X-Vinext-Interception-Context, X-Vinext-Interception-Id, X-Vinext-Mounted-Slots, X-Vinext-Rsc-Render-Mode, X-Vinext-Rsc-State-Fingerprint, Accept-Encoding"
+      },
+      "cookies": [],
+      "textCharacters": 7175,
+      "checks": {
+        "status": {
+          "ok": true
+        },
+        "success": {
+          "ok": true
+        },
+        "content type": {
+          "ok": true
+        },
+        "cookies": {
+          "ok": true
+        },
+        "upstream calls": {
+          "ok": true
+        },
+        "text": {
+          "ok": true
+        },
+        "title": {
+          "ok": true
+        },
+        "has text": {
+          "ok": true
+        }
+      },
+      "result": "same"
+    },
+    {
+      "scenario": "listing",
+      "target": "vinext-node",
+      "request": "GET /category/shoes?page=2&sort=price",
+      "statuses": "200",
+      "status": 200,
+      "contentType": "text/html; charset=utf-8",
+      "bytes": 133128,
+      "upstream": {
+        "total": 1,
+        "calls": {
+          "GET /category/:slug": 1
+        }
+      },
+      "headers": {
+        "cache-control": "private, no-cache, no-store, max-age=0, must-revalidate",
+        "vary": "RSC, Next-Router-State-Tree, Next-Router-Prefetch, Next-Router-Segment-Prefetch, Next-Url, X-Vinext-Interception-Context, X-Vinext-Interception-Id, X-Vinext-Mounted-Slots, X-Vinext-Rsc-Render-Mode, X-Vinext-Rsc-State-Fingerprint, Accept-Encoding"
+      },
+      "cookies": [],
+      "textCharacters": 5859,
+      "checks": {
+        "status": {
+          "ok": true
+        },
+        "success": {
+          "ok": true
+        },
+        "content type": {
+          "ok": true
+        },
+        "cookies": {
+          "ok": true
+        },
+        "upstream calls": {
+          "ok": true
+        },
+        "text": {
+          "ok": true
+        },
+        "title": {
+          "ok": true
+        },
+        "has text": {
+          "ok": true
+        }
+      },
+      "result": "same"
+    },
+    {
+      "scenario": "rsc-nav",
+      "target": "vinext-node",
+      "request": "GET /category/shoes?page=2&sort=price&_rsc=0LSbBcPp_R2xbw4E",
+      "statuses": "200",
+      "status": 200,
+      "contentType": "text/x-component",
+      "bytes": 63175,
+      "upstream": {
+        "total": 1,
+        "calls": {
+          "GET /category/:slug": 1
+        }
+      },
+      "headers": {
+        "cache-control": "private, no-cache, no-store, max-age=0, must-revalidate",
+        "vary": "RSC, Next-Router-State-Tree, Next-Router-Prefetch, Next-Router-Segment-Prefetch, Next-Url, X-Vinext-Interception-Context, X-Vinext-Interception-Id, X-Vinext-Mounted-Slots, X-Vinext-Rsc-Render-Mode, X-Vinext-Rsc-State-Fingerprint, Accept-Encoding"
+      },
+      "cookies": [],
+      "rsc": {
+        "skus": "SHO-00249 SHO-01137 SHO-00681 SHO-00297 SHO-00841 SHO-01249 SHO-01113 SHO-00633 SHO-00217 SHO-01681 SHO-01737 SHO-00617 SHO-01313 SHO-01657 SHO-00057 SHO-01593 SHO-01913 SHO-01497 SHO-00537 SHO-01473 SHO-01569 SHO-01401 SHO-00713 SHO-01553 SHO-00321 SHO-00193 SHO-00329 SHO-00425 SHO-00593 SHO-01585 SHO-00545 SHO-01377 SHO-01033 SHO-01177 SHO-00825 SHO-00073 SHO-00705 SHO-00697 SHO-01265 SHO-00233 SHO-01961 SHO-00489 SHO-00641 SHO-00777 SHO-00945 SHO-01889 SHO-00793 SHO-01529",
+        "summary": true
+      },
+      "checks": {
+        "status": {
+          "ok": true
+        },
+        "success": {
+          "ok": true
+        },
+        "content type": {
+          "ok": true
+        },
+        "cookies": {
+          "ok": true
+        },
+        "upstream calls": {
+          "ok": true
+        },
+        "products in RSC payload": {
+          "ok": true
+        },
+        "all 48 products": {
+          "ok": true
+        }
+      },
+      "result": "same"
+    },
+    {
+      "scenario": "server-action",
+      "target": "vinext-node",
+      "request": "POST /category/shoes?page=2&sort=price",
+      "statuses": "200",
+      "status": 200,
+      "contentType": "text/x-component",
+      "bytes": 67237,
+      "upstream": {
+        "total": 2,
+        "calls": {
+          "GET /category/:slug": 2
+        }
+      },
+      "headers": {
+        "cache-control": "no-cache, no-store, max-age=0, must-revalidate",
+        "vary": "RSC, Next-Router-State-Tree, Next-Router-Prefetch, Next-Router-Segment-Prefetch, Next-Url, X-Vinext-Interception-Context, X-Vinext-Interception-Id, X-Vinext-Mounted-Slots, X-Vinext-Rsc-Render-Mode, X-Vinext-Rsc-State-Fingerprint, Accept-Encoding"
+      },
+      "cookies": ["cart=SHO-00249.1; expires=<date>; max-age=2592000; path=/; samesite=lax"],
+      "rsc": {
+        "skus": "SHO-00249 SHO-01137 SHO-00681 SHO-00297 SHO-00841 SHO-01249 SHO-01113 SHO-00633 SHO-00217 SHO-01681 SHO-01737 SHO-00617 SHO-01313 SHO-01657 SHO-00057 SHO-01593 SHO-01913 SHO-01497 SHO-00537 SHO-01473 SHO-01569 SHO-01401 SHO-00713 SHO-01553 SHO-00321 SHO-00193 SHO-00329 SHO-00425 SHO-00593 SHO-01585 SHO-00545 SHO-01377 SHO-01033 SHO-01177 SHO-00825 SHO-00073 SHO-00705 SHO-00697 SHO-01265 SHO-00233 SHO-01961 SHO-00489 SHO-00641 SHO-00777 SHO-00945 SHO-01889 SHO-00793 SHO-01529",
+        "summary": true
+      },
+      "result": "known difference",
+      "checks": {
+        "status": {
+          "ok": true
+        },
+        "success": {
+          "ok": true
+        },
+        "content type": {
+          "ok": true
+        },
+        "cookies": {
+          "ok": true
+        },
+        "upstream calls": {
+          "ok": false,
+          "actual": "{\"GET /category/:slug\":2}",
+          "expected": "{\"GET /category/:slug\":1}",
+          "reason": "vinext bug: the re-render after a Server Action does not deduplicate fetches. generateMetadata and the page load the same listing, which is one call on a GET, but two calls, at about the same time, here. packages/vinext/src/server/app-server-action-execution.ts builds the page element without runWithFetchDedupe, which app-page-dispatch.ts has around a page render. /products/42 shows the same: 3 calls for a GET, 4 after an action."
+        },
+        "products in RSC payload": {
+          "ok": true
+        },
+        "action result": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "scenario": "admin-table",
+      "target": "vinext-node",
+      "request": "GET /admin/orders?rows=500",
+      "statuses": "200",
+      "status": 200,
+      "contentType": "text/html; charset=utf-8",
+      "bytes": 663163,
+      "upstream": {
+        "total": 0,
+        "calls": {}
+      },
+      "headers": {
+        "cache-control": "private, no-cache, no-store, max-age=0, must-revalidate",
+        "vary": "RSC, Next-Router-State-Tree, Next-Router-Prefetch, Next-Router-Segment-Prefetch, Next-Url, X-Vinext-Interception-Context, X-Vinext-Interception-Id, X-Vinext-Mounted-Slots, X-Vinext-Rsc-Render-Mode, X-Vinext-Rsc-State-Fingerprint, Accept-Encoding"
+      },
+      "cookies": [],
+      "textCharacters": 39961,
+      "checks": {
+        "status": {
+          "ok": true
+        },
+        "success": {
+          "ok": true
+        },
+        "content type": {
+          "ok": true
+        },
+        "cookies": {
+          "ok": true
+        },
+        "upstream calls": {
+          "ok": true
+        },
+        "text": {
+          "ok": true
+        },
+        "title": {
+          "ok": true
+        },
+        "has text": {
+          "ok": true
+        }
+      },
+      "result": "same"
+    },
+    {
+      "scenario": "dashboard",
+      "target": "vinext-node",
+      "request": "GET /dashboard",
+      "statuses": "200",
+      "status": 200,
+      "contentType": "text/html; charset=utf-8",
+      "bytes": 59773,
+      "upstream": {
+        "total": 4,
+        "calls": {
+          "GET /widget/revenue": 1,
+          "GET /widget/orders": 1,
+          "GET /widget/traffic": 1,
+          "GET /widget/alerts": 1
+        }
+      },
+      "headers": {
+        "cache-control": "private, no-cache, no-store, max-age=0, must-revalidate",
+        "vary": "RSC, Next-Router-State-Tree, Next-Router-Prefetch, Next-Router-Segment-Prefetch, Next-Url, X-Vinext-Interception-Context, X-Vinext-Interception-Id, X-Vinext-Mounted-Slots, X-Vinext-Rsc-Render-Mode, X-Vinext-Rsc-State-Fingerprint, Accept-Encoding"
+      },
+      "cookies": [],
+      "textCharacters": 2578,
+      "timing": {
+        "firstByte": 10.1,
+        "revenue": 28.9,
+        "orders": 60,
+        "traffic": 109.8,
+        "alerts": 159
+      },
+      "checks": {
+        "status": {
+          "ok": true
+        },
+        "success": {
+          "ok": true
+        },
+        "content type": {
+          "ok": true
+        },
+        "cookies": {
+          "ok": true
+        },
+        "upstream calls": {
+          "ok": true
+        },
+        "text": {
+          "ok": true
+        },
+        "title": {
+          "ok": true
+        },
+        "has text": {
+          "ok": true
+        },
+        "revenue streams": {
+          "ok": true
+        },
+        "orders streams": {
+          "ok": true
+        },
+        "traffic streams": {
+          "ok": true
+        },
+        "alerts streams": {
+          "ok": true
+        },
+        "shell comes first": {
+          "ok": true
+        }
+      },
+      "result": "same"
+    },
+    {
+      "scenario": "orders-db",
+      "target": "vinext-node",
+      "request": "GET /orders",
+      "statuses": "200",
+      "status": 200,
+      "contentType": "text/html; charset=utf-8",
+      "bytes": 129670,
+      "upstream": {
+        "total": 0,
+        "calls": {}
+      },
+      "headers": {
+        "cache-control": "private, no-cache, no-store, max-age=0, must-revalidate",
+        "vary": "RSC, Next-Router-State-Tree, Next-Router-Prefetch, Next-Router-Segment-Prefetch, Next-Url, X-Vinext-Interception-Context, X-Vinext-Interception-Id, X-Vinext-Mounted-Slots, X-Vinext-Rsc-Render-Mode, X-Vinext-Rsc-State-Fingerprint, Accept-Encoding"
+      },
+      "cookies": [],
+      "textCharacters": 9560,
+      "checks": {
+        "status": {
+          "ok": true
+        },
+        "success": {
+          "ok": true
+        },
+        "content type": {
+          "ok": true
+        },
+        "cookies": {
+          "ok": true
+        },
+        "upstream calls": {
+          "ok": true
+        },
+        "text": {
+          "ok": true
+        },
+        "title": {
+          "ok": true
+        },
+        "has text": {
+          "ok": true
+        }
+      },
+      "result": "same"
+    },
+    {
+      "scenario": "account",
+      "target": "vinext-node",
+      "request": "GET /account",
+      "statuses": "200",
+      "status": 200,
+      "contentType": "text/html; charset=utf-8",
+      "bytes": 22905,
+      "upstream": {
+        "total": 1,
+        "calls": {
+          "GET /user/:id": 1
+        }
+      },
+      "headers": {
+        "cache-control": "private, no-cache, no-store, max-age=0, must-revalidate",
+        "vary": "RSC, Next-Router-State-Tree, Next-Router-Prefetch, Next-Router-Segment-Prefetch, Next-Url, X-Vinext-Interception-Context, X-Vinext-Interception-Id, X-Vinext-Mounted-Slots, X-Vinext-Rsc-Render-Mode, X-Vinext-Rsc-State-Fingerprint, Accept-Encoding"
+      },
+      "cookies": [],
+      "textCharacters": 818,
+      "checks": {
+        "status": {
+          "ok": true
+        },
+        "success": {
+          "ok": true
+        },
+        "content type": {
+          "ok": true
+        },
+        "cookies": {
+          "ok": true
+        },
+        "upstream calls": {
+          "ok": true
+        },
+        "text": {
+          "ok": true
+        },
+        "title": {
+          "ok": true
+        },
+        "has text": {
+          "ok": true
+        }
+      },
+      "result": "same"
+    },
+    {
+      "scenario": "account-redirect",
+      "target": "vinext-node",
+      "request": "GET /account",
+      "statuses": "307",
+      "status": 307,
+      "contentType": "none",
+      "bytes": 0,
+      "upstream": {
+        "total": 0,
+        "calls": {}
+      },
+      "headers": {},
+      "cookies": [],
+      "location": "/login",
+      "checks": {
+        "status": {
+          "ok": true
+        },
+        "success": {
+          "ok": true
+        },
+        "content type": {
+          "ok": true
+        },
+        "cookies": {
+          "ok": true
+        },
+        "upstream calls": {
+          "ok": true
+        },
+        "location": {
+          "ok": true
+        }
+      },
+      "result": "same"
+    },
+    {
+      "scenario": "api-login",
+      "target": "vinext-node",
+      "request": "POST /api/login",
+      "statuses": "200",
+      "status": 200,
+      "contentType": "application/json",
+      "bytes": 64,
+      "upstream": {
+        "total": 0,
+        "calls": {}
+      },
+      "headers": {
+        "cache-control": "private, no-cache, no-store, max-age=0, must-revalidate",
+        "vary": "RSC, Next-Router-State-Tree, Next-Router-Prefetch, Next-Router-Segment-Prefetch, Next-Url, X-Vinext-Interception-Context, X-Vinext-Interception-Id, X-Vinext-Mounted-Slots, X-Vinext-Rsc-Render-Mode, X-Vinext-Rsc-State-Fingerprint, Accept-Encoding"
+      },
+      "cookies": [
+        "expires=<date>; httponly; max-age=604800; path=/; samesite=lax; session=<token>"
+      ],
+      "checks": {
+        "status": {
+          "ok": true
+        },
+        "success": {
+          "ok": true
+        },
+        "content type": {
+          "ok": true
+        },
+        "cookies": {
+          "ok": true
+        },
+        "upstream calls": {
+          "ok": true
+        },
+        "JSON": {
+          "ok": true
+        }
+      },
+      "result": "same"
+    },
+    {
+      "scenario": "blog",
+      "target": "vinext-node",
+      "request": "GET /blog/hello-world",
+      "statuses": "200",
+      "status": 200,
+      "contentType": "text/html; charset=utf-8",
+      "bytes": 73683,
+      "upstream": {
+        "total": 1,
+        "calls": {
+          "GET /cms/:slug": 1
+        }
+      },
+      "headers": {
+        "cache-control": "private, no-cache, no-store, max-age=0, must-revalidate",
+        "vary": "RSC, Next-Router-State-Tree, Next-Router-Prefetch, Next-Router-Segment-Prefetch, Next-Url, X-Vinext-Interception-Context, X-Vinext-Interception-Id, X-Vinext-Mounted-Slots, X-Vinext-Rsc-Render-Mode, X-Vinext-Rsc-State-Fingerprint, Accept-Encoding"
+      },
+      "cookies": [],
+      "textCharacters": 11545,
+      "checks": {
+        "status": {
+          "ok": true
+        },
+        "success": {
+          "ok": true
+        },
+        "content type": {
+          "ok": true
+        },
+        "cookies": {
+          "ok": true
+        },
+        "upstream calls": {
+          "ok": true
+        },
+        "text": {
+          "ok": true
+        },
+        "title": {
+          "ok": true
+        },
+        "has text": {
+          "ok": true
+        }
+      },
+      "result": "same"
+    },
+    {
+      "scenario": "og-image",
+      "target": "vinext-node",
+      "note": "@vercel/og encodes with the native sharp library here, and with resvg as WebAssembly on the other targets.",
+      "request": "GET /api/og?title=Hello",
+      "statuses": "200",
+      "status": 200,
+      "contentType": "image/png",
+      "bytes": 63312,
+      "upstream": {
+        "total": 0,
+        "calls": {}
+      },
+      "headers": {
+        "cache-control": "public, max-age=0, must-revalidate",
+        "vary": "RSC, Next-Router-State-Tree, Next-Router-Prefetch, Next-Router-Segment-Prefetch, Next-Url, X-Vinext-Interception-Context, X-Vinext-Interception-Id, X-Vinext-Mounted-Slots, X-Vinext-Rsc-Render-Mode, X-Vinext-Rsc-State-Fingerprint"
+      },
+      "cookies": [],
+      "image": "1200x630",
+      "checks": {
+        "status": {
+          "ok": true
+        },
+        "success": {
+          "ok": true
+        },
+        "content type": {
+          "ok": true
+        },
+        "cookies": {
+          "ok": true
+        },
+        "upstream calls": {
+          "ok": true
+        },
+        "image size": {
+          "ok": true
+        }
+      },
+      "result": "same"
+    },
+    {
+      "scenario": "api-json",
+      "target": "vinext-node",
+      "request": "GET /api/products?limit=50&q=shoe",
+      "statuses": "200",
+      "status": 200,
+      "contentType": "application/json",
+      "bytes": 18709,
+      "upstream": {
+        "total": 0,
+        "calls": {}
+      },
+      "headers": {
+        "cache-control": "private, no-cache, no-store, max-age=0, must-revalidate",
+        "vary": "RSC, Next-Router-State-Tree, Next-Router-Prefetch, Next-Router-Segment-Prefetch, Next-Url, X-Vinext-Interception-Context, X-Vinext-Interception-Id, X-Vinext-Mounted-Slots, X-Vinext-Rsc-Render-Mode, X-Vinext-Rsc-State-Fingerprint, Accept-Encoding"
+      },
+      "cookies": [],
+      "checks": {
+        "status": {
+          "ok": true
+        },
+        "success": {
+          "ok": true
+        },
+        "content type": {
+          "ok": true
+        },
+        "cookies": {
+          "ok": true
+        },
+        "upstream calls": {
+          "ok": true
+        },
+        "JSON": {
+          "ok": true
+        }
+      },
+      "result": "same"
+    },
+    {
+      "scenario": "api-order",
+      "target": "vinext-node",
+      "request": "POST /api/orders",
+      "statuses": "201",
+      "status": 201,
+      "contentType": "application/json",
+      "bytes": 1493,
+      "upstream": {
+        "total": 0,
+        "calls": {}
+      },
+      "headers": {
+        "cache-control": "private, no-cache, no-store, max-age=0, must-revalidate",
+        "vary": "RSC, Next-Router-State-Tree, Next-Router-Prefetch, Next-Router-Segment-Prefetch, Next-Url, X-Vinext-Interception-Context, X-Vinext-Interception-Id, X-Vinext-Mounted-Slots, X-Vinext-Rsc-Render-Mode, X-Vinext-Rsc-State-Fingerprint, Accept-Encoding"
+      },
+      "cookies": [],
+      "location": "/api/orders/<uuid>",
+      "checks": {
+        "status": {
+          "ok": true
+        },
+        "success": {
+          "ok": true
+        },
+        "content type": {
+          "ok": true
+        },
+        "cookies": {
+          "ok": true
+        },
+        "upstream calls": {
+          "ok": true
+        },
+        "location": {
+          "ok": true
+        },
+        "JSON": {
+          "ok": true
+        }
+      },
+      "result": "same"
+    },
+    {
+      "scenario": "api-webhook",
+      "target": "vinext-node",
+      "request": "POST /api/webhooks/payment",
+      "statuses": "200",
+      "status": 200,
+      "contentType": "application/json",
+      "bytes": 142,
+      "upstream": {
+        "total": 0,
+        "calls": {}
+      },
+      "headers": {
+        "cache-control": "private, no-cache, no-store, max-age=0, must-revalidate",
+        "vary": "RSC, Next-Router-State-Tree, Next-Router-Prefetch, Next-Router-Segment-Prefetch, Next-Url, X-Vinext-Interception-Context, X-Vinext-Interception-Id, X-Vinext-Mounted-Slots, X-Vinext-Rsc-Render-Mode, X-Vinext-Rsc-State-Fingerprint, Accept-Encoding"
+      },
+      "cookies": [],
+      "checks": {
+        "status": {
+          "ok": true
+        },
+        "success": {
+          "ok": true
+        },
+        "content type": {
+          "ok": true
+        },
+        "cookies": {
+          "ok": true
+        },
+        "upstream calls": {
+          "ok": true
+        },
+        "JSON": {
+          "ok": true
+        }
+      },
+      "result": "same"
+    },
+    {
+      "scenario": "api-bff",
+      "target": "vinext-node",
+      "request": "GET /api/bff/home",
+      "statuses": "200",
+      "status": 200,
+      "contentType": "application/json",
+      "bytes": 4591,
+      "upstream": {
+        "total": 5,
+        "calls": {
+          "GET /products/:id": 1,
+          "GET /products/:id/related": 1,
+          "GET /user/:id": 1,
+          "GET /category/:slug": 1,
+          "GET /cms/:slug": 1
+        }
+      },
+      "headers": {
+        "cache-control": "private, no-cache, no-store, max-age=0, must-revalidate",
+        "vary": "RSC, Next-Router-State-Tree, Next-Router-Prefetch, Next-Router-Segment-Prefetch, Next-Url, X-Vinext-Interception-Context, X-Vinext-Interception-Id, X-Vinext-Mounted-Slots, X-Vinext-Rsc-Render-Mode, X-Vinext-Rsc-State-Fingerprint, Accept-Encoding"
+      },
+      "cookies": [],
+      "checks": {
+        "status": {
+          "ok": true
+        },
+        "success": {
+          "ok": true
+        },
+        "content type": {
+          "ok": true
+        },
+        "cookies": {
+          "ok": true
+        },
+        "upstream calls": {
+          "ok": true
+        },
+        "JSON": {
+          "ok": true
+        }
+      },
+      "result": "same"
+    },
+    {
+      "scenario": "api-chat",
+      "target": "vinext-node",
+      "request": "GET /api/chat?tokens=50",
+      "statuses": "200",
+      "status": 200,
+      "contentType": "text/event-stream; charset=utf-8",
+      "bytes": 8413,
+      "upstream": {
+        "total": 0,
+        "calls": {}
+      },
+      "headers": {
+        "cache-control": "no-cache, no-transform",
+        "vary": "RSC, Next-Router-State-Tree, Next-Router-Prefetch, Next-Router-Segment-Prefetch, Next-Url, X-Vinext-Interception-Context, X-Vinext-Interception-Id, X-Vinext-Mounted-Slots, X-Vinext-Rsc-Render-Mode, X-Vinext-Rsc-State-Fingerprint"
+      },
+      "cookies": [],
+      "timing": {
+        "events": 50,
+        "firstEvent": 23.4,
+        "lastEvent": 1010,
+        "medianGap": 20.4,
+        "maxGap": 20.6,
+        "bodyChunks": 51
+      },
+      "checks": {
+        "status": {
+          "ok": true
+        },
+        "success": {
+          "ok": true
+        },
+        "content type": {
+          "ok": true
+        },
+        "cookies": {
+          "ok": true
+        },
+        "upstream calls": {
+          "ok": true
+        },
+        "JSON": {
+          "ok": true
+        },
+        "50 events, one by one": {
+          "ok": true
+        },
+        "lasts about 1 s": {
+          "ok": true
+        }
+      },
+      "result": "same"
+    },
+    {
+      "scenario": "api-csv",
+      "target": "vinext-node",
+      "request": "GET /api/export?rows=20000",
+      "statuses": "200",
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "bytes": 1903897,
+      "upstream": {
+        "total": 0,
+        "calls": {}
+      },
+      "headers": {
+        "cache-control": "no-store",
+        "vary": "RSC, Next-Router-State-Tree, Next-Router-Prefetch, Next-Router-Segment-Prefetch, Next-Url, X-Vinext-Interception-Context, X-Vinext-Interception-Id, X-Vinext-Mounted-Slots, X-Vinext-Rsc-Render-Mode, X-Vinext-Rsc-State-Fingerprint, Accept-Encoding"
+      },
+      "cookies": [],
+      "sha256": "c95c626123d58345c364eeddb5eccba83776a9bf73e55e48c22725dfa1406205",
+      "timing": {
+        "firstByte": 3.5,
+        "end": 53.4,
+        "bodyChunks": 42
+      },
+      "checks": {
+        "status": {
+          "ok": true
+        },
+        "success": {
+          "ok": true
+        },
+        "content type": {
+          "ok": true
+        },
+        "cookies": {
+          "ok": true
+        },
+        "upstream calls": {
+          "ok": true
+        },
+        "body": {
+          "ok": true
+        },
+        "streams": {
+          "ok": true
+        }
+      },
+      "result": "same"
+    },
+    {
+      "scenario": "api-upload",
+      "target": "vinext-node",
+      "request": "POST /api/upload",
+      "statuses": "201",
+      "status": 201,
+      "contentType": "application/json",
+      "bytes": 131,
+      "upstream": {
+        "total": 0,
+        "calls": {}
+      },
+      "headers": {
+        "cache-control": "private, no-cache, no-store, max-age=0, must-revalidate",
+        "vary": "RSC, Next-Router-State-Tree, Next-Router-Prefetch, Next-Router-Segment-Prefetch, Next-Url, X-Vinext-Interception-Context, X-Vinext-Interception-Id, X-Vinext-Mounted-Slots, X-Vinext-Rsc-Render-Mode, X-Vinext-Rsc-State-Fingerprint, Accept-Encoding"
+      },
+      "cookies": [],
+      "checks": {
+        "status": {
+          "ok": true
+        },
+        "success": {
+          "ok": true
+        },
+        "content type": {
+          "ok": true
+        },
+        "cookies": {
+          "ok": true
+        },
+        "upstream calls": {
+          "ok": true
+        },
+        "JSON": {
+          "ok": true
+        }
+      },
+      "result": "same"
+    },
+    {
+      "scenario": "pages-ssr",
+      "target": "vinext-node",
+      "request": "GET /legacy/products/42",
+      "statuses": "200",
+      "status": 200,
+      "contentType": "text/html; charset=utf-8",
+      "bytes": 40388,
+      "upstream": {
+        "total": 3,
+        "calls": {
+          "GET /products/:id": 1,
+          "GET /products/:id/reviews": 1,
+          "GET /products/:id/related": 1
+        }
+      },
+      "headers": {
+        "cache-control": "private, no-cache, no-store, max-age=0, must-revalidate",
+        "vary": "RSC, Next-Router-State-Tree, Next-Router-Prefetch, Next-Router-Segment-Prefetch, Next-Url, X-Vinext-Interception-Context, X-Vinext-Interception-Id, X-Vinext-Mounted-Slots, X-Vinext-Rsc-Render-Mode, X-Vinext-Rsc-State-Fingerprint, Accept-Encoding"
+      },
+      "cookies": [],
+      "textCharacters": 7175,
+      "checks": {
+        "status": {
+          "ok": true
+        },
+        "success": {
+          "ok": true
+        },
+        "content type": {
+          "ok": true
+        },
+        "cookies": {
+          "ok": true
+        },
+        "upstream calls": {
+          "ok": true
+        },
+        "text": {
+          "ok": true
+        },
+        "title": {
+          "ok": true
+        },
+        "has text": {
+          "ok": true
+        }
+      },
+      "result": "same"
+    },
+    {
+      "scenario": "pages-api",
+      "target": "vinext-node",
+      "request": "GET /api/legacy/products?limit=50&q=shoe",
+      "statuses": "200",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "bytes": 18709,
+      "upstream": {
+        "total": 0,
+        "calls": {}
+      },
+      "headers": {
+        "vary": "RSC, Next-Router-State-Tree, Next-Router-Prefetch, Next-Router-Segment-Prefetch, Next-Url, X-Vinext-Interception-Context, X-Vinext-Interception-Id, X-Vinext-Mounted-Slots, X-Vinext-Rsc-Render-Mode, X-Vinext-Rsc-State-Fingerprint, Accept-Encoding"
+      },
+      "cookies": [],
+      "checks": {
+        "status": {
+          "ok": true
+        },
+        "success": {
+          "ok": true
+        },
+        "content type": {
+          "ok": true
+        },
+        "cookies": {
+          "ok": true
+        },
+        "upstream calls": {
+          "ok": true
+        },
+        "JSON": {
+          "ok": true
+        }
+      },
+      "result": "same"
+    },
+    {
+      "scenario": "static-js",
+      "target": "vinext-node",
+      "request": "GET /_next/static/chunks/xF_lSKET.js",
+      "statuses": "200",
+      "status": 200,
+      "contentType": "text/javascript; charset=utf-8",
+      "bytes": 46611,
+      "upstream": {
+        "total": 0,
+        "calls": {}
+      },
+      "headers": {
+        "cache-control": "public, max-age=31536000, immutable"
+      },
+      "cookies": [],
+      "checks": {
+        "status": {
+          "ok": true
+        },
+        "success": {
+          "ok": true
+        },
+        "content type": {
+          "ok": true
+        },
+        "cookies": {
+          "ok": true
+        },
+        "upstream calls": {
+          "ok": true
+        }
+      },
+      "result": "same"
+    },
+    {
+      "scenario": "mixed",
+      "target": "vinext-node",
+      "result": "not applicable",
+      "reason": "Made of other scenarios, which are checked one by one"
+    },
+    {
+      "scenario": "landing",
+      "target": "next-vercel-fn",
+      "result": "not applicable",
+      "reason": "Vercel's CDN serves this without a function"
+    },
+    {
+      "scenario": "isr-product",
+      "target": "next-vercel-fn",
+      "result": "not applicable",
+      "reason": "Vercel's CDN serves this without a function"
+    },
+    {
+      "scenario": "isr-churn",
+      "target": "next-vercel-fn",
+      "result": "not applicable",
+      "reason": "Vercel's CDN answers every request, and calls the function only to regenerate a page, at most once a second for each. browsercheck.mjs checks the regenerated page."
+    },
+    {
+      "scenario": "product-ssr",
+      "target": "next-vercel-fn",
+      "request": "GET /products/42",
+      "statuses": "200",
+      "status": 200,
+      "contentType": "text/html; charset=utf-8",
+      "bytes": 72804,
+      "upstream": {
+        "total": 3,
+        "calls": {
+          "GET /products/:id": 1,
+          "GET /products/:id/reviews": 1,
+          "GET /products/:id/related": 1
+        }
+      },
+      "headers": {
+        "cache-control": "private, no-cache, no-store, max-age=0, must-revalidate",
+        "vary": "rsc, next-router-state-tree, next-router-prefetch, next-router-segment-prefetch"
+      },
+      "cookies": [],
+      "textCharacters": 7175,
+      "checks": {
+        "status": {
+          "ok": true
+        },
+        "success": {
+          "ok": true
+        },
+        "content type": {
+          "ok": true
+        },
+        "cookies": {
+          "ok": true
+        },
+        "upstream calls": {
+          "ok": true
+        },
+        "text": {
+          "ok": true
+        },
+        "title": {
+          "ok": true
+        },
+        "has text": {
+          "ok": true
+        }
+      },
+      "result": "same"
+    },
+    {
+      "scenario": "product-cached",
+      "target": "next-vercel-fn",
+      "request": "GET /cached/products/42",
+      "statuses": "200",
+      "status": 200,
+      "contentType": "text/html; charset=utf-8",
+      "bytes": 73238,
+      "upstream": {
+        "total": 0,
+        "calls": {}
+      },
+      "headers": {
+        "cache-control": "private, no-cache, no-store, max-age=0, must-revalidate",
+        "vary": "rsc, next-router-state-tree, next-router-prefetch, next-router-segment-prefetch"
+      },
+      "cookies": [],
+      "textCharacters": 7175,
+      "checks": {
+        "status": {
+          "ok": true
+        },
+        "success": {
+          "ok": true
+        },
+        "content type": {
+          "ok": true
+        },
+        "cookies": {
+          "ok": true
+        },
+        "upstream calls": {
+          "ok": true
+        },
+        "text": {
+          "ok": true
+        },
+        "title": {
+          "ok": true
+        },
+        "has text": {
+          "ok": true
+        }
+      },
+      "result": "same"
+    },
+    {
+      "scenario": "listing",
+      "target": "next-vercel-fn",
+      "request": "GET /category/shoes?page=2&sort=price",
+      "statuses": "200",
+      "status": 200,
+      "contentType": "text/html; charset=utf-8",
+      "bytes": 125834,
+      "upstream": {
+        "total": 1,
+        "calls": {
+          "GET /category/:slug": 1
+        }
+      },
+      "headers": {
+        "cache-control": "private, no-cache, no-store, max-age=0, must-revalidate",
+        "vary": "rsc, next-router-state-tree, next-router-prefetch, next-router-segment-prefetch"
+      },
+      "cookies": [],
+      "textCharacters": 5859,
+      "checks": {
+        "status": {
+          "ok": true
+        },
+        "success": {
+          "ok": true
+        },
+        "content type": {
+          "ok": true
+        },
+        "cookies": {
+          "ok": true
+        },
+        "upstream calls": {
+          "ok": true
+        },
+        "text": {
+          "ok": true
+        },
+        "title": {
+          "ok": true
+        },
+        "has text": {
+          "ok": true
+        }
+      },
+      "result": "same"
+    },
+    {
+      "scenario": "rsc-nav",
+      "target": "next-vercel-fn",
+      "request": "GET /category/shoes?page=2&sort=price&_rsc=SJ0ABXzmYpTA5Ah1",
+      "statuses": "200",
+      "status": 200,
+      "contentType": "text/x-component",
+      "bytes": 58044,
+      "upstream": {
+        "total": 1,
+        "calls": {
+          "GET /category/:slug": 1
+        }
+      },
+      "headers": {
+        "cache-control": "private, no-cache, no-store, max-age=0, must-revalidate",
+        "vary": "rsc, next-router-state-tree, next-router-prefetch, next-router-segment-prefetch"
+      },
+      "cookies": [],
+      "rsc": {
+        "skus": "SHO-00249 SHO-01137 SHO-00681 SHO-00297 SHO-00841 SHO-01249 SHO-01113 SHO-00633 SHO-00217 SHO-01681 SHO-01737 SHO-00617 SHO-01313 SHO-01657 SHO-00057 SHO-01593 SHO-01913 SHO-01497 SHO-00537 SHO-01473 SHO-01569 SHO-01401 SHO-00713 SHO-01553 SHO-00321 SHO-00193 SHO-00329 SHO-00425 SHO-00593 SHO-01585 SHO-00545 SHO-01377 SHO-01033 SHO-01177 SHO-00825 SHO-00073 SHO-00705 SHO-00697 SHO-01265 SHO-00233 SHO-01961 SHO-00489 SHO-00641 SHO-00777 SHO-00945 SHO-01889 SHO-00793 SHO-01529",
+        "summary": true
+      },
+      "checks": {
+        "status": {
+          "ok": true
+        },
+        "success": {
+          "ok": true
+        },
+        "content type": {
+          "ok": true
+        },
+        "cookies": {
+          "ok": true
+        },
+        "upstream calls": {
+          "ok": true
+        },
+        "products in RSC payload": {
+          "ok": true
+        },
+        "all 48 products": {
+          "ok": true
+        }
+      },
+      "result": "same"
+    },
+    {
+      "scenario": "server-action",
+      "target": "next-vercel-fn",
+      "request": "POST /category/shoes?page=2&sort=price",
+      "statuses": "200",
+      "status": 200,
+      "contentType": "text/x-component",
+      "bytes": 63376,
+      "upstream": {
+        "total": 1,
+        "calls": {
+          "GET /category/:slug": 1
+        }
+      },
+      "headers": {
+        "cache-control": "no-cache, no-store, max-age=0, must-revalidate",
+        "vary": "rsc, next-router-state-tree, next-router-prefetch, next-router-segment-prefetch"
+      },
+      "cookies": ["cart=SHO-00249.1; expires=<date>; max-age=2592000; path=/; samesite=lax"],
+      "rsc": {
+        "skus": "SHO-00249 SHO-01137 SHO-00681 SHO-00297 SHO-00841 SHO-01249 SHO-01113 SHO-00633 SHO-00217 SHO-01681 SHO-01737 SHO-00617 SHO-01313 SHO-01657 SHO-00057 SHO-01593 SHO-01913 SHO-01497 SHO-00537 SHO-01473 SHO-01569 SHO-01401 SHO-00713 SHO-01553 SHO-00321 SHO-00193 SHO-00329 SHO-00425 SHO-00593 SHO-01585 SHO-00545 SHO-01377 SHO-01033 SHO-01177 SHO-00825 SHO-00073 SHO-00705 SHO-00697 SHO-01265 SHO-00233 SHO-01961 SHO-00489 SHO-00641 SHO-00777 SHO-00945 SHO-01889 SHO-00793 SHO-01529",
+        "summary": true
+      },
+      "result": "same",
+      "checks": {
+        "status": {
+          "ok": true
+        },
+        "success": {
+          "ok": true
+        },
+        "content type": {
+          "ok": true
+        },
+        "cookies": {
+          "ok": true
+        },
+        "upstream calls": {
+          "ok": true
+        },
+        "products in RSC payload": {
+          "ok": true
+        },
+        "action result": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "scenario": "admin-table",
+      "target": "next-vercel-fn",
+      "request": "GET /admin/orders?rows=500",
+      "statuses": "200",
+      "status": 200,
+      "contentType": "text/html; charset=utf-8",
+      "bytes": 656824,
+      "upstream": {
+        "total": 0,
+        "calls": {}
+      },
+      "headers": {
+        "cache-control": "private, no-cache, no-store, max-age=0, must-revalidate",
+        "vary": "rsc, next-router-state-tree, next-router-prefetch, next-router-segment-prefetch"
+      },
+      "cookies": [],
+      "textCharacters": 39961,
+      "checks": {
+        "status": {
+          "ok": true
+        },
+        "success": {
+          "ok": true
+        },
+        "content type": {
+          "ok": true
+        },
+        "cookies": {
+          "ok": true
+        },
+        "upstream calls": {
+          "ok": true
+        },
+        "text": {
+          "ok": true
+        },
+        "title": {
+          "ok": true
+        },
+        "has text": {
+          "ok": true
+        }
+      },
+      "result": "same"
+    },
+    {
+      "scenario": "dashboard",
+      "target": "next-vercel-fn",
+      "request": "GET /dashboard",
+      "statuses": "200",
+      "status": 200,
+      "contentType": "text/html; charset=utf-8",
+      "bytes": 53495,
+      "upstream": {
+        "total": 4,
+        "calls": {
+          "GET /widget/revenue": 1,
+          "GET /widget/orders": 1,
+          "GET /widget/traffic": 1,
+          "GET /widget/alerts": 1
+        }
+      },
+      "headers": {
+        "cache-control": "private, no-cache, no-store, max-age=0, must-revalidate",
+        "vary": "rsc, next-router-state-tree, next-router-prefetch, next-router-segment-prefetch"
+      },
+      "cookies": [],
+      "textCharacters": 2578,
+      "timing": {
+        "firstByte": 6.9,
+        "revenue": 28.1,
+        "orders": 58.4,
+        "traffic": 108.8,
+        "alerts": 159.2
+      },
+      "checks": {
+        "status": {
+          "ok": true
+        },
+        "success": {
+          "ok": true
+        },
+        "content type": {
+          "ok": true
+        },
+        "cookies": {
+          "ok": true
+        },
+        "upstream calls": {
+          "ok": true
+        },
+        "text": {
+          "ok": true
+        },
+        "title": {
+          "ok": true
+        },
+        "has text": {
+          "ok": true
+        },
+        "revenue streams": {
+          "ok": true
+        },
+        "orders streams": {
+          "ok": true
+        },
+        "traffic streams": {
+          "ok": true
+        },
+        "alerts streams": {
+          "ok": true
+        },
+        "shell comes first": {
+          "ok": true
+        }
+      },
+      "result": "same"
+    },
+    {
+      "scenario": "orders-db",
+      "target": "next-vercel-fn",
+      "request": "GET /orders",
+      "statuses": "200",
+      "status": 200,
+      "contentType": "text/html; charset=utf-8",
+      "bytes": 123947,
+      "upstream": {
+        "total": 0,
+        "calls": {}
+      },
+      "headers": {
+        "cache-control": "private, no-cache, no-store, max-age=0, must-revalidate",
+        "vary": "rsc, next-router-state-tree, next-router-prefetch, next-router-segment-prefetch"
+      },
+      "cookies": [],
+      "textCharacters": 9560,
+      "checks": {
+        "status": {
+          "ok": true
+        },
+        "success": {
+          "ok": true
+        },
+        "content type": {
+          "ok": true
+        },
+        "cookies": {
+          "ok": true
+        },
+        "upstream calls": {
+          "ok": true
+        },
+        "text": {
+          "ok": true
+        },
+        "title": {
+          "ok": true
+        },
+        "has text": {
+          "ok": true
+        }
+      },
+      "result": "same"
+    },
+    {
+      "scenario": "account",
+      "target": "next-vercel-fn",
+      "request": "GET /account",
+      "statuses": "200",
+      "status": 200,
+      "contentType": "text/html; charset=utf-8",
+      "bytes": 17505,
+      "upstream": {
+        "total": 1,
+        "calls": {
+          "GET /user/:id": 1
+        }
+      },
+      "headers": {
+        "cache-control": "private, no-cache, no-store, max-age=0, must-revalidate",
+        "vary": "rsc, next-router-state-tree, next-router-prefetch, next-router-segment-prefetch"
+      },
+      "cookies": [],
+      "textCharacters": 818,
+      "checks": {
+        "status": {
+          "ok": true
+        },
+        "success": {
+          "ok": true
+        },
+        "content type": {
+          "ok": true
+        },
+        "cookies": {
+          "ok": true
+        },
+        "upstream calls": {
+          "ok": true
+        },
+        "text": {
+          "ok": true
+        },
+        "title": {
+          "ok": true
+        },
+        "has text": {
+          "ok": true
+        }
+      },
+      "result": "same"
+    },
+    {
+      "scenario": "account-redirect",
+      "target": "next-vercel-fn",
+      "request": "GET /account",
+      "statuses": "307",
+      "status": 307,
+      "contentType": "none",
+      "bytes": 0,
+      "upstream": {
+        "total": 0,
+        "calls": {}
+      },
+      "headers": {},
+      "cookies": [],
+      "location": "/login",
+      "checks": {
+        "status": {
+          "ok": true
+        },
+        "success": {
+          "ok": true
+        },
+        "content type": {
+          "ok": true
+        },
+        "cookies": {
+          "ok": true
+        },
+        "upstream calls": {
+          "ok": true
+        },
+        "location": {
+          "ok": true
+        }
+      },
+      "result": "same"
+    },
+    {
+      "scenario": "api-login",
+      "target": "next-vercel-fn",
+      "request": "POST /api/login",
+      "statuses": "200",
+      "status": 200,
+      "contentType": "application/json",
+      "bytes": 64,
+      "upstream": {
+        "total": 0,
+        "calls": {}
+      },
+      "headers": {
+        "vary": "rsc, next-router-state-tree, next-router-prefetch, next-router-segment-prefetch"
+      },
+      "cookies": [
+        "expires=<date>; httponly; max-age=604800; path=/; samesite=lax; secure; session=<token>"
+      ],
+      "checks": {
+        "status": {
+          "ok": true
+        },
+        "success": {
+          "ok": true
+        },
+        "content type": {
+          "ok": true
+        },
+        "cookies": {
+          "ok": false,
+          "actual": "s=<date>; httponly; max-age=604800; path=/; samesite=lax; secure; session=<token>\"]",
+          "expected": "s=<date>; httponly; max-age=604800; path=/; samesite=lax; session=<token>\"]",
+          "reason": "The cookie has the Secure attribute. In minimal mode Next.js takes the scheme of the request URL to be https whatever x-forwarded-proto says (attachRequestMeta in next-server.js), which is right on Vercel."
+        },
+        "upstream calls": {
+          "ok": true
+        },
+        "JSON": {
+          "ok": true
+        }
+      },
+      "result": "known difference"
+    },
+    {
+      "scenario": "blog",
+      "target": "next-vercel-fn",
+      "request": "GET /blog/hello-world",
+      "statuses": "200",
+      "status": 200,
+      "contentType": "text/html; charset=utf-8",
+      "bytes": 75723,
+      "upstream": {
+        "total": 1,
+        "calls": {
+          "GET /cms/:slug": 1
+        }
+      },
+      "headers": {
+        "cache-control": "private, no-cache, no-store, max-age=0, must-revalidate",
+        "vary": "rsc, next-router-state-tree, next-router-prefetch, next-router-segment-prefetch"
+      },
+      "cookies": [],
+      "textCharacters": 11545,
+      "checks": {
+        "status": {
+          "ok": true
+        },
+        "success": {
+          "ok": true
+        },
+        "content type": {
+          "ok": true
+        },
+        "cookies": {
+          "ok": true
+        },
+        "upstream calls": {
+          "ok": true
+        },
+        "text": {
+          "ok": true
+        },
+        "title": {
+          "ok": true
+        },
+        "has text": {
+          "ok": true
+        }
+      },
+      "result": "same"
+    },
+    {
+      "scenario": "og-image",
+      "target": "next-vercel-fn",
+      "request": "GET /api/og?title=Hello",
+      "statuses": "200",
+      "status": 200,
+      "contentType": "image/png",
+      "bytes": 140509,
+      "upstream": {
+        "total": 0,
+        "calls": {}
+      },
+      "headers": {
+        "cache-control": "public, max-age=0, must-revalidate",
+        "vary": "rsc, next-router-state-tree, next-router-prefetch, next-router-segment-prefetch"
+      },
+      "cookies": [],
+      "image": "1200x630",
+      "checks": {
+        "status": {
+          "ok": true
+        },
+        "success": {
+          "ok": true
+        },
+        "content type": {
+          "ok": true
+        },
+        "cookies": {
+          "ok": true
+        },
+        "upstream calls": {
+          "ok": true
+        },
+        "image size": {
+          "ok": true
+        }
+      },
+      "result": "same"
+    },
+    {
+      "scenario": "api-json",
+      "target": "next-vercel-fn",
+      "request": "GET /api/products?limit=50&q=shoe",
+      "statuses": "200",
+      "status": 200,
+      "contentType": "application/json",
+      "bytes": 18709,
+      "upstream": {
+        "total": 0,
+        "calls": {}
+      },
+      "headers": {
+        "vary": "rsc, next-router-state-tree, next-router-prefetch, next-router-segment-prefetch"
+      },
+      "cookies": [],
+      "checks": {
+        "status": {
+          "ok": true
+        },
+        "success": {
+          "ok": true
+        },
+        "content type": {
+          "ok": true
+        },
+        "cookies": {
+          "ok": true
+        },
+        "upstream calls": {
+          "ok": true
+        },
+        "JSON": {
+          "ok": true
+        }
+      },
+      "result": "same"
+    },
+    {
+      "scenario": "api-order",
+      "target": "next-vercel-fn",
+      "request": "POST /api/orders",
+      "statuses": "201",
+      "status": 201,
+      "contentType": "application/json",
+      "bytes": 1493,
+      "upstream": {
+        "total": 0,
+        "calls": {}
+      },
+      "headers": {
+        "vary": "rsc, next-router-state-tree, next-router-prefetch, next-router-segment-prefetch"
+      },
+      "cookies": [],
+      "location": "/api/orders/<uuid>",
+      "checks": {
+        "status": {
+          "ok": true
+        },
+        "success": {
+          "ok": true
+        },
+        "content type": {
+          "ok": true
+        },
+        "cookies": {
+          "ok": true
+        },
+        "upstream calls": {
+          "ok": true
+        },
+        "location": {
+          "ok": true
+        },
+        "JSON": {
+          "ok": true
+        }
+      },
+      "result": "same"
+    },
+    {
+      "scenario": "api-webhook",
+      "target": "next-vercel-fn",
+      "request": "POST /api/webhooks/payment",
+      "statuses": "200",
+      "status": 200,
+      "contentType": "application/json",
+      "bytes": 142,
+      "upstream": {
+        "total": 0,
+        "calls": {}
+      },
+      "headers": {
+        "vary": "rsc, next-router-state-tree, next-router-prefetch, next-router-segment-prefetch"
+      },
+      "cookies": [],
+      "checks": {
+        "status": {
+          "ok": true
+        },
+        "success": {
+          "ok": true
+        },
+        "content type": {
+          "ok": true
+        },
+        "cookies": {
+          "ok": true
+        },
+        "upstream calls": {
+          "ok": true
+        },
+        "JSON": {
+          "ok": true
+        }
+      },
+      "result": "same"
+    },
+    {
+      "scenario": "api-bff",
+      "target": "next-vercel-fn",
+      "request": "GET /api/bff/home",
+      "statuses": "200",
+      "status": 200,
+      "contentType": "application/json",
+      "bytes": 4591,
+      "upstream": {
+        "total": 5,
+        "calls": {
+          "GET /products/:id": 1,
+          "GET /products/:id/related": 1,
+          "GET /user/:id": 1,
+          "GET /category/:slug": 1,
+          "GET /cms/:slug": 1
+        }
+      },
+      "headers": {
+        "vary": "rsc, next-router-state-tree, next-router-prefetch, next-router-segment-prefetch"
+      },
+      "cookies": [],
+      "checks": {
+        "status": {
+          "ok": true
+        },
+        "success": {
+          "ok": true
+        },
+        "content type": {
+          "ok": true
+        },
+        "cookies": {
+          "ok": true
+        },
+        "upstream calls": {
+          "ok": true
+        },
+        "JSON": {
+          "ok": true
+        }
+      },
+      "result": "same"
+    },
+    {
+      "scenario": "api-chat",
+      "target": "next-vercel-fn",
+      "request": "GET /api/chat?tokens=50",
+      "statuses": "200",
+      "status": 200,
+      "contentType": "text/event-stream; charset=utf-8",
+      "bytes": 8413,
+      "upstream": {
+        "total": 0,
+        "calls": {}
+      },
+      "headers": {
+        "cache-control": "no-cache, no-transform",
+        "vary": "rsc, next-router-state-tree, next-router-prefetch, next-router-segment-prefetch"
+      },
+      "cookies": [],
+      "timing": {
+        "events": 50,
+        "firstEvent": 23.9,
+        "lastEvent": 1022.8,
+        "medianGap": 20.5,
+        "maxGap": 29.5,
+        "bodyChunks": 50
+      },
+      "checks": {
+        "status": {
+          "ok": true
+        },
+        "success": {
+          "ok": true
+        },
+        "content type": {
+          "ok": true
+        },
+        "cookies": {
+          "ok": true
+        },
+        "upstream calls": {
+          "ok": true
+        },
+        "JSON": {
+          "ok": true
+        },
+        "50 events, one by one": {
+          "ok": true
+        },
+        "lasts about 1 s": {
+          "ok": true
+        }
+      },
+      "result": "same"
+    },
+    {
+      "scenario": "api-csv",
+      "target": "next-vercel-fn",
+      "request": "GET /api/export?rows=20000",
+      "statuses": "200",
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "bytes": 1903897,
+      "upstream": {
+        "total": 0,
+        "calls": {}
+      },
+      "headers": {
+        "cache-control": "no-store",
+        "vary": "rsc, next-router-state-tree, next-router-prefetch, next-router-segment-prefetch"
+      },
+      "cookies": [],
+      "sha256": "c95c626123d58345c364eeddb5eccba83776a9bf73e55e48c22725dfa1406205",
+      "timing": {
+        "firstByte": 6.1,
+        "end": 51.7,
+        "bodyChunks": 40
+      },
+      "checks": {
+        "status": {
+          "ok": true
+        },
+        "success": {
+          "ok": true
+        },
+        "content type": {
+          "ok": true
+        },
+        "cookies": {
+          "ok": true
+        },
+        "upstream calls": {
+          "ok": true
+        },
+        "body": {
+          "ok": true
+        },
+        "streams": {
+          "ok": true
+        }
+      },
+      "result": "same"
+    },
+    {
+      "scenario": "api-upload",
+      "target": "next-vercel-fn",
+      "request": "POST /api/upload",
+      "statuses": "201",
+      "status": 201,
+      "contentType": "application/json",
+      "bytes": 131,
+      "upstream": {
+        "total": 0,
+        "calls": {}
+      },
+      "headers": {
+        "vary": "rsc, next-router-state-tree, next-router-prefetch, next-router-segment-prefetch"
+      },
+      "cookies": [],
+      "checks": {
+        "status": {
+          "ok": true
+        },
+        "success": {
+          "ok": true
+        },
+        "content type": {
+          "ok": true
+        },
+        "cookies": {
+          "ok": true
+        },
+        "upstream calls": {
+          "ok": true
+        },
+        "JSON": {
+          "ok": true
+        }
+      },
+      "result": "same"
+    },
+    {
+      "scenario": "pages-ssr",
+      "target": "next-vercel-fn",
+      "request": "GET /legacy/products/42",
+      "statuses": "200",
+      "status": 200,
+      "contentType": "text/html; charset=utf-8",
+      "bytes": 39254,
+      "upstream": {
+        "total": 3,
+        "calls": {
+          "GET /products/:id": 1,
+          "GET /products/:id/reviews": 1,
+          "GET /products/:id/related": 1
+        }
+      },
+      "headers": {
+        "cache-control": "private, no-cache, no-store, max-age=0, must-revalidate"
+      },
+      "cookies": [],
+      "textCharacters": 7175,
+      "checks": {
+        "status": {
+          "ok": true
+        },
+        "success": {
+          "ok": true
+        },
+        "content type": {
+          "ok": true
+        },
+        "cookies": {
+          "ok": true
+        },
+        "upstream calls": {
+          "ok": true
+        },
+        "text": {
+          "ok": true
+        },
+        "title": {
+          "ok": true
+        },
+        "has text": {
+          "ok": true
+        }
+      },
+      "result": "same"
+    },
+    {
+      "scenario": "pages-api",
+      "target": "next-vercel-fn",
+      "request": "GET /api/legacy/products?limit=50&q=shoe",
+      "statuses": "200",
+      "status": 200,
+      "contentType": "application/json; charset=utf-8",
+      "bytes": 18709,
+      "upstream": {
+        "total": 0,
+        "calls": {}
+      },
+      "headers": {},
+      "cookies": [],
+      "checks": {
+        "status": {
+          "ok": true
+        },
+        "success": {
+          "ok": true
+        },
+        "content type": {
+          "ok": true
+        },
+        "cookies": {
+          "ok": true
+        },
+        "upstream calls": {
+          "ok": true
+        },
+        "JSON": {
+          "ok": true
+        }
+      },
+      "result": "same"
+    },
+    {
+      "scenario": "static-js",
+      "target": "next-vercel-fn",
+      "result": "not applicable",
+      "reason": "Vercel's CDN serves this without a function"
+    },
+    {
+      "scenario": "mixed",
+      "target": "next-vercel-fn",
+      "result": "not applicable",
+      "reason": "Made of other scenarios, which are checked one by one"
+    }
+  ]
+}

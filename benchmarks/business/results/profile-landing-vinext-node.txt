@@ -1,0 +1,46 @@
+Debugger listening on ws://127.0.0.1:9330/0c2429a8-19c1-4aad-8085-50eb434878de
+For help, see: https://nodejs.org/learn/getting-started/debugging
+Debugger attached.
+Debugger ending on ws://127.0.0.1:9330/0c2429a8-19c1-4aad-8085-50eb434878de
+For help, see: https://nodejs.org/learn/getting-started/debugging
+vinext-node landing: 8924 requests, {"200":8924}, sampled busy 0.91 ms/request
+  8.3%     75 us  writev :0:0
+  5.1%     46 us  (garbage collector) :0:0
+  4.1%     38 us  append undici/undici:12870:13
+  3.2%     29 us  (program) :0:0
+  2.5%     23 us  parse :0:0
+  2.3%     21 us  encodeUtf8String :0:0
+  2.1%     19 us  createDependentSignal undici/undici:13682:35
+  1.8%     17 us  resolveSync esm/loader:794:14
+  1.6%     14 us  (anonymous) undici/undici:3601:14
+  1.5%     13 us  i5 server/index.js:19:7847
+  1.4%     13 us  gk server/index.js:22:130405
+  1.3%     12 us  writeLatin1String :0:0
+  1.2%     11 us  AsyncContextFrame node:internal/async_context_frame:43:14
+  1.2%     11 us  #encode node:internal/encoding:349:10
+  1.1%     10 us  webidl.converters.ByteString undici/undici:3692:44
+  1.0%      9 us  DOMException per_context/domexception:75:14
+  1.0%      9 us  isValidHTTPToken undici/undici:2190:30
+  0.9%      9 us  runMicrotasks :0:0
+  0.9%      8 us  h6.cacheComponents server/index.js:19:38534
+  0.9%      8 us  handleRequestImpl server/prod-server.js:1392:28
+  0.8%      7 us  Request undici/undici:13727:18
+  0.7%      6 us  (anonymous) esm/loader:689:34
+  0.6%      6 us  update :0:0
+  0.6%      6 us  emit node:events:489:44
+  0.6%      6 us  get undici/undici:12920:10
+  0.6%      5 us  getStore async_local_storage/async_context_frame:76:11
+  0.6%      5 us  captureActiveContext static/fetch-cache-DwUKBNMr.js:1:3880
+  0.5%      5 us  read webstreams/adapters:748:9
+  0.5%      5 us  _addListener node:events:545:22
+  0.5%      5 us  #getOrCreateModuleJobAfterResolve esm/loader:568:36
+  0.5%      5 us  bind node:async_hooks:250:7
+  0.5%      5 us  set toTemporalInstant :0:0
+  0.5%      5 us  isValidHeaderValue undici/undici:3993:32
+  0.5%      5 us  s static/implicit-tags-Bog1THj1.js:1:498
+  0.5%      5 us  t server/index.js:19:37171
+  0.5%      5 us  writevGeneric node:internal/stream_base_commons:73:23
+  0.5%      4 us  addAbortListener events/abort_listener:27:26
+  0.4%      4 us  readTrustedPrerenderRouteParamsFromHeaders server/prerender-route-params.js:40:52
+  0.4%      4 us  extractBody undici/undici:7022:25
+  0.4%      4 us  eos streams/end-of-stream:124:13

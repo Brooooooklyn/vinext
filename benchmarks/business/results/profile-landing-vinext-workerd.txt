@@ -1,0 +1,42 @@
+Listening on http://127.0.0.1:8600
+vinext-workerd landing: 4463 requests, {"200":4463}, sampled busy 1.57 ms/request
+ 12.2%    192 us  (program) :0:0
+ 12.1%    190 us  (garbage collector) :0:0
+ 10.7%    169 us  (anonymous) :0:0
+  8.3%    130 us  read :0:0
+  4.3%     68 us  A static/app-page-cache-DMddP9pS.js:1:2366
+  3.0%     48 us  (anonymous) static/unified-request-context-CvUeEXqr.js:1:1621
+  2.6%     41 us  Response :0:0
+  2.4%     38 us  Request :0:0
+  2.3%     36 us  enterSpan bundle/index.js:1:8393
+  1.7%     27 us  g9 bundle/index.js:21:120369
+  1.7%     26 us  m static/unified-request-context-CvUeEXqr.js:1:803
+  1.6%     26 us  uD bundle/index.js:23:61811
+  1.6%     25 us  by bundle/index.js:18:5522
+  1.4%     22 us  ms.cacheComponents bundle/index.js:18:35484
+  1.4%     22 us  run :0:0
+  1.3%     21 us  URL url/url:166:16
+  1.2%     19 us  ReadableStream :0:0
+  1.1%     18 us  B static/request-pipeline-C58kbyGx.js:1:6254
+  1.1%     18 us  enqueue :0:0
+  1.0%     16 us  R static/request-pipeline-C58kbyGx.js:1:5884
+  0.8%     12 us  get static/cdn-cache-CHAXVP1K.js:1:788
+  0.7%     12 us  p static/unified-request-context-CvUeEXqr.js:1:1515
+  0.7%     10 us  pull static/unified-request-context-CvUeEXqr.js:1:1575
+  0.7%     10 us  setAttribute :0:0
+  0.6%     10 us  Headers :0:0
+  0.6%      9 us  wy bundle/index.js:18:36536
+  0.6%      9 us  z static/request-pipeline-C58kbyGx.js:1:5980
+  0.5%      9 us  E static/app-page-cache-DMddP9pS.js:1:1129
+  0.5%      8 us  t bundle/index.js:18:34204
+  0.5%      8 us  callback bundle/index.js:23:63966
+  0.5%      7 us  h static/app-segment-config-CA8l2q7E.js:1:1396
+  0.5%      7 us  get :0:0
+  0.4%      7 us  setAttribute bundle/index.js:1:8170
+  0.4%      6 us  wr bundle/index.js:18:25134
+  0.4%      6 us  (anonymous) static/unified-request-context-CvUeEXqr.js:1:1640
+  0.4%      6 us  p1 bundle/index.js:16:5890
+  0.4%      6 us  v static/unified-request-context-CvUeEXqr.js:1:2329
+  0.4%      6 us  L static/app-worker-stages-BgpkQlQz.js:1:2381
+  0.4%      6 us  d1 bundle/index.js:16:1770
+  0.3%      5 us  h static/headers-state-wdxD-Vi9.js:1:1500

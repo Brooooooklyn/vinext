@@ -1,0 +1,9 @@
+{
+  "name": "business-harness",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "vercel": "69.7.0",
+    "workerd": "1.20261217.1"
+  }
+}

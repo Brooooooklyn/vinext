@@ -1,0 +1,46 @@
+Debugger listening on ws://127.0.0.1:9330/fbb6f6b9-a39b-44e7-b55f-07715a4794d1
+For help, see: https://nodejs.org/learn/getting-started/debugging
+Debugger attached.
+Debugger ending on ws://127.0.0.1:9330/fbb6f6b9-a39b-44e7-b55f-07715a4794d1
+For help, see: https://nodejs.org/learn/getting-started/debugging
+next-node landing: 6441 requests, {"200":6441}, sampled busy 1.25 ms/request
+ 25.8%    323 us  (anonymous) ssr/[root-of-the-server]__16f1n-44h_53_._.js:12:49846
+  6.7%     83 us  writeUtf8String :0:0
+  3.6%     45 us  (garbage collector) :0:0
+  2.7%     34 us  (program) :0:0
+  2.5%     31 us  getMiddlewareConfig server/next-server.js:1107:24
+  1.9%     24 us  prepareImpl next-server/app-page-turbo.runtime.prod.js:326:40642
+  1.9%     23 us  normalizeString node:path:97:25
+  1.8%     23 us  structuredClone worker/js_transferable:101:25
+  1.7%     21 us  runMicrotasks :0:0
+  1.5%     19 us  parse :0:0
+  1.3%     16 us  (anonymous) ssr/node_modules_next_dist_1tvl46c87-b1a._.js:1:1520
+  1.1%     14 us  handleRequestImpl server/base-server.js:582:28
+  1.1%     14 us  (anonymous) ssr/node_modules_next_dist_1tvl46c87-b1a._.js:2:6365
+  0.9%     12 us  join node:path:1338:7
+  0.9%     12 us  addRequestMeta server/request-meta.js:44:24
+  0.8%     10 us  writeGeneric node:internal/stream_base_commons:94:22
+  0.7%      9 us  loadManifestFromRelativePath server/load-manifest.external.js:117:38
+  0.7%      9 us  loadManifest server/load-manifest.external.js:40:22
+  0.7%      9 us  ov next-server/app-page-turbo.runtime.prod.js:326:12046
+  0.7%      9 us  getLocalSpanRecorder trace/tracer.js:47:30
+  0.7%      8 us  structuredClone :0:0
+  0.6%      8 us  Hash :0:0
+  0.6%      7 us  renderToResponseWithComponentsImpl server/base-server.js:1457:45
+  0.5%      7 us  (anonymous) next-server/app-page-turbo.runtime.prod.js:326:40712
+  0.5%      7 us  ensureInstrumentation next-server/app-page-turbo.runtime.prod.js:326:40059
+  0.5%      7 us  handleRequest lib/router-server.js:398:31
+  0.5%      6 us  requestHandlerInner lib/router-server.js:260:33
+  0.5%      6 us  checkInvalidHeaderChar http/common:281:32
+  0.5%      6 us  (anonymous) ssr/[root-of-the-server]__16f1n-44h_53_._.js:12:49821
+  0.5%      6 us  resolveRoutes router-utils/resolve-routes.js:87:33
+  0.5%      6 us  loadManifests next-server/app-page-turbo.runtime.prod.js:326:34193
+  0.5%      6 us  get lib/lru-cache.js:136:10
+  0.5%      6 us  handleRoute router-utils/resolve-routes.js:232:35
+  0.5%      6 us  preferredEncodings compression/index.js:48:4254
+  0.5%      6 us  wrapModuleLoad cjs/loader:244:24
+  0.5%      6 us  trace trace/tracer.js:185:10
+  0.4%      6 us  emit node:events:489:44
+  0.4%      6 us  relative node:path:1362:11
+  0.4%      5 us  NextNodeServer.handleCatchallRenderRequest server/next-server.js:241:47
+  0.4%      5 us  parseRelativeUrl utils/parse-relative-url.js:13:26

@@ -1,0 +1,46 @@
+Debugger listening on ws://127.0.0.1:9330/ecc207c5-0eb0-4a80-9e72-28ec806ae33f
+For help, see: https://nodejs.org/learn/getting-started/debugging
+Debugger attached.
+Debugger ending on ws://127.0.0.1:9330/ecc207c5-0eb0-4a80-9e72-28ec806ae33f
+For help, see: https://nodejs.org/learn/getting-started/debugging
+next-node api-json: 3886 requests, {"200":3886}, sampled busy 2.09 ms/request
+ 20.8%    434 us  (anonymous) chunks/_1jozf5li-7iwr._.js:1:622
+  5.3%    111 us  (anonymous) chunks/_1jozf5li-7iwr._.js:1:419
+  4.2%     87 us  (garbage collector) :0:0
+  3.5%     74 us  serializeJavascriptValueToJSONString undici/undici:3004:50
+  3.5%     73 us  (anonymous) chunks/_1jozf5li-7iwr._.js:1:497
+  3.1%     66 us  writeUtf8String :0:0
+  2.4%     49 us  OutgoingMessage http/outgoing:127:25
+  2.0%     41 us  (program) :0:0
+  1.8%     37 us  prepareImpl next-server/app-route-turbo.runtime.prod.js:1:115414
+  1.6%     34 us  (anonymous) chunks/_1jozf5li-7iwr._.js:1:939
+  1.5%     32 us  parse :0:0
+  1.4%     30 us  structuredClone worker/js_transferable:101:25
+  1.1%     24 us  handleRequestImpl server/base-server.js:582:28
+  1.1%     24 us  writev :0:0
+  1.0%     20 us  normalizeString node:path:97:25
+  0.9%     19 us  bind node:async_hooks:250:7
+  0.7%     16 us  runMicrotasks :0:0
+  0.6%     12 us  join node:path:1338:7
+  0.6%     12 us  createDependentSignal undici/undici:13682:35
+  0.5%     11 us  pull undici/undici:7032:21
+  0.5%     11 us  addRequestMeta server/request-meta.js:44:24
+  0.5%     11 us  renderToResponseWithComponentsImpl server/base-server.js:1457:45
+  0.5%     10 us  handleRoute router-utils/resolve-routes.js:232:35
+  0.5%     10 us  loadManifest server/load-manifest.external.js:40:22
+  0.5%     10 us  findPageComponentsImpl server/next-server.js:823:33
+  0.4%      9 us  update :0:0
+  0.4%      9 us  structuredClone :0:0
+  0.4%      9 us  webidl.util.getCopyOfBytesHeldByBufferSource undici/undici:3659:60
+  0.4%      9 us  addAbortListener events/abort_listener:27:26
+  0.4%      8 us  #encode node:internal/encoding:349:10
+  0.4%      8 us  resolveRoutes router-utils/resolve-routes.js:87:33
+  0.4%      8 us  set locks :0:0
+  0.4%      8 us  requestHandlerInner lib/router-server.js:260:33
+  0.4%      8 us  loadManifests next-server/app-route-turbo.runtime.prod.js:1:108027
+  0.4%      8 us  (anonymous) next-server/app-route-turbo.runtime.prod.js:1:125353
+  0.4%      8 us  getLocalSpanRecorder trace/tracer.js:47:30
+  0.4%      8 us  t2 next-server/app-route-turbo.runtime.prod.js:1:139749
+  0.4%      8 us  encodeUtf8String :0:0
+  0.4%      8 us  ensureInstrumentation next-server/app-route-turbo.runtime.prod.js:1:114843
+  0.3%      7 us  Request undici/undici:13727:18

@@ -42,6 +42,8 @@ export default defineConfig({
       "tests/e2e/cloudflare-next-intl-example/**",
       "examples/**",
       "packages/types/next/upstream/**",
+      // Request bodies: the webhook's signature covers its exact bytes.
+      "benchmarks/business/harness/payloads/**",
       // Keep escaped identifiers that formatting would rewrite.
       "tests/fixtures/app-cache-components-segment-config/app/escaped-identifier/**",
       "tests/fixtures/app-prefetch-segment-config-invalid/app/escaped-identifier/**",
@@ -54,6 +56,11 @@ export default defineConfig({
       "tests/e2e/sentry-nextjs-16-static/fixture/**",
       "tests/fixtures/**",
       "tests/fixtures/ecosystem/**",
+      // Parts of apps whose dependencies benchmarks/business/harness/setup.mjs installs.
+      "benchmarks/business/app-src/**",
+      "benchmarks/business/live/*.ts",
+      "benchmarks/business/live/probes/**",
+      "benchmarks/business/targets/**",
       "examples/**",
       "packages/types/next/upstream/**",
     ],
