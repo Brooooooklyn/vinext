@@ -23,14 +23,20 @@ git apply --index benchmarks/business/experiments/vinext/*.patch
 | 08 keep-app-error-pages-off-pages-router | The App Router's error pages are not loaded on pages of the Pages Router.                                                                                                                        |
 | 09 complete-bodies-skip-streams          | A body that is complete, such as JSON or a cached page, does not go through a JavaScript stream. It is sent with a `Content-Length`.                                                             |
 | 10 complete-bodies-in-the-worker-entry   | The same behind the Response Store.                                                                                                                                                              |
+| 11 smaller-zstd-streams                  | The Node.js server reserves less memory for each answer that it compresses with zstd.                                                                                                            |
+
+Patches 01 to 10 were measured together, on one machine and on Cloudflare. Patch 11 concerns only the Node.js server.
 
 Behaviour that changes with them:
 
 - Complete bodies have a `Content-Length`. The Node.js server does not compress those under 1,024 bytes.
-- Pages that are never stored answer with `X-Vinext-Cache: BYPASS` instead of `MISS`.
+- Pages that the build knows to be never stored answer with `X-Vinext-Cache: BYPASS` instead of `MISS`. Others, such as a dynamic page
+  without a dynamic segment, still ask the cache, about once a minute in each isolate.
 - A cached Route Handler that returns a `NextResponse` over 16 MB is stored now.
 - Work that a Route Handler neither awaits nor passes to `after()` or `waitUntil()` can be cut off behind a large body. It already was behind small ones.
-- With `VINEXT_EXPERIMENT_EAGER`, CSS is split in another way, and with it the order of the stylesheets.
+- 404 pages are 0.1 KB larger.
+- Only with `VINEXT_EXPERIMENT_EAGER`: CSS is split in another way, and with it the order of the stylesheets.
+- Large pages compressed with zstd are larger: 1% at 80 KB, 10% at 760 KB, which is still smaller than gzip.
 
 ## workerd
 

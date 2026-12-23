@@ -47,19 +47,32 @@ The server runs on CPU 1, the load generator on CPU 2, the mock API and the data
 node live/measure.mjs --target=next           # stops at 10,000 requests per host over all runs
 node live/measure.mjs --target=vinextEast
 node live/collect.mjs results/<run>.json      # downloads the Workers logs and traces of that run
-node live/analyse.mjs --next=... --cpu=... --waits=...
-node live/cost.mjs results/live.json results/<run with traces>.json
+node live/analyse.mjs --next=<run>,<run> --cpu=<run> --waits=<run with traces>
+node live/ab-report.mjs <run of vinextEast> <run of vinext>     # two builds of vinext that took turns
+node live/cost.mjs results/live.json <Worker run with traces> <Next.js run>
 ```
 
 CPU time on Vercel is the process's own counter, read before and after each scenario. On Workers it is `cpuTimeMs` of the Worker and
 its cache Workers. Tracing is off when CPU is measured, and a second run with tracing on shows what a request waits for.
 
+## Report
+
+`node report/data.mjs` turns `results/` and `live/results/` into the tables in `report/data/`, and `report/index.html` with `report/report.js`
+shows them. Every number in the text comes from those tables. The tables about the patches are written by hand in `report/words.mjs`.
+`experiments/` has the changes to vinext and workerd that the measurements suggested.
+
 ## What to know before quoting a number
+
+- Rounds of the same request differ by 13% in the median and by more than 20% in a quarter of the cases. Differences under about 15% for
+  a single request mean nothing.
+- The hosted runs are small: 34 to 40 requests for each page, so the hosted CPU times of two builds of vinext cannot be told apart.
 
 - `app-src/` has no code for one framework only, except `lib/db.ts`: a pool on Node.js, one connection per request on workerd.
 - Locally, workerd is the npm release named in `harness/package.json`, and pgbouncer stands in for Hyperdrive.
 - vinext renders 57 pages fewer at build time than Next.js, so build times are not comparable.
-- Compression is off everywhere. Next.js also computes ETags, vinext does not.
+- Compression is off, except in `results/ab-compression.jsonl` and `results/ab-zstd.jsonl`.
+- Next.js also computes ETags, vinext does not. On the landing page that is about a quarter of Next.js's CPU time.
+- workerd runs with the 128 MB limit of Workers, Node.js without a limit.
 - `og-image` on `vinext-node` uses native `sharp`, the others a WebAssembly renderer: not comparable.
 - `isr-churn` depends on time as well as on requests: compare the calls to the mock API too.
 - Local cached pages come from memory. On Vercel the CDN answers them, and on Workers the Response Store does.
