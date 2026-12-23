@@ -1,0 +1,70 @@
+{
+  "rows": [
+    {
+      "n": "1",
+      "change": "Pages that can never be stored no longer ask the page cache before they render.",
+      "helps": "Time inside the Worker: that question took 111 ms on the product page, live, in the median.",
+      "watch": "These pages answer X-Vinext-Cache: BYPASS instead of MISS."
+    },
+    {
+      "n": "2",
+      "change": "An isolate can load all code when it starts. Off unless switched on for the build.",
+      "helps": "Meant for cold starts on Cloudflare.",
+      "watch": "Stylesheets are split and ordered in another way."
+    },
+    {
+      "n": "3",
+      "change": "React's HTML is turned into bytes 16 KB at a time instead of piece by piece.",
+      "helps": "CPU time of large pages.",
+      "watch": "Nothing known."
+    },
+    {
+      "n": "4",
+      "change": "Browsers no longer load code of the App Router that a page does not use.",
+      "helps": "16 KB less JavaScript on a first visit.",
+      "watch": "Nothing known."
+    },
+    {
+      "n": "5",
+      "change": "The built-in 401 and 403 pages are not part of every page any more, and cached pages are handed over whole.",
+      "helps": "Page size, and CPU time of cached pages.",
+      "watch": "404 pages are 0.1 KB larger."
+    },
+    {
+      "n": "6",
+      "change": "Fewer promises and wrappers between a request and its page.",
+      "helps": "CPU time of every request, a little.",
+      "watch": "Nothing known."
+    },
+    {
+      "n": "7",
+      "change": "Links from the Pages Router to the App Router no longer load whole documents ahead.",
+      "helps": "Traffic and server work.",
+      "watch": "Nothing known."
+    },
+    {
+      "n": "8",
+      "change": "The App Router's error pages are not loaded on pages of the Pages Router.",
+      "helps": "JavaScript of the Pages Router: 153 to 127 KB, together with patch 4.",
+      "watch": "Nothing known."
+    },
+    {
+      "n": "9",
+      "change": "Answers that are complete, such as JSON or a cached page, skip JavaScript streams and carry a Content-Length.",
+      "helps": "CPU time of APIs and cached pages.",
+      "watch": "The Node.js server does not compress them under 1,024 bytes. Work that a Route Handler does not await can be cut off behind a large answer."
+    },
+    {
+      "n": "10",
+      "change": "The same for answers that pass the Response Store on Cloudflare.",
+      "helps": "CPU time of APIs on Cloudflare.",
+      "watch": "Nothing known."
+    }
+  ],
+  "meta": [
+    {
+      "label": "How",
+      "value": "Written by hand. The patches are in experiments/vinext, the figures from the other tables of this report."
+    }
+  ]
+}

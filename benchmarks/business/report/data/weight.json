@@ -1,0 +1,122 @@
+{
+  "rows": [
+    {
+      "id": "landing",
+      "page": "Landing page, cached",
+      "todayJs": 191,
+      "todayHtml": 8.67,
+      "todayPrefetched": 4.65,
+      "todayRequests": 42,
+      "fixedJs": 176,
+      "fixedHtml": 8.19,
+      "fixedPrefetched": 4.63,
+      "fixedRequests": 39,
+      "nextJs": 143,
+      "nextHtml": 7.47,
+      "nextPrefetched": 15.7,
+      "nextRequests": 38
+    },
+    {
+      "id": "listing",
+      "page": "Category listing, 48 cards",
+      "todayJs": 193,
+      "todayHtml": 12.4,
+      "todayPrefetched": 12,
+      "todayRequests": 41,
+      "fixedJs": 177,
+      "fixedHtml": 11.2,
+      "fixedPrefetched": 11.5,
+      "fixedRequests": 38,
+      "nextJs": 150,
+      "nextHtml": 10.1,
+      "nextPrefetched": 18.2,
+      "nextRequests": 34
+    },
+    {
+      "id": "product-ssr",
+      "page": "Product page, 3 API calls",
+      "todayJs": 193,
+      "todayHtml": 12.5,
+      "todayPrefetched": 9.32,
+      "todayRequests": 35,
+      "fixedJs": 177,
+      "fixedHtml": 11.1,
+      "fixedPrefetched": 8.83,
+      "fixedRequests": 32,
+      "nextJs": 150,
+      "nextHtml": 10,
+      "nextPrefetched": 12.2,
+      "nextRequests": 26
+    },
+    {
+      "id": "dashboard",
+      "page": "Dashboard, 4 streamed widgets",
+      "todayJs": 192,
+      "todayHtml": 8.73,
+      "todayPrefetched": 18.3,
+      "todayRequests": 36,
+      "fixedJs": 176,
+      "fixedHtml": 8.25,
+      "fixedPrefetched": 17.3,
+      "fixedRequests": 33,
+      "nextJs": 144,
+      "nextHtml": 7.47,
+      "nextPrefetched": 13,
+      "nextRequests": 29
+    },
+    {
+      "id": "admin-table",
+      "page": "Admin table, 500 rows",
+      "todayJs": 193,
+      "todayHtml": 49,
+      "todayPrefetched": 18.6,
+      "todayRequests": 38,
+      "fixedJs": 177,
+      "fixedHtml": 48.6,
+      "fixedPrefetched": 17.6,
+      "fixedRequests": 35,
+      "nextJs": 144,
+      "nextHtml": 46.9,
+      "nextPrefetched": 14,
+      "nextRequests": 31
+    },
+    {
+      "id": "account",
+      "page": "Account page, signed in",
+      "todayJs": 191,
+      "todayHtml": 5.04,
+      "todayPrefetched": 9.67,
+      "todayRequests": 32,
+      "fixedJs": 176,
+      "fixedHtml": 4.54,
+      "fixedPrefetched": 9.19,
+      "fixedRequests": 29,
+      "nextJs": 143,
+      "nextHtml": 3.81,
+      "nextPrefetched": 13.2,
+      "nextRequests": 27
+    },
+    {
+      "id": "pages-ssr",
+      "page": "Product page (Pages Router)",
+      "todayJs": 153,
+      "todayHtml": 6.61,
+      "todayPrefetched": 0.176,
+      "todayRequests": 30,
+      "fixedJs": 127,
+      "fixedHtml": 6.61,
+      "fixedPrefetched": 0,
+      "fixedRequests": 18,
+      "nextJs": 126,
+      "nextHtml": 6.61,
+      "nextPrefetched": 0,
+      "nextRequests": 12
+    }
+  ],
+  "meta": [
+    {
+      "label": "How",
+      "value": "First visit in Chromium: KB after gzip -6 of JavaScript, of the document, and of what the page loads for the next pages."
+    }
+  ]
+}

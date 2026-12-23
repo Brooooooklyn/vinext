@@ -1,0 +1,40 @@
+{
+  "rows": [
+    {
+      "change": "Copy and fill bytes with memcpy and memset (kj copyFrom and fill)",
+      "found": "clang compiles these to loops over single bytes. Decoding 4 KB of text with one accented letter takes 38 µs, in Node.js 0.8 µs.",
+      "effect": "The same text takes 6 µs. Whole pages: about 1% less CPU, which is within the noise.",
+      "state": "Source patch, not built yet. Measured with a changed release binary."
+    },
+    {
+      "change": "Decode text with simdutf instead of ICU",
+      "found": "The same slow TextDecoder.",
+      "effect": "13 times faster in a stand-alone test of the new code. Not measured in workerd.",
+      "state": "Source patch, not built yet. workerd has another fast decoder already, switched off (autogate TS_TEXT_DECODER)."
+    },
+    {
+      "change": "Keep the space for new objects at 32 MB",
+      "found": "With the memory limit of 128 MB, V8 gets only 8 MB for new objects and has to clean up often.",
+      "effect": "7% less CPU on average over nine pages, for up to 80 MB more memory.",
+      "state": "Source patch, not built yet. Measured with a V8 flag. For self-hosted workerd only."
+    },
+    {
+      "change": "Switch on BODY_BUFFER_EXTERNAL_MEMORY",
+      "found": "Whole answers are kept in memory that V8 does not know about, so it cleans up late.",
+      "effect": "Together with the setting above, a cached page needs 254 to 261 MB instead of 444 to 604 MB.",
+      "state": "Exists in workerd as an autogate, switched off."
+    },
+    {
+      "change": "Smaller buffers for default reads of byte streams",
+      "found": "Every read first gets an empty buffer of 4 KB, and then a chunk that is often much smaller.",
+      "effect": "Reading a small chunk takes about 7 µs instead of 11 µs. Whole pages: not measured.",
+      "state": "Source patch, not built yet. Changes a few results of the Web Platform Tests."
+    }
+  ],
+  "meta": [
+    {
+      "label": "How",
+      "value": "Written by hand. The patches are in experiments/workerd; CPU time and memory from results/ab-key.jsonl, text decoding from experiments/textdecoder."
+    }
+  ]
+}

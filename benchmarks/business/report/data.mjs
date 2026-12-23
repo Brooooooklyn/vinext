@@ -6,6 +6,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { SCENARIOS } from "../harness/scenarios.mjs";
+import { PATCHES, WORKERD } from "./words.mjs";
 
 const ROOT = path.join(import.meta.dirname, "..");
 const OUT = path.join(import.meta.dirname, "data");
@@ -272,3 +273,14 @@ if (has("live/results/cold.jsonl")) {
     "First and second request after at least 20 minutes without any, ms to the first byte at the client, connection already open.",
   );
 }
+
+write(
+  "patches",
+  PATCHES,
+  "Written by hand. The patches are in experiments/vinext, the figures from the other tables of this report.",
+);
+write(
+  "workerd",
+  WORKERD,
+  "Written by hand. The patches are in experiments/workerd; CPU time and memory from results/ab-key.jsonl, text decoding from experiments/textdecoder.",
+);
