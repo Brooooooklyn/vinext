@@ -9,7 +9,7 @@
     {
       "n": "2",
       "change": "An isolate can load all code when it starts. Off unless switched on for the build.",
-      "helps": "Meant for cold starts on Cloudflare. No effect on one machine.",
+      "helps": "Cold starts on Cloudflare: in five samples taken in turns, the first answer took 389 ms in the median, today's vinext 629. No effect on one machine.",
       "watch": "Only when switched on: stylesheets are split and ordered in another way."
     },
     {

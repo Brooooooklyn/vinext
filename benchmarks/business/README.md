@@ -59,6 +59,7 @@ its cache Workers. Tracing is off when CPU is measured, and a second run with tr
 
 `node report/data.mjs` turns `results/` and `live/results/` into the tables in `report/data/`, and `report/index.html` with `report/report.js`
 shows them. Every number in the text comes from those tables. The tables about the patches are written by hand in `report/words.mjs`.
+The raw files of the hosted runs are not committed.
 `experiments/` has the changes to vinext and workerd that the measurements suggested.
 
 ## What to know before quoting a number

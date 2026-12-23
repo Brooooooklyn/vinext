@@ -84,7 +84,7 @@
     {
       "id": "coldFirst",
       "measure": "First request after 20 quiet minutes, on the hosts",
-      "today": "686 ms",
+      "today": "676 ms",
       "fixed": "549 ms",
       "next": "1,490 ms",
       "ahead": "vinext",

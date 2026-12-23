@@ -143,6 +143,30 @@
       "at": "2026-12-23T07:07:23.990Z",
       "first": 386,
       "second": 434
+    },
+    {
+      "app": "vinext today",
+      "at": "2026-12-23T07:27:26.434Z",
+      "first": 667,
+      "second": 559
+    },
+    {
+      "app": "with patches, code loaded early",
+      "at": "2026-12-23T07:27:25.983Z",
+      "first": 428,
+      "second": 372
+    },
+    {
+      "app": "vinext today",
+      "at": "2026-12-23T07:47:28.354Z",
+      "first": 560,
+      "second": 669
+    },
+    {
+      "app": "with patches, code loaded early",
+      "at": "2026-12-23T07:47:28.027Z",
+      "first": 573,
+      "second": 302
     }
   ],
   "meta": [
