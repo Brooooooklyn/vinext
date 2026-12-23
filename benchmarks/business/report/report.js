@@ -5,7 +5,7 @@ const FORMAT = {
   n2: (v) =>
     v >= 100 ? d3.format(",.0f")(v) : v >= 10 ? d3.format(".1f")(v) : d3.format(".2f")(v),
   ms: (v) => `${d3.format(",.0f")(v)} ms`,
-  times: (v) => `${d3.format(v >= 10 ? ".0f" : v >= 2 ? ".1f" : ".2f")(v)}×`,
+  times: (v) => `${d3.format(v >= 10 ? ".0f" : v >= 3 ? ".1f" : ".2f")(v)}×`,
   usd: (v) => `$${d3.format(".2f")(v)}`,
 };
 const show = (value, format) =>
@@ -111,7 +111,7 @@ function rowChart(
   const narrow = width < 560;
   const rowHeight = narrow ? 40 : 26;
   const top = 26;
-  const left = narrow ? 6 : 270;
+  const left = narrow ? 16 : 270;
   const right = 22;
   // Rows of one group stand together, with some room between groups.
   let y = top;
@@ -164,7 +164,7 @@ function rowChart(
   row
     .append("text")
     .attr("class", "vb-row-label")
-    .attr("x", narrow ? left : 0)
+    .attr("x", 0)
     .attr("y", narrow ? -13 : 4)
     .text((r) => r.page);
   if (link)

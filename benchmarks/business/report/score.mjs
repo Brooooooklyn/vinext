@@ -13,7 +13,7 @@ const geometricMean = (list) => {
 };
 const byId = (table, id) => table.find((r) => r.id === id) ?? {};
 
-const ms = (v) => (v == null ? null : `${Math.round(v)} ms`);
+const ms = (v) => (v == null ? null : `${Math.round(v).toLocaleString("en-US")} ms`);
 const msFine = (v) => (v == null ? null : `${v.toFixed(1)} ms`);
 const times = (v) => (v == null ? null : `${v.toFixed(2)}×`);
 const kb = (v) => (v == null ? null : `${v < 20 ? v.toFixed(1) : Math.round(v)} KB`);
@@ -96,7 +96,13 @@ export function score({ summary, cost, liveAb, coldLive, coldLocal, weight, comp
     const r = byId(liveAb, id);
     return [r.wallBefore, r.wallAfter, r.wallVercel];
   };
-  add("product", "Time in the server, product page with 3 API calls", ms, wall("product-ssr"));
+  // The test API is a Worker, so Vercel waits longer for it: compare the time without that wait.
+  const page3 = byId(liveAb, "product-ssr");
+  add("product", "Time in the server, product page, without the wait for its 3 API calls", ms, [
+    page3.wallBefore - page3.apiWorkers,
+    page3.wallAfter - page3.apiWorkers,
+    page3.ownVercel,
+  ]);
   add("data", "Time in the server, product page from cached data", ms, wall("product-cached"));
   add("admin", "Time in the server, admin table", ms, wall("admin-table"));
   const landing = byId(liveAb, "landing");

@@ -7,7 +7,7 @@
       "fixed": "0.63×",
       "next": "1.00×",
       "ahead": "vinext",
-      "step": "Ahead. Next.js also computes an ETag for each of these answers, about a quarter of its CPU time on the landing page; vinext skips that."
+      "step": "Next.js also computes an ETag for each of these answers, about a quarter of its CPU time on the landing page; vinext skips that."
     },
     {
       "id": "other",
@@ -16,7 +16,7 @@
       "fixed": "1.01×",
       "next": "1.00×",
       "ahead": "even",
-      "step": "Even. The rest of the difference to Node.js is garbage collection, text conversion and compiling JavaScript in workerd."
+      "step": "The rest of the difference to Node.js is garbage collection, text conversion and compiling JavaScript in workerd."
     },
     {
       "id": "solo",
@@ -25,7 +25,7 @@
       "fixed": "1.03×",
       "next": "1.00×",
       "ahead": "even",
-      "step": "Even. A request that comes alone costs more on workerd than on Node.js; the reason is not known yet."
+      "step": "A request that comes alone costs more on workerd than on Node.js; the reason is not known yet."
     },
     {
       "id": "hosted",
@@ -38,12 +38,12 @@
     },
     {
       "id": "product",
-      "measure": "Time in the server, product page with 3 API calls",
-      "today": "240 ms",
-      "fixed": "64 ms",
-      "next": "95 ms",
-      "ahead": "vinext",
-      "step": "Ahead. The page cache is no longer asked for pages that are never stored."
+      "measure": "Time in the server, product page, without the wait for its 3 API calls",
+      "today": "211 ms",
+      "fixed": "35 ms",
+      "next": "12 ms",
+      "ahead": "Next.js",
+      "step": "Patch 1 removed the largest part. What is left is mostly CPU time, see the row above."
     },
     {
       "id": "data",
@@ -79,16 +79,16 @@
       "fixed": "244 ms",
       "next": "514 ms",
       "ahead": "vinext",
-      "step": "Ahead."
+      "step": "–"
     },
     {
       "id": "coldFirst",
       "measure": "First request after 20 quiet minutes, on the hosts",
       "today": "686 ms",
       "fixed": "549 ms",
-      "next": "1490 ms",
+      "next": "1,490 ms",
       "ahead": "vinext",
-      "step": "Ahead."
+      "step": "–"
     },
     {
       "id": "coldSecond",
@@ -115,7 +115,7 @@
       "fixed": "4.6 KB",
       "next": "15.7 KB",
       "ahead": "vinext",
-      "step": "Ahead."
+      "step": "–"
     },
     {
       "id": "compression",
@@ -133,7 +133,7 @@
       "fixed": "$1.39",
       "next": "$4.12",
       "ahead": "vinext",
-      "step": "Ahead."
+      "step": "–"
     }
   ],
   "meta": [

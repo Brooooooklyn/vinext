@@ -123,25 +123,25 @@ export const WORKERD = [
 /** What would bring vinext ahead, for each row of the comparison in data.mjs. */
 export const NEXT_STEP = {
   cached:
-    "Ahead. Next.js also computes an ETag for each of these answers, about a quarter of its CPU time on the landing page; vinext skips that.",
+    "Next.js also computes an ETag for each of these answers, about a quarter of its CPU time on the landing page; vinext skips that.",
   other:
-    "Even. The rest of the difference to Node.js is garbage collection, text conversion and compiling JavaScript in workerd.",
-  solo: "Even. A request that comes alone costs more on workerd than on Node.js; the reason is not known yet.",
+    "The rest of the difference to Node.js is garbage collection, text conversion and compiling JavaScript in workerd.",
+  solo: "A request that comes alone costs more on workerd than on Node.js; the reason is not known yet.",
   hosted:
     "The first run of a page in an isolate costs up to seven times the CPU time of later ones. Fewer or smaller modules per page would help, and more traffic does.",
-  product: "Ahead. The page cache is no longer asked for pages that are never stored.",
+  product: "Patch 1 removed the largest part. What is left is mostly CPU time, see the row above.",
   data: "Find out why the Response Store takes 19 ms for the page's three cached answers and Vercel's data cache 6.",
   admin:
     "Skip the page cache for pages without a dynamic segment too, and reduce the CPU time of large pages.",
   firstByte:
     "Serve such pages from Cloudflare's cache or as static files, close to the visitor and before the Worker starts.",
-  coldLocal: "Ahead.",
-  coldFirst: "Ahead.",
+  coldLocal: "–",
+  coldFirst: "–",
   coldSecond:
     "The second request probably reaches another cold isolate, so faster first runs of a page would help here too.",
   javascript:
     "next/image brings 10 KB that most pages never use: the address formats of other image services and ipaddr.js. The rest is the App Router's client.",
-  ahead: "Ahead.",
+  ahead: "–",
   compression: "Patch 11.",
-  cost: "Ahead.",
+  cost: "–",
 };

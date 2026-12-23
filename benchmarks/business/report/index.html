@@ -2,6 +2,7 @@
 <meta name="dash-form" content="freeform" />
 <style>
   .vb {
+    container-type: inline-size;
     max-width: 1040px;
     margin: 0 auto;
     font-family: var(--font-anthropic-sans);
@@ -207,6 +208,15 @@
   .vb-list .vb-num {
     font-weight: var(--cds-font-weight-medium);
   }
+  .vb-score td:not(:first-child):not(:last-child) {
+    white-space: nowrap;
+  }
+  .vb-table.vb-patches td:first-child {
+    min-width: 0;
+  }
+  .vb-patches td:nth-child(2) {
+    min-width: 220px;
+  }
   .vb-score td:nth-child(5),
   .vb-score th:nth-child(5) {
     text-align: left;
@@ -224,7 +234,7 @@
     border-radius: 50%;
     margin-right: 6px;
   }
-  .vb-after {
+  .vb .vb-after {
     margin-top: var(--cds-gap-md);
   }
   .vb-details {
@@ -250,6 +260,17 @@
   }
   .vb-two .vb-card + .vb-card {
     margin-top: 0;
+  }
+  @container (max-width: 560px) {
+    .vb-table th,
+    .vb-table td {
+      padding-left: 6px;
+      padding-right: 6px;
+    }
+    .vb-table th:first-child,
+    .vb-table td:first-child {
+      min-width: 104px;
+    }
   }
   @media print {
     .vb-details > * {
@@ -301,17 +322,7 @@
       data-format="times"
       >—</span
     >
-    for all others. On the hosts, Workers cost less for
-    <span
-      class="vb-num"
-      data-draw="num"
-      data-source="summary"
-      data-field="costCheaper"
-      data-row="0"
-      data-format="int"
-      >—</span
-    >
-    of the
+    for all others. On the hosts, Workers cost less for all
     <span
       class="vb-num"
       data-draw="num"
@@ -1051,7 +1062,7 @@
     </p>
     <div class="vb-card" id="patches-table">
       <div class="vb-scroll">
-        <table class="vb-table vb-words" data-source="patches" data-row-key="n">
+        <table class="vb-table vb-words vb-patches" data-source="patches" data-row-key="n">
           <thead>
             <tr>
               <th data-field="n">Patch</th>
