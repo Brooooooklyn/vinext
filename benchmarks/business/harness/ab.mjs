@@ -6,7 +6,8 @@
 //
 // variants.json is a list of
 //   { "id": "patched", "target": "vinext-workerd",
-//     "targetsDir": "...", "workerd": "...", "node": "...", "scenarios": ["landing"] }
+//     "targetsDir": "...", "workerd": "...", "node": "...", "scenarios": ["landing"],
+//     "acceptEncoding": "gzip" }
 // All but id and target are optional: the normal build, workerd and Node.js, and every scenario.
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -42,11 +43,12 @@ for (let round = first; round < first + rounds; round++) {
     const offset = (round + index) % measured.length;
     const order = [...measured.slice(offset), ...measured.slice(0, offset)];
     if (round % 2 === 0) order.reverse();
-    for (const { id, target, targetsDir, workerd, node } of order) {
+    for (const { id, target, targetsDir, workerd, node, acceptEncoding } of order) {
       if (done.has(key({ round, scenario, variant: id }))) continue;
       const args = [`--round=${round}`, `--scenarios=${scenario}`, `--targets=${target}`];
       args.push(`--variant=${id}`, `--out=${path.resolve(out)}`);
       if (node) args.push(`--node=${node}`);
+      if (acceptEncoding) args.push(`--accept-encoding=${acceptEncoding}`);
       const env = { ...process.env };
       if (targetsDir) env.BIZBENCH_TARGETS_DIR = targetsDir;
       if (workerd) env.BIZBENCH_WORKERD = workerd;

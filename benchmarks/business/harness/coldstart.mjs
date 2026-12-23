@@ -3,6 +3,7 @@
  * Process start to first complete response, on one core with a warm page cache.
  * Rows: every target for three routes, plus a bare hello-world on each runtime so runtime boot can be told apart
  * from application start-up. node coldstart.mjs [--n=15] [--node=...] [--compile-cache]
+ * [--targets=vinext-workerd,next-node] [--out=name.json]
  * --compile-cache gives the Node.js targets a filled NODE_COMPILE_CACHE, as Vercel's bytecode cache does.
  */
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -17,6 +18,11 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const N = Number(process.argv.find((a) => a.startsWith("--n="))?.slice(4) ?? 15);
 const node = process.argv.find((a) => a.startsWith("--node="))?.slice(7) ?? NODE_BIN;
 const PORT = 8400;
+const targets =
+  process.argv
+    .find((a) => a.startsWith("--targets="))
+    ?.slice(10)
+    .split(",") ?? TARGETS;
 const cacheDir = process.argv.includes("--compile-cache")
   ? join(root, "results", ".compile-cache")
   : null;
@@ -94,7 +100,7 @@ try {
       p.kill("SIGKILL");
       await gone;
     }
-    for (const t of TARGETS.map((x) => x.id ?? x))
+    for (const t of targets)
       for (const [sid, path] of Object.entries(PATHS)) {
         const t0 = performance.now();
         const srv = await startTarget(t, {

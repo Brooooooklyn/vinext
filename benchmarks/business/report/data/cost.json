@@ -1,0 +1,157 @@
+{
+  "rows": [
+    {
+      "id": "landing",
+      "page": "Landing page, cached",
+      "vercel": 2,
+      "vercelCompute": 0,
+      "workers": 0.935
+    },
+    {
+      "id": "isr-product",
+      "page": "Product page, cached (ISR)",
+      "vercel": 2,
+      "vercelCompute": 0,
+      "workers": 0.748
+    },
+    {
+      "id": "product-ssr",
+      "page": "Product page, 3 API calls",
+      "vercel": 4.05,
+      "vercelCompute": 2.05,
+      "workers": 2.44
+    },
+    {
+      "id": "product-cached",
+      "page": "Product page, cached data",
+      "vercel": 3.73,
+      "vercelCompute": 1.73,
+      "workers": 2.33
+    },
+    {
+      "id": "listing",
+      "page": "Category listing, 48 cards",
+      "vercel": 3.95,
+      "vercelCompute": 1.95,
+      "workers": 1.71
+    },
+    {
+      "id": "rsc-nav",
+      "page": "Click to a product (client navigation)",
+      "vercel": 3.31,
+      "vercelCompute": 1.31,
+      "workers": 1.21
+    },
+    {
+      "id": "server-action",
+      "page": "Add to cart (Server Action)",
+      "vercel": 3.47,
+      "vercelCompute": 1.47,
+      "workers": 0.869
+    },
+    {
+      "id": "admin-table",
+      "page": "Admin table, 500 rows",
+      "vercel": 5.48,
+      "vercelCompute": 3.48,
+      "workers": 3.68
+    },
+    {
+      "id": "dashboard",
+      "page": "Dashboard, 4 streamed widgets",
+      "vercel": 3.7,
+      "vercelCompute": 1.7,
+      "workers": 1.08
+    },
+    {
+      "id": "account",
+      "page": "Account page, signed in",
+      "vercel": 3.29,
+      "vercelCompute": 1.29,
+      "workers": 0.68
+    },
+    {
+      "id": "api-login",
+      "page": "Login (bcrypt)",
+      "vercel": 6.53,
+      "vercelCompute": 4.53,
+      "workers": 2.51
+    },
+    {
+      "id": "blog",
+      "page": "Blog post, Markdown and code",
+      "vercel": 3.61,
+      "vercelCompute": 1.61,
+      "workers": 1.23
+    },
+    {
+      "id": "og-image",
+      "page": "Social image (PNG)",
+      "vercel": 8.81,
+      "vercelCompute": 6.81,
+      "workers": 4.62
+    },
+    {
+      "id": "api-json",
+      "page": "JSON search API",
+      "vercel": 2.79,
+      "vercelCompute": 0.793,
+      "workers": 0.542
+    },
+    {
+      "id": "api-order",
+      "page": "Create order API",
+      "vercel": 2.79,
+      "vercelCompute": 0.791,
+      "workers": 0.429
+    },
+    {
+      "id": "api-webhook",
+      "page": "Payment webhook",
+      "vercel": 2.79,
+      "vercelCompute": 0.792,
+      "workers": 0.409
+    },
+    {
+      "id": "api-bff",
+      "page": "API over 5 other APIs",
+      "vercel": 3.45,
+      "vercelCompute": 1.45,
+      "workers": 0.478
+    },
+    {
+      "id": "api-csv",
+      "page": "CSV export, 20,000 rows",
+      "vercel": 5.29,
+      "vercelCompute": 3.29,
+      "workers": 1.81
+    },
+    {
+      "id": "api-upload",
+      "page": "1 MB upload",
+      "vercel": 3.66,
+      "vercelCompute": 1.66,
+      "workers": 0.524
+    },
+    {
+      "id": "pages-ssr",
+      "page": "Product page (Pages Router)",
+      "vercel": 3.42,
+      "vercelCompute": 1.42,
+      "workers": 1.5
+    },
+    {
+      "id": "pages-api",
+      "page": "JSON API (Pages Router)",
+      "vercel": 2.77,
+      "vercelCompute": 0.774,
+      "workers": 0.892
+    }
+  ],
+  "meta": [
+    {
+      "label": "How",
+      "value": "US dollars per million requests at list prices of 22 December 2026 (live/cost.mjs), from the measured CPU time. Plan fees, included amounts and transfer are left out. vercelCompute is without the CDN request fee of $2."
+    }
+  ]
+}

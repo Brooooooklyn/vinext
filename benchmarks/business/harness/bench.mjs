@@ -10,6 +10,8 @@
  *                   calibrated capacity), corrected for coordinated omission
  *
  * node bench.mjs --round=1 [--calibrate] [--scenarios=a,b] [--targets=x,y] [--out=file.jsonl] [--node=/path/to/node]
+ *   --accept-encoding=gzip   lets the servers compress. Without it nothing is compressed: on Vercel and Workers the
+ *                            CDN does that, not the app.
  */
 import {
   appendFileSync,
@@ -32,7 +34,7 @@ const root = join(here, "..");
 const arg = (k, d) => process.argv.find((a) => a.startsWith(`--${k}=`))?.slice(k.length + 3) ?? d;
 const flag = (k) => process.argv.includes(`--${k}`);
 const OPTIONS =
-  /^--(calibrate|(round|scenarios|targets|out|node|warm|solo|sat|lat|variant|env)=.*)$/s;
+  /^--(calibrate|(round|scenarios|targets|out|node|warm|solo|sat|lat|variant|env|accept-encoding)=.*)$/s;
 const unknown = process.argv.slice(2).filter((a) => !OPTIONS.test(a));
 if (unknown.length > 0) {
   console.error(`Unknown option: ${unknown.join(" ")}. The options are in the comment at the top.`);
@@ -49,6 +51,7 @@ const RATES = join(root, "results", "rates.json");
 const PORT = 8300;
 const NODE = arg("node", NODE_BIN);
 const VARIANT = arg("variant", "");
+const ACCEPT_ENCODING = arg("accept-encoding", "");
 const EXTRA_ENV = Object.fromEntries(
   (arg("env", "") || "")
     .split(",")
@@ -113,6 +116,7 @@ function ohaArgs(r, extra) {
     r.method,
     ...extra,
   ];
+  if (ACCEPT_ENCODING) a.push("-H", `accept-encoding: ${ACCEPT_ENCODING}`);
   for (const [k, v] of Object.entries(r.headers)) a.push("-H", `${k}: ${v}`);
   if (r.bodyFile) a.push("-D", r.bodyFile);
   // oha treats a plain dot in this pattern as literal; an escaped one breaks the host.
@@ -257,6 +261,7 @@ async function cell(s, target, backend, rate) {
   const rec = {
     round: ROUND,
     variant: VARIANT || undefined,
+    acceptEncoding: ACCEPT_ENCODING || undefined,
     scenario: s.id,
     target,
     conc: s.conc,
