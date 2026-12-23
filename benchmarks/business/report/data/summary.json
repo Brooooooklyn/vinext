@@ -39,13 +39,16 @@
       "nodeFixedSolo": 0.876,
       "nodeRequests": 9,
       "nodeTodayOnWorkerd": 1.48,
-      "nodeFixedOnWorkerd": 0.906
+      "nodeFixedOnWorkerd": 0.906,
+      "relayToday": 6.34,
+      "relayFixed": 3.66,
+      "relayNext": 5.44
     }
   ],
   "meta": [
     {
       "label": "How",
-      "value": "Geometric means of the ratios in local.json over the rows with inMean, and ranges over cost.json, live.json and live-ab.json. hosted: mean CPU time over that on Vercel."
+      "value": "Geometric means of the ratios in local.json over the rows with inMean, and ranges over cost.json, live.json and live-ab.json. hosted: mean CPU time over that on Vercel. relay: CPU ms from results/relay.json."
     }
   ]
 }

@@ -1,0 +1,397 @@
+{
+  "note": "A Route Handler that returns the body of an uncached fetch() unchanged: chunks of 180 bytes from another server. cpuMs is the CPU time of the server process per answer, rounds are its values in each round, p50 and p99 are milliseconds from the request to the last byte, bad counts answers with wrong bytes. One server at a time under load, pinned to one CPU of the same 4-CPU machine, answers uncompressed. vinext-today is commit 49cd997, vinext-patched has patches 1 to 13. Next.js 16.5.3 runs on Node.js 26 and costs more after an idle time, so the first series, which has none, is the one the report uses. Compare only within one series.",
+  "series": [
+    {
+      "name": "50 chunks, 20 ms apart",
+      "order": "every server got an untimed round right before each timed one",
+      "chunks": 50,
+      "gapMs": 20,
+      "connections": 100,
+      "rows": [
+        {
+          "variant": "vinext-today",
+          "cpuMs": 6.343,
+          "rounds": [6.409, 6.54, 6.247, 6.883, 6.277, 6.049],
+          "p50": 1016.1,
+          "p99": 1071.3,
+          "bad": 0
+        },
+        {
+          "variant": "vinext-patches-1-to-11",
+          "cpuMs": 6.533,
+          "rounds": [6.449, 6.516, 6.549, 6.642, 6.153, 6.597],
+          "p50": 1016.7,
+          "p99": 1058.1,
+          "bad": 0
+        },
+        {
+          "variant": "vinext-patched",
+          "cpuMs": 3.658,
+          "rounds": [3.63, 3.651, 3.872, 4.096, 3.665, 3.491],
+          "p50": 1014.9,
+          "p99": 1029.7,
+          "bad": 0
+        },
+        {
+          "variant": "worker-without-framework",
+          "cpuMs": 2.306,
+          "rounds": [2.299, 2.401, 2.314, 2.409, 2.157, 2.177],
+          "p50": 1014.7,
+          "p99": 1025.9,
+          "bad": 0
+        },
+        {
+          "variant": "next",
+          "cpuMs": 5.444,
+          "rounds": [5.475, 5.386, 5.977, 5.559, 5.202, 5.413],
+          "p50": 1015.9,
+          "p99": 1029.9,
+          "bad": 0
+        }
+      ]
+    },
+    {
+      "name": "50 chunks, 20 ms apart",
+      "order": "servers alternate, so most rounds follow an idle time of that server",
+      "chunks": 50,
+      "gapMs": 20,
+      "connections": 100,
+      "rows": [
+        {
+          "variant": "vinext-today",
+          "cpuMs": 6.634,
+          "rounds": [6.68, 6.767, 6.756, 6.441, 6.587, 6.542, 6.269, 7.062],
+          "p50": 1016.9,
+          "p99": 1070,
+          "bad": 0
+        },
+        {
+          "variant": "vinext-patches-1-to-11",
+          "cpuMs": 6.507,
+          "rounds": [6.59, 6.623, 6.695, 6.424, 6.174, 6.274, 5.939, 6.959],
+          "p50": 1016.2,
+          "p99": 1064.3,
+          "bad": 0
+        },
+        {
+          "variant": "vinext-patched",
+          "cpuMs": 3.909,
+          "rounds": [4.152, 4.062, 3.908, 3.91, 3.827, 3.829, 3.773, 4.306],
+          "p50": 1016.2,
+          "p99": 1057.2,
+          "bad": 0
+        },
+        {
+          "variant": "worker-without-framework",
+          "cpuMs": 2.388,
+          "rounds": [2.436, 2.395, 2.227, 2.314, 2.306, 2.441, 2.39, 2.386],
+          "p50": 1014.8,
+          "p99": 1024.7,
+          "bad": 0
+        },
+        {
+          "variant": "next",
+          "cpuMs": 6.15,
+          "rounds": [6.965, 5.661, 6.533, 5.26, 6.87, 5.856, 6.444, 5.486],
+          "p50": 1017.2,
+          "p99": 1063.4,
+          "bad": 0
+        }
+      ]
+    },
+    {
+      "name": "50 chunks, 20 ms apart",
+      "order": "servers alternate, so most rounds follow an idle time of that server; repeated with new processes",
+      "chunks": 50,
+      "gapMs": 20,
+      "connections": 100,
+      "rows": [
+        {
+          "variant": "vinext-today",
+          "cpuMs": 6.828,
+          "rounds": [6.835, 6.579, 6.768, 6.976, 6.905, 6.821, 6.754, 7.297],
+          "p50": 1017.8,
+          "p99": 1075.6,
+          "bad": 0
+        },
+        {
+          "variant": "vinext-patches-1-to-11",
+          "cpuMs": 6.761,
+          "rounds": [6.809, 7.028, 6.767, 6.651, 6.646, 6.741, 6.755, 7.069],
+          "p50": 1017.6,
+          "p99": 1062.7,
+          "bad": 0
+        },
+        {
+          "variant": "vinext-patched",
+          "cpuMs": 3.879,
+          "rounds": [3.854, 4.196, 3.858, 3.785, 3.899, 4.086, 3.857, 4.778],
+          "p50": 1016.7,
+          "p99": 1030.9,
+          "bad": 0
+        },
+        {
+          "variant": "worker-without-framework",
+          "cpuMs": 2.371,
+          "rounds": [2.357, 2.537, 2.259, 2.336, 2.307, 2.451, 2.385, 2.49],
+          "p50": 1015.8,
+          "p99": 1035.8,
+          "bad": 0
+        },
+        {
+          "variant": "next",
+          "cpuMs": 6.224,
+          "rounds": [6.983, 5.54, 6.552, 5.35, 6.465, 5.505, 7.042, 5.982],
+          "p50": 1017.5,
+          "p99": 1076.1,
+          "bad": 0
+        }
+      ]
+    },
+    {
+      "name": "10 chunks, 10 ms apart",
+      "order": "every server got an untimed round right before each timed one",
+      "chunks": 10,
+      "gapMs": 10,
+      "connections": 50,
+      "rows": [
+        {
+          "variant": "vinext-today",
+          "cpuMs": 1.981,
+          "rounds": [1.921, 2.061, 2.041, 1.883, 1.849, 2.043],
+          "p50": 108.5,
+          "p99": 206.3,
+          "bad": 0
+        },
+        {
+          "variant": "vinext-patches-1-to-11",
+          "cpuMs": 1.858,
+          "rounds": [1.852, 1.864, 1.765, 2.09, 1.815, 1.917],
+          "p50": 108.1,
+          "p99": 190,
+          "bad": 0
+        },
+        {
+          "variant": "vinext-patched",
+          "cpuMs": 1.513,
+          "rounds": [1.637, 1.485, 1.46, 1.541, 1.462, 1.55],
+          "p50": 105.7,
+          "p99": 224.7,
+          "bad": 0
+        },
+        {
+          "variant": "worker-without-framework",
+          "cpuMs": 0.613,
+          "rounds": [0.655, 0.595, 0.586, 0.62, 0.607, 0.65],
+          "p50": 103.3,
+          "p99": 107.5,
+          "bad": 0
+        },
+        {
+          "variant": "next",
+          "cpuMs": 1.887,
+          "rounds": [1.937, 1.819, 1.866, 1.683, 1.988, 1.909],
+          "p50": 111.3,
+          "p99": 137.9,
+          "bad": 0
+        }
+      ]
+    },
+    {
+      "name": "10 chunks, 10 ms apart",
+      "order": "servers alternate, so most rounds follow an idle time of that server",
+      "chunks": 10,
+      "gapMs": 10,
+      "connections": 50,
+      "rows": [
+        {
+          "variant": "vinext-today",
+          "cpuMs": 1.926,
+          "rounds": [2.021, 1.754, 1.884, 1.969, 1.865, 1.997],
+          "p50": 108.6,
+          "p99": 189.4,
+          "bad": 0
+        },
+        {
+          "variant": "vinext-patches-1-to-11",
+          "cpuMs": 1.784,
+          "rounds": [2.051, 1.714, 1.742, 1.915, 1.747, 1.821],
+          "p50": 108,
+          "p99": 188.2,
+          "bad": 0
+        },
+        {
+          "variant": "vinext-patched",
+          "cpuMs": 1.527,
+          "rounds": [1.638, 1.466, 1.565, 1.604, 1.421, 1.489],
+          "p50": 105.6,
+          "p99": 200.1,
+          "bad": 0
+        },
+        {
+          "variant": "worker-without-framework",
+          "cpuMs": 0.613,
+          "rounds": [0.578, 0.513, 0.649, 0.641, 0.621, 0.605],
+          "p50": 103.5,
+          "p99": 109.2,
+          "bad": 0
+        },
+        {
+          "variant": "next",
+          "cpuMs": 2.073,
+          "rounds": [2.094, 1.863, 2.356, 2.052, 2.202, 1.855],
+          "p50": 114.7,
+          "p99": 231.2,
+          "bad": 0
+        }
+      ]
+    },
+    {
+      "name": "1 chunk, 5 ms apart",
+      "order": "every server got an untimed round right before each timed one",
+      "chunks": 1,
+      "gapMs": 5,
+      "connections": 20,
+      "rows": [
+        {
+          "variant": "vinext-today",
+          "cpuMs": 1.152,
+          "rounds": [1.163, 0.988, 1.193, 1.187, 1.141, 1.14],
+          "p50": 20.5,
+          "p99": 54.2,
+          "bad": 0
+        },
+        {
+          "variant": "vinext-patches-1-to-11",
+          "cpuMs": 1.064,
+          "rounds": [1.214, 0.933, 0.958, 1.014, 1.151, 1.115],
+          "p50": 19,
+          "p99": 49.5,
+          "bad": 0
+        },
+        {
+          "variant": "vinext-patched",
+          "cpuMs": 1.051,
+          "rounds": [1.134, 1.015, 1.003, 1.026, 1.076, 1.2],
+          "p50": 19.2,
+          "p99": 65.9,
+          "bad": 0
+        },
+        {
+          "variant": "worker-without-framework",
+          "cpuMs": 0.221,
+          "rounds": [0.22, 0.212, 0.222, 0.211, 0.231, 0.24],
+          "p50": 7.1,
+          "p99": 15.7,
+          "bad": 0
+        },
+        {
+          "variant": "next",
+          "cpuMs": 1.48,
+          "rounds": [1.669, 1.281, 1.514, 1.154, 1.568, 1.446],
+          "p50": 25.2,
+          "p99": 84.2,
+          "bad": 0
+        }
+      ]
+    },
+    {
+      "name": "1 chunk, 5 ms apart",
+      "order": "servers alternate, so most rounds follow an idle time of that server",
+      "chunks": 1,
+      "gapMs": 5,
+      "connections": 20,
+      "rows": [
+        {
+          "variant": "vinext-today",
+          "cpuMs": 0.947,
+          "rounds": [0.942, 0.965, 0.923, 1.075, 0.952, 0.93],
+          "p50": 17.2,
+          "p99": 123.8,
+          "bad": 0
+        },
+        {
+          "variant": "vinext-patches-1-to-11",
+          "cpuMs": 0.873,
+          "rounds": [0.851, 0.965, 0.829, 0.862, 0.914, 0.883],
+          "p50": 16,
+          "p99": 95.7,
+          "bad": 0
+        },
+        {
+          "variant": "vinext-patched",
+          "cpuMs": 0.925,
+          "rounds": [0.953, 0.896, 0.873, 1.087, 0.957, 0.801],
+          "p50": 16.7,
+          "p99": 98.8,
+          "bad": 0
+        },
+        {
+          "variant": "worker-without-framework",
+          "cpuMs": 0.203,
+          "rounds": [0.204, 0.199, 0.224, 0.219, 0.201, 0.203],
+          "p50": 6.9,
+          "p99": 14.9,
+          "bad": 0
+        },
+        {
+          "variant": "next",
+          "cpuMs": 1.251,
+          "rounds": [1.259, 1.281, 1.535, 1.199, 1.234, 1.244],
+          "p50": 21.9,
+          "p99": 84.9,
+          "bad": 0
+        }
+      ]
+    },
+    {
+      "name": "1 chunk, 50 ms apart",
+      "order": "servers alternate, so most rounds follow an idle time of that server",
+      "chunks": 1,
+      "gapMs": 50,
+      "connections": 20,
+      "rows": [
+        {
+          "variant": "vinext-today",
+          "cpuMs": 1.482,
+          "rounds": [1.577, 1.437, 1.498, 1.451, 1.466, 1.568],
+          "p50": 53.5,
+          "p99": 138.1,
+          "bad": 0
+        },
+        {
+          "variant": "vinext-patches-1-to-11",
+          "cpuMs": 1.362,
+          "rounds": [1.406, 1.324, 1.35, 1.369, 1.375, 1.356],
+          "p50": 53.4,
+          "p99": 115.1,
+          "bad": 0
+        },
+        {
+          "variant": "vinext-patched",
+          "cpuMs": 1.345,
+          "rounds": [1.457, 1.319, 1.366, 1.324, 1.314, 1.399],
+          "p50": 53.4,
+          "p99": 128.2,
+          "bad": 0
+        },
+        {
+          "variant": "worker-without-framework",
+          "cpuMs": 0.384,
+          "rounds": [0.361, 0.398, 0.363, 0.371, 0.41, 0.397],
+          "p50": 51.5,
+          "p99": 56.8,
+          "bad": 0
+        },
+        {
+          "variant": "next",
+          "cpuMs": 1.69,
+          "rounds": [1.878, 1.502, 1.805, 1.501, 1.829, 1.575],
+          "p50": 55.4,
+          "p99": 101.1,
+          "bad": 0
+        }
+      ]
+    }
+  ]
+}

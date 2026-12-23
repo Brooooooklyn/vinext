@@ -357,12 +357,13 @@ if (has("live/results/cold.jsonl")) {
     coldLocal: read("cold-local"),
     weight: read("weight"),
     compression: read("compression"),
+    relay: has("results/relay.json") ? json("results/relay.json") : undefined,
   };
   const summary = summarize(tables);
   write(
     "summary",
     [summary],
-    "Geometric means of the ratios in local.json over the rows with inMean, and ranges over cost.json, live.json and live-ab.json. hosted: mean CPU time over that on Vercel.",
+    "Geometric means of the ratios in local.json over the rows with inMean, and ranges over cost.json, live.json and live-ab.json. hosted: mean CPU time over that on Vercel. relay: CPU ms from results/relay.json.",
   );
   write(
     "score",

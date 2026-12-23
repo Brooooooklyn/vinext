@@ -28,7 +28,8 @@ git apply --index benchmarks/business/experiments/vinext/*.patch
 | 13 pass-on-bodies-natively               | A Route Handler that returns the body of an uncached `fetch()` as it is, such as an AI provider's tokens, no longer has every chunk read and written in JavaScript.                              |
 
 Patches 01 to 10 were measured together, on one machine and on Cloudflare. Patch 11 concerns only the Node.js server, patch 12 only browsers:
-it was tested in Chromium on one machine, not in Firefox or Safari and not on Cloudflare. Patch 13 was measured on one machine only.
+it was tested in Chromium on one machine, not in Firefox or Safari and not on Cloudflare. Patch 13 was measured on one machine only:
+about 40% less CPU time for such an answer with 50 chunks, about 15% less with 10, no change with one (`results/relay.json`).
 
 Patch 13 needs all of the following, and changes nothing otherwise:
 
@@ -64,6 +65,9 @@ Behaviour that changes with them:
 - Patch 13: if the visitor leaves while such a body is sent, `after()` callbacks that were added meanwhile run about 1 ms after the app's own `abort` listeners
   instead of before them.
 - Patch 13: a visitor who closes the connection 1 to 3 ms after a chunk is noticed only at the next chunk more often than today, because the chunk is sent sooner.
+- Patch 13: an app that keeps a `fetch()` response and returns its body in a later request fails in another way. workerd forbids this, so it fails today too:
+  the connection closes at once, and the log names the reason. With the patch the visitor gets status 200 and an empty, cut-off body, after the request's
+  background work has ended, and the log only says that the code hung. The patch could remember which request fetched a body and leave all others alone. That is not done.
 
 ## workerd
 

@@ -105,6 +105,8 @@ Differences between two series of the same variant reach 25%, and the gap to Nex
 No safe patch was found for a stream that is made in JavaScript, like this one. Cheaper wrappers in JavaScript gained nothing. A native pipe through an `IdentityTransformStream` saved about 9%, but
 the source then learns one chunk later that the visitor has left.
 
+Passing on another server's stream is a different case. There workerd can do the work without JavaScript, and patch 13 lets it: see `results/relay.json`.
+
 What helps today:
 
 - In an app: fewer, larger chunks. The cost grows with their number, not with their size.

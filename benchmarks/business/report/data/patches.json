@@ -71,6 +71,12 @@
       "change": "next/image no longer brings the address formats of all image services to every page, only to pages that show an image from one of them.",
       "helps": "10 KB less JavaScript on every measured page.",
       "watch": "On pages with images from an image service: 2 KB less instead of 10, and after a click to such a page the first photos of a visit appear about 0.2 s later on a slow connection. Not tested in Firefox and Safari."
+    },
+    {
+      "n": "13",
+      "change": "A route that returns another server's stream unchanged, such as an AI provider's answer, lets workerd pass it on itself.",
+      "helps": "CPU time of such streams: about 40% less with 50 chunks, about 15% less with 10, no change with one.",
+      "watch": "Needs request.signal switched on, the default from compatibility date 2026-11-17. No gain for routes that call after() before they answer, or for traced requests. Whether observability on Cloudflare counts as tracing is unknown."
     }
   ],
   "meta": [

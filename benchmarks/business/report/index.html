@@ -612,6 +612,40 @@
         cheaper.
       </li>
       <li>
+        <b>Answers passed on from an AI provider.</b> If a route returns the provider's stream
+        unchanged, workerd can pass it on itself with patch 13. An answer of 50 chunks then takes
+        <span
+          class="vb-num"
+          data-draw="num"
+          data-source="summary"
+          data-field="relayFixed"
+          data-row="0"
+          data-format="n1"
+          >—</span
+        >
+        ms of CPU time, instead of
+        <span
+          class="vb-num"
+          data-draw="num"
+          data-source="summary"
+          data-field="relayToday"
+          data-row="0"
+          data-format="n1"
+          >—</span
+        >. Next.js needs
+        <span
+          class="vb-num"
+          data-draw="num"
+          data-source="summary"
+          data-field="relayNext"
+          data-row="0"
+          data-format="n1"
+          >—</span
+        >
+        ms. This comes from a run of its own and is not part of the averages. Routes that change the
+        stream, as many AI libraries do, gain nothing.
+      </li>
+      <li>
         <b>ETags.</b> Next.js computes an ETag for each cached page and for JSON of the Pages
         Router, and vinext does not. On the landing page that is about a quarter of Next.js's CPU
         time.
@@ -1113,9 +1147,9 @@
   <section class="vb-section" id="vinext-changes">
     <h2 class="vb-h2">What to change in vinext</h2>
     <p class="vb-p">
-      These patches exist. Patches 1 to 10 pass vinext's tests; for 11 and 12 only the tests of the
-      code they change ran, and all of those pass but one, which also fails without the patch. The
-      patches are in the fork under
+      These patches exist. Patches 1 to 10 pass vinext's tests; for 11 to 13 only the tests around
+      the code they change ran, and the few that fail also fail without the patches. The patches are
+      in the fork under
       <code>benchmarks/business/experiments/vinext</code>, to be applied in this order. None is
       applied to vinext itself.
     </p>
@@ -1218,6 +1252,11 @@
         pages and the two JSON APIs: 407 to 604 MB instead of 191 to 261 for the cached pages. With
         two settings of self-hosted workerd that is 254 to 299 MB. A site on Cloudflare cannot set
         them, and what the patches mean for its limit of 128 MB was not tested under load.
+      </li>
+      <li>
+        The CPU times and hosted figures "with the patches" were measured with patches 1 to 10.
+        Patches 11 to 13 change little or nothing in them. Their effect was measured on one machine
+        only, not on the hosts.
       </li>
       <li>Image optimization, Partial Prerendering and Cache Components are not covered.</li>
     </ul>

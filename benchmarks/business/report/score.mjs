@@ -24,7 +24,7 @@ function hosted(liveAb, key) {
   return liveAb.filter((r) => r.cpuMeanVercel != null).map((r) => r[key] / r.cpuMeanVercel);
 }
 
-export function summarize({ local, cost, live, liveAb }) {
+export function summarize({ local, cost, live, liveAb, relay }) {
   const counted = local.filter((r) => r.inMean);
   const cached = counted.filter((r) => r.kind === "cached");
   const other = counted.filter((r) => r.kind === "other");
@@ -61,6 +61,11 @@ export function summarize({ local, cost, live, liveAb }) {
   row.nodeRequests = onNode.length;
   row.nodeTodayOnWorkerd = mean(onNode, "todayRatio");
   row.nodeFixedOnWorkerd = mean(onNode, "fixedRatio");
+  // An answer of another server that a route passes on unchanged.
+  for (const { variant, cpuMs } of relay?.series[0].rows ?? []) {
+    const name = { "vinext-today": "Today", "vinext-patched": "Fixed", next: "Next" }[variant];
+    if (name) row[`relay${name}`] = round(cpuMs);
+  }
   return row;
 }
 
