@@ -143,6 +143,6 @@ export const NEXT_STEP = {
   javascript:
     "next/image brings 10 KB that most pages never use: the address formats of other image services and ipaddr.js. The rest is the App Router's client.",
   ahead: "–",
-  compression: "Patch 11.",
+  compression: "–",
   cost: "–",
 };
