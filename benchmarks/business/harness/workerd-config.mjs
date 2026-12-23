@@ -174,13 +174,19 @@ function appendServices(base, extra) {
   return writeSegments(segments);
 }
 
-/** The config `base` with `v8Flags`, the third pointer of the root struct, set to `flags`. */
-export function addV8Flags(base, flags) {
+/** The config `base` with V8 flags such as "--max-semi-space-size=32". */
+export const addV8Flags = (base, flags) => setTexts(base, 2, flags);
+
+/** The config `base` with workerd's switches for unfinished changes, "workerd-autogate-...". */
+export const addAutogates = (base, names) => setTexts(base, 4, names);
+
+/** Sets a list of texts that is empty in `base`: the pointer at `index` of the root struct. */
+function setTexts(base, index, flags) {
   const segments = readSegments(base);
   const root = follow(segments, 0, 0);
-  if (root.tag.high >>> 16 < 3) throw new Error("The config has no place for v8Flags");
-  const slot = (root.word + (root.tag.high & 0xffff) + 2) * WORD;
-  if (segments[root.segment].readBigUInt64LE(slot) !== 0n) throw new Error("v8Flags are set");
+  if (root.tag.high >>> 16 <= index) throw new Error("The config has no place for the list");
+  const slot = (root.word + (root.tag.high & 0xffff) + index) * WORD;
+  if (segments[root.segment].readBigUInt64LE(slot) !== 0n) throw new Error("The list is set");
 
   // The list's landing pad, one pointer per flag, and the texts, which end with a zero byte.
   const texts = flags.map((flag) => Buffer.from(`${flag}\0`));
@@ -189,11 +195,11 @@ export function addV8Flags(base, flags) {
   target.writeUInt32LE(LIST, 0);
   target.writeUInt32LE((flags.length << 3) | POINTERS, 4);
   let at = 1 + flags.length;
-  for (const [index, text] of texts.entries()) {
-    target.writeUInt32LE(((at - (index + 2)) << 2) | LIST, (1 + index) * WORD);
-    target.writeUInt32LE((text.length << 3) | BYTES, (1 + index) * WORD + 4);
+  for (const [i, text] of texts.entries()) {
+    target.writeUInt32LE(((at - (i + 2)) << 2) | LIST, (1 + i) * WORD);
+    target.writeUInt32LE((text.length << 3) | BYTES, (1 + i) * WORD + 4);
     text.copy(target, at * WORD);
-    at += words[index];
+    at += words[i];
   }
   segments.push(target);
   segments[root.segment].writeUInt32LE(FAR, slot);
