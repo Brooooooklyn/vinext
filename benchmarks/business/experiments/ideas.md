@@ -65,6 +65,18 @@ and so did an `unstable_cache` entry. Asking for each read removed it in the tes
 Keeping the answer is deliberate: `response-store-data.test.ts` requires it, and Next.js does the same for `'use cache'`. For a cached
 `fetch()`, however, Next.js checks the tags at every read. None of the patches changes this code.
 
+## A cheaper placeholder for images that wait for their URL formats
+
+Patch 12 shows a transparent SVG for each photo that waits. Chromium builds a small document for each, about 1 ms of main-thread time. One SVG for all photos costs
+nothing, but Chromium then downloads lazy photos far below the window at once. A transparent GIF of the photo's size is cheaper for small photos only, because the
+browser keeps every pixel of it in memory. For 36 photos in view, in Chromium, medians of five runs:
+
+| Size of the photo | SVG for each: CPU, extra memory | GIF for each: CPU, extra memory |
+| ----------------- | ------------------------------- | ------------------------------- |
+| 400 x 300         | 60 ms, 14 MB                    | 50 ms, 33 MB                    |
+| 1200 x 800        | 60 ms, 14 MB                    | 190 ms, 153 MB                  |
+| 4000 x 3000       | 60 ms, 14 MB                    | 660 ms, 483 MB                  |
+
 ## Streamed answers, such as an AI chat
 
 The chat stream of the benchmark (50 chunks, one every 20 ms) is the one request where vinext with all patches stays far behind: about 4 ms of

@@ -73,6 +73,14 @@ export const PATCHES = [
     helps: "Self-hosting without a CDN that compresses. Workers are not affected.",
     watch: "An 80 KB page gets 1% larger, a 760 KB page 10%.",
   },
+  {
+    n: "12",
+    change:
+      "next/image no longer brings the address formats of all image services to every page, only to pages that show an image from one of them.",
+    helps: "10 KB less JavaScript on every measured page.",
+    watch:
+      "On pages with images from an image service: 2 KB less instead of 10, and after a click to such a page the first photos of a visit appear about 0.2 s later on a slow connection. Not tested in Firefox and Safari.",
+  },
 ];
 
 export const WORKERD = [
@@ -150,7 +158,7 @@ export const NEXT_STEP = {
   coldSecond:
     "The second request probably reaches another cold isolate. With patch 2 switched on it took 381 ms in five samples.",
   javascript:
-    "next/image brings 10 KB that most pages never use: the address formats of other image services and ipaddr.js. The rest is the App Router's client.",
+    "What is left is the App Router's own code for the browser. Patch 12 already took out the address formats of image services, which most pages never use.",
   ahead: "–",
   compression: "–",
   cost: "–",

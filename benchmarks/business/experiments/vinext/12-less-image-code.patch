@@ -1,0 +1,1585 @@
+diff --git a/packages/vinext/src/build/client-build-config.ts b/packages/vinext/src/build/client-build-config.ts
+index 84872aa..2546179 100644
+--- a/packages/vinext/src/build/client-build-config.ts
++++ b/packages/vinext/src/build/client-build-config.ts
+@@ -23,10 +23,12 @@ const ROUTE_OWNED_CLIENT_SHIMS = new Set([
+   "head",
+   "head-state",
+   "image",
+-  // Only image-props imports it. A group also takes in its modules'
+-  // dependencies, so in "vinext" it would load ipaddr.js on every page.
++  "image-cdn-url",
++  "image-cdn.browser",
+   "image-config",
++  "image-private-ip.browser",
+   "image-props",
++  "image-unpic",
+   "internal/hybrid-client-route-owner",
+   "layout-segment-context",
+   "legacy-image",
+@@ -41,15 +43,18 @@ const ROUTE_OWNED_CLIENT_SHIMS = new Set([
+ // Pages builds leave them to graph-based chunking so they load with the pages
+ // that use them, instead of with the shared "vinext" chunk on every page. The
+ // shims the entry imports stay in "vinext", so page chunks never import the
+-// entry chunk. `image-config` is listed because a group also takes in its
+-// modules' dependencies, so it would keep ipaddr.js in "vinext".
++// entry chunk.
+ const PAGE_OWNED_CLIENT_SHIMS = new Set([
+   "dynamic",
+   "dynamic-preload-chunks",
+   "form",
+   "image",
++  "image-cdn-url",
++  "image-cdn.browser",
+   "image-config",
++  "image-private-ip.browser",
+   "image-props",
++  "image-unpic",
+   "legacy-image",
+   "offline",
+   "script",
+diff --git a/packages/vinext/src/index.ts b/packages/vinext/src/index.ts
+index c78416b..9c71412 100644
+--- a/packages/vinext/src/index.ts
++++ b/packages/vinext/src/index.ts
+@@ -293,6 +293,7 @@ import {
+ } from "./build/verify-typescript-version.js";
+ import { renderVinextBuiltUrl } from "./utils/built-asset-url.js";
+ import { asyncHooksStubPlugin } from "./plugins/async-hooks-stub.js";
++import { createBrowserShimsPlugin } from "./plugins/browser-shims.js";
+ import { createNitroDevDepsOptimizerGatePlugin } from "./plugins/nitro-dev-deps-optimizer-gate.js";
+ import { createClientCompileHintsPlugin } from "./plugins/client-compile-hints.js";
+ import { clientReferenceDedupPlugin } from "./plugins/client-reference-dedup.js";
+@@ -686,13 +687,12 @@ const APP_CLIENT_OPTIONAL_OPTIMIZE_DEPS_INCLUDE = Object.freeze([
+ // The third-party imports of vinext's client shims. App Router apps keep the
+ // shims out of the optimizer (see shimOptimizeDepsExclude), so the dependency
+ // scan never crawls them. An installed vinext serves them raw from node_modules, and Vite does not
+-// pre-bundle the bare imports of files inside node_modules: ipaddr.js is
+-// CommonJS-only and would reach the browser without its default export. A
+-// linked vinext lives outside node_modules, so Vite would discover these on
+-// the first request that renders next/image or next/web-vitals and reload.
++// pre-bundle the bare imports of files inside node_modules. A linked vinext
++// lives outside node_modules, so Vite would discover these on the first
++// request that renders next/web-vitals or a next/image on an image CDN and
++// reload. The browser never loads ipaddr.js (see plugins/browser-shims.ts).
+ const CLIENT_OPTIONAL_OPTIMIZE_DEPS_INCLUDE = Object.freeze([
+   "vinext > @unpic/react",
+-  "vinext > ipaddr.js",
+   "vinext > web-vitals",
+ ]);
+ 
+@@ -7497,6 +7497,7 @@ export const loadServerActionClient = ${
+     ),
+     // Stub node:async_hooks in client builds — see src/plugins/async-hooks-stub.ts
+     asyncHooksStubPlugin,
++    createBrowserShimsPlugin(_shimsDir),
+     createInstrumentationClientTransformPlugin(
+       () => instrumentationClientPath,
+       () => nextConfig.instrumentationClientRouteManifest,
+diff --git a/packages/vinext/src/plugins/browser-shims.ts b/packages/vinext/src/plugins/browser-shims.ts
+new file mode 100644
+index 0000000..8fff1d1
+--- /dev/null
++++ b/packages/vinext/src/plugins/browser-shims.ts
+@@ -0,0 +1,29 @@
++import type { Plugin } from "vite";
++import { toSlash } from "pathslash";
++
++/**
++ * Gives the browser its own version of the next/image modules that would load a
++ * library there which only the server, or few pages, need: `<module>.browser`
++ * in place of `<module>`, for the shims' own relative imports. Every other
++ * environment, and anything that doesn't run vinext's plugins, such as a dev
++ * dependency optimizer or a unit test, gets the module itself.
++ *
++ * @param shimsDir vinext's shims directory, with a trailing slash.
++ */
++export function createBrowserShimsPlugin(shimsDir: string): Plugin {
++  return {
++    name: "vinext:browser-shims",
++    enforce: "pre",
++    resolveId: {
++      filter: { id: /^\.\/image-(?:cdn|private-ip)\.js$/ },
++      handler(source, importer, options) {
++        if (this.environment?.config.consumer !== "client") return null;
++        if (!importer || !toSlash(importer).startsWith(shimsDir)) return null;
++        return this.resolve(source.replace(/\.js$/, ".browser.js"), importer, {
++          ...options,
++          skipSelf: true,
++        });
++      },
++    },
++  };
++}
+diff --git a/packages/vinext/src/shims/image-cdn-url.ts b/packages/vinext/src/shims/image-cdn-url.ts
+new file mode 100644
+index 0000000..4aed6f7
+--- /dev/null
++++ b/packages/vinext/src/shims/image-cdn-url.ts
+@@ -0,0 +1,75 @@
++/**
++ * The image CDNs unpic recognizes from a URL, copied from its data files
++ * (unpic/esm/data/{domains,subdomains,paths}.js) without the name of the CDN.
++ * The browser needs them to know whether it needs unpic at all, whose URL
++ * formats are 7 KB compressed. tests/image-cdn.test.ts fails when unpic
++ * recognizes a CDN that is missing here.
++ */
++const CDN_HOSTNAMES = [
++  "images.ctfassets.net",
++  "cdn.builder.io",
++  "images.prismic.io",
++  "www.datocms-assets.com",
++  "cdn.sanity.io",
++  "images.unsplash.com",
++  "cdn.shopify.com",
++  "s7d1.scene7.com",
++  "ip.keycdn.com",
++  "assets.caisy.io",
++  "images.contentstack.io",
++  "ucarecdn.com",
++  "imagedelivery.net",
++  "wsrv.nl",
++];
++
++/** Suffixes of the hostname. unpic doesn't ask for a dot before them. */
++const CDN_HOSTNAME_SUFFIXES = [
++  "imgix.net",
++  "wp.com",
++  "files.wordpress.com",
++  "b-cdn.net",
++  "storyblok.com",
++  "kc-usercontent.com",
++  "cloudinary.com",
++  "kxcdn.com",
++  "imgeng.in",
++  "imagekit.io",
++  "cloudimg.io",
++  "ucarecdn.com",
++  "supabase.co",
++  "graphassets.com",
++];
++
++/** Prefixes of the pathname, on any host. */
++const CDN_PATHS = [
++  "/cdn-cgi/image/",
++  "/cdn-cgi/imagedelivery/",
++  "/_next/image",
++  "/_vercel/image",
++  "/is/image",
++  "/_ipx/",
++  "/_image",
++  "/.netlify/images",
++  "/storage/v1/object/public/",
++  "/storage/v1/render/image/public/",
++  "/v1/storage/buckets/",
++];
++
++/**
++ * Whether unpic gives a remote image a srcSet. As unpic does, it matches the
++ * hostname of https: URLs only.
++ */
++export function isImageCdnUrl(src: string): boolean {
++  let url: URL;
++  try {
++    url = new URL(src, "http://n");
++  } catch {
++    return false;
++  }
++  return (
++    (src.startsWith("https://") &&
++      (CDN_HOSTNAMES.includes(url.hostname) ||
++        CDN_HOSTNAME_SUFFIXES.some((suffix) => url.hostname.endsWith(suffix)))) ||
++    CDN_PATHS.some((path) => url.pathname.startsWith(path))
++  );
++}
+diff --git a/packages/vinext/src/shims/image-cdn.browser.ts b/packages/vinext/src/shims/image-cdn.browser.ts
+new file mode 100644
+index 0000000..0616453
+--- /dev/null
++++ b/packages/vinext/src/shims/image-cdn.browser.ts
+@@ -0,0 +1,78 @@
++import type React from "react";
++import { useEffect, useState, useSyncExternalStore } from "react";
++import { fnv1a64 } from "../utils/hash.js";
++import type { useRemoteImageUrls as useServerImageUrls } from "./image-cdn.js";
++
++/** Loaded by the first image on an image CDN. */
++let getCdnImageUrls: typeof import("./image-unpic.js").getCdnImageUrls | undefined;
++
++const subscribeToNothing = () => () => {};
++
++/**
++ * useRemoteImageUrls (see image-cdn.ts) for the browser. Nothing waits for
++ * unpic, with the URL formats of every image CDN, to load:
++ * - The <img> of the server's HTML keeps the URLs the server gave it.
++ * - One that mounts in the browser gets its URLs once unpic has loaded. One
++ *   whose image changes shows the image before until then.
++ */
++export const useRemoteImageUrls: typeof useServerImageUrls = (
++  isOnCdn,
++  src,
++  width,
++  height,
++  sizes,
++) => {
++  const isHydrating = useSyncExternalStore(
++    subscribeToNothing,
++    () => false,
++    () => true,
++  );
++  const image = `${width}x${height} ${src}`;
++  const [shown, setShown] = useState<{ image?: string; urls: React.ComponentProps<"img"> }>(() =>
++    isHydrating && isOnCdn
++      ? // React doesn't set attributes while it hydrates. It has to know that
++        // there is a srcSet, to remove it for an image on another host.
++        { image, urls: { src, srcSet: "", sizes, suppressHydrationWarning: true } }
++      : // A transparent image of the same size. A script that looks at the <img>
++        // sees one that has loaded; without an image, it would see a broken one.
++        // next/image itself can tell by the missing `src`. If the page's
++        // Content-Security-Policy blocks data: URLs, the <img> keeps its size
++        // only because it has no alt text.
++        // The `id` makes the URL different for each photo. A lazy <img> whose URL
++        // Chromium has already loaded for another one shows it at once, and then
++        // loads its photo at once too, however far away it is.
++        {
++          urls: {
++            alt: "",
++            srcSet: `data:image/svg+xml,%3Csvg%20xmlns=%27http://www.w3.org/2000/svg%27%20width=%27${width}%27%20height=%27${height}%27%20id=%27${fnv1a64(src)}%27/%3E`,
++          },
++        },
++  );
++
++  const isPending = shown.image !== image;
++  if (isPending) {
++    const urls = isOnCdn ? getCdnImageUrls?.(src, width, height) : { src };
++    if (urls) setShown({ image, urls: { ...urls, sizes } });
++  }
++
++  // An image in the server's HTML loads unpic too: for the next images.
++  useEffect(() => {
++    if (!isOnCdn) return;
++    import("./image-unpic.js").then(
++      (unpic) => {
++        getCdnImageUrls = unpic.getCdnImageUrls;
++        // Renders again, now with the image's URLs.
++        if (isPending) setShown((current) => ({ ...current }));
++      },
++      () => {
++        // The image itself doesn't need unpic: show it as the CDN has it.
++        if (isPending) setShown({ image, urls: { src, sizes } });
++      },
++    );
++  }, [isOnCdn, isPending, image, sizes, src]);
++
++  if (!isPending) return { ...shown.urls, sizes };
++  // Still the image before, with its own `sizes`: for others, the browser could
++  // load it once more, in another size. Its events are not the new image's.
++  return { ...shown.urls, onLoad: undefined, onError: undefined };
++};
+diff --git a/packages/vinext/src/shims/image-cdn.ts b/packages/vinext/src/shims/image-cdn.ts
+new file mode 100644
+index 0000000..4095ec7
+--- /dev/null
++++ b/packages/vinext/src/shims/image-cdn.ts
+@@ -0,0 +1,17 @@
++import type React from "react";
++import { getCdnImageUrls } from "./image-unpic.js";
++
++/**
++ * The <img> props with the URLs of a remote image. The browser build of vinext
++ * loads image-cdn.browser.ts in place of this module (see
++ * plugins/browser-shims.ts), which loads unpic on demand.
++ */
++export function useRemoteImageUrls(
++  isOnCdn: boolean,
++  src: string,
++  width: number,
++  height: number,
++  _sizes: string | undefined,
++): React.ComponentProps<"img"> {
++  return isOnCdn ? getCdnImageUrls(src, width, height) : { src };
++}
+diff --git a/packages/vinext/src/shims/image-config.ts b/packages/vinext/src/shims/image-config.ts
+index d5f9718..53dcdbf 100644
+--- a/packages/vinext/src/shims/image-config.ts
++++ b/packages/vinext/src/shims/image-config.ts
+@@ -1,4 +1,3 @@
+-import ipaddr from "ipaddr.js";
+ import { pathnameGlobToRegex } from "../server/image-local-patterns.js";
+ 
+ /**
+@@ -115,48 +114,3 @@ export function hasRemoteMatch(
+     remotePatterns.some((p) => matchRemotePattern(p, url))
+   );
+ }
+-
+-// ─── Private IP detection ───────────────────────────────────────────────
+-
+-const IPV4_LITERAL_CHARS_RE = /^[0-9a-fA-FxX.]+$/;
+-
+-/**
+- * Determine whether a string is a private (non-routable) IP address.
+- * Works for IPv4 and IPv6, including bracketed and IPv4-mapped forms.
+- *
+- * Uses ipaddr.js with range() !== 'unicast' — the same approach Next.js
+- * takes (via packages/next/src/server/is-private-ip.ts). This covers all
+- * IETF non-unicast ranges (CGNAT, benchmarking, multicast, reserved,
+- * teredo, documentation, discard, NAT64, etc.) without hand-rolling CIDR
+- * prefix checks that are easy to get wrong.
+- *
+- * https://github.com/vercel/next.js/blob/canary/packages/next/src/server/is-private-ip.ts
+- */
+-export function isPrivateIp(ip: string): boolean {
+-  // Strip IPv6 brackets so ipaddr.js can parse the raw address.
+-  if (ip.startsWith("[") && ip.endsWith("]")) {
+-    ip = ip.slice(1, -1);
+-  }
+-
+-  // Hostnames are the common case. Every IPv4 form ipaddr.js accepts
+-  // (dotted, decimal, octal, hex) uses only these characters, and IPv6
+-  // always contains ":". Skip the parse (which throws for hostnames, and
+-  // exceptions are expensive in the render path) when neither holds.
+-  if (!ip.includes(":") && !IPV4_LITERAL_CHARS_RE.test(ip)) {
+-    return false;
+-  }
+-
+-  try {
+-    const parsed = ipaddr.parse(ip);
+-    // IPv4-mapped addresses are classified as "ipv4Mapped" by ipaddr.js,
+-    // not "unicast". We must look at the embedded IPv4 address to decide
+-    // whether it's private (e.g., ::ffff:127.0.0.1) or public.
+-    if (parsed instanceof ipaddr.IPv6 && parsed.isIPv4MappedAddress()) {
+-      return parsed.toIPv4Address().range() !== "unicast";
+-    }
+-    return parsed.range() !== "unicast";
+-  } catch {
+-    // Not a valid IP address (e.g., a domain name) — not private.
+-    return false;
+-  }
+-}
+diff --git a/packages/vinext/src/shims/image-private-ip.browser.ts b/packages/vinext/src/shims/image-private-ip.browser.ts
+new file mode 100644
+index 0000000..cc3c00a
+--- /dev/null
++++ b/packages/vinext/src/shims/image-private-ip.browser.ts
+@@ -0,0 +1,52 @@
++/**
++ * `isPrivateIp` for the browser, without ipaddr.js, which is ten times the size.
++ *
++ * It protects nothing here. A visitor's browser can request any address, and
++ * next/image has no request of its own to protect: Next.js checks the address
++ * only in its server's image optimizer. The browser needs it because the image
++ * component renders nothing for a remote image that vinext blocks, and has to
++ * hydrate and render on the client what the server rendered.
++ *
++ * tests/image-config.test.ts compares it with the server's version.
++ */
++
++/** Every block ipaddr.js gives a range other than "unicast". */
++const PRIVATE_BLOCKS =
++  "0.0.0.0/8 10.0.0.0/8 100.64.0.0/10 127.0.0.0/8 169.254.0.0/16 172.16.0.0/12 " +
++  "192.0.0.0/24 192.0.2.0/24 192.31.196.0/24 192.52.193.0/24 192.88.99.0/24 192.168.0.0/16 " +
++  "192.175.48.0/24 198.18.0.0/15 198.51.100.0/24 203.0.113.0/24 224.0.0.0/3 " +
++  "::/127 ::ffff:0:0:0/96 64:ff9b::/96 64:ff9b:1::/48 100::/64 2001::/23 2001:db8::/32 " +
++  "2002::/16 2620:4f:8000::/48 3fff::/20 5f00::/16 fc00::/7 fe80::/9 ff00::/8";
++
++/** An address as a string of 32 or 128 binary digits. */
++function toBits(address: string): string {
++  const isIPv4 = !address.includes(":");
++  const [start, end] = address
++    .split("::")
++    .map((part) => (part ? part.split(isIPv4 ? "." : ":") : []));
++  const zeros = end ? Array<string>(8 - start.length - end.length).fill("0") : [];
++  return [...start, ...zeros, ...(end ?? [])]
++    .map((part) =>
++      parseInt(part, isIPv4 ? 10 : 16)
++        .toString(2)
++        .padStart(isIPv4 ? 8 : 16, "0"),
++    )
++    .join("");
++}
++
++/**
++ * @param hostname The `hostname` of a URL. The URL parser has turned every
++ *   form of an IPv4 address into four decimal numbers, and an IPv6 address into
++ *   lower-case groups in brackets, so no other form needs reading.
++ */
++export function isPrivateIp(hostname: string): boolean {
++  if (!/^(?:(?:\d+\.){3}\d+|\[.+\])$/.test(hostname)) return false;
++  let address = toBits(hostname.replace(/[[\]]/g, ""));
++  // An IPv4 address written as IPv6 (::ffff:0:0/96) is what the IPv4 address is.
++  if (/^0{80}1{16}/.test(address)) address = address.slice(96);
++  return PRIVATE_BLOCKS.split(" ").some((block) => {
++    const [network, length] = block.split("/");
++    const bits = toBits(network);
++    return bits.length === address.length && address.startsWith(bits.slice(0, Number(length)));
++  });
++}
+diff --git a/packages/vinext/src/shims/image-private-ip.ts b/packages/vinext/src/shims/image-private-ip.ts
+new file mode 100644
+index 0000000..1efed2b
+--- /dev/null
++++ b/packages/vinext/src/shims/image-private-ip.ts
+@@ -0,0 +1,51 @@
++import ipaddr from "ipaddr.js";
++
++/**
++ * The browser build of vinext loads image-private-ip.browser.ts in place of
++ * this module (see plugins/browser-shims.ts). Both must give the same answer
++ * for every hostname of a parsed URL, or a remote image would hydrate
++ * differently from the server's HTML.
++ */
++
++const IPV4_LITERAL_CHARS_RE = /^[0-9a-fA-FxX.]+$/;
++
++/**
++ * Determine whether a string is a private (non-routable) IP address.
++ * Works for IPv4 and IPv6, including bracketed and IPv4-mapped forms.
++ *
++ * Uses ipaddr.js with range() !== 'unicast' — the same approach Next.js
++ * takes (via packages/next/src/server/is-private-ip.ts). This covers all
++ * IETF non-unicast ranges (CGNAT, benchmarking, multicast, reserved,
++ * teredo, documentation, discard, NAT64, etc.) without hand-rolling CIDR
++ * prefix checks that are easy to get wrong.
++ *
++ * https://github.com/vercel/next.js/blob/canary/packages/next/src/server/is-private-ip.ts
++ */
++export function isPrivateIp(ip: string): boolean {
++  // Strip IPv6 brackets so ipaddr.js can parse the raw address.
++  if (ip.startsWith("[") && ip.endsWith("]")) {
++    ip = ip.slice(1, -1);
++  }
++
++  // Hostnames are the common case. Every IPv4 form ipaddr.js accepts
++  // (dotted, decimal, octal, hex) uses only these characters, and IPv6
++  // always contains ":". Skip the parse (which throws for hostnames, and
++  // exceptions are expensive in the render path) when neither holds.
++  if (!ip.includes(":") && !IPV4_LITERAL_CHARS_RE.test(ip)) {
++    return false;
++  }
++
++  try {
++    const parsed = ipaddr.parse(ip);
++    // IPv4-mapped addresses are classified as "ipv4Mapped" by ipaddr.js,
++    // not "unicast". We must look at the embedded IPv4 address to decide
++    // whether it's private (e.g., ::ffff:127.0.0.1) or public.
++    if (parsed instanceof ipaddr.IPv6 && parsed.isIPv4MappedAddress()) {
++      return parsed.toIPv4Address().range() !== "unicast";
++    }
++    return parsed.range() !== "unicast";
++  } catch {
++    // Not a valid IP address (e.g., a domain name) — not private.
++    return false;
++  }
++}
+diff --git a/packages/vinext/src/shims/image-props.ts b/packages/vinext/src/shims/image-props.ts
+index 0c2c269..776b365 100644
+--- a/packages/vinext/src/shims/image-props.ts
++++ b/packages/vinext/src/shims/image-props.ts
+@@ -17,7 +17,8 @@ import type {
+   StaticImport,
+ } from "@vinext/types/next/upstream/dist/shared/lib/get-img-props";
+ import { getDeploymentId } from "../utils/deployment-id.js";
+-import { hasRemoteMatch, isPrivateIp, type RemotePattern } from "./image-config.js";
++import { hasRemoteMatch, type RemotePattern } from "./image-config.js";
++import { isPrivateIp } from "./image-private-ip.js";
+ 
+ /**
+  * Image config injected at build time via Vite define.
+@@ -215,6 +216,34 @@ export function getImageStyle(
+   return { ...imgStyle, ...backgroundStyle, ...style };
+ }
+ 
++/**
++ * The props unpic gives an image on an image CDN besides its URLs, for a box
++ * that shrinks with its container. The browser needs them before it has unpic.
++ * tests/image-cdn.test.ts compares them with unpic's.
++ */
++export function getCdnImageLayout({
++  width,
++  height,
++  ...props
++}: React.ComponentProps<"img"> & {
++  width: number;
++  height: number;
++}): React.ComponentProps<"img"> {
++  return {
++    ...props,
++    role: props.role || (props.alt === "" ? "presentation" : undefined),
++    sizes: props.sizes || `(min-width: ${width}px) ${width}px, 100vw`,
++    style: {
++      objectFit: "cover",
++      maxWidth: `${width}px`,
++      maxHeight: `${height}px`,
++      aspectRatio: `${width / height}`,
++      width: "100%",
++      ...props.style,
++    },
++  };
++}
++
+ /**
+  * Resolve src, width, height, blurDataURL from Image props (string or StaticImageData).
+  * Shared by the Image component and getImageProps to keep behavior in sync.
+diff --git a/packages/vinext/src/shims/image-unpic.ts b/packages/vinext/src/shims/image-unpic.ts
+new file mode 100644
+index 0000000..b6e3cd3
+--- /dev/null
++++ b/packages/vinext/src/shims/image-unpic.ts
+@@ -0,0 +1,19 @@
++import type React from "react";
++import { Image as UnpicImage } from "@unpic/react";
++
++type ImgProps = React.ComponentProps<"img">;
++
++// unpic's component has no hooks: it only turns its props into an <img>.
++const { render: renderUnpicImage } = UnpicImage as unknown as {
++  render: (props: object, ref: null) => React.ReactElement<ImgProps>;
++};
++
++/** The URLs of the resized images, in the format of the image CDN. */
++export function getCdnImageUrls(
++  src: string,
++  width: number,
++  height: number,
++): Pick<ImgProps, "src" | "srcSet"> {
++  const { props } = renderUnpicImage({ src, width, height, layout: "constrained" }, null);
++  return { srcSet: props.srcSet, src: props.src };
++}
+diff --git a/packages/vinext/src/shims/image.tsx b/packages/vinext/src/shims/image.tsx
+index e728fea..8d933d5 100644
+--- a/packages/vinext/src/shims/image.tsx
++++ b/packages/vinext/src/shims/image.tsx
+@@ -3,10 +3,10 @@
+ /**
+  * next/image shim
+  *
+- * Translates Next.js Image props to @unpic/react Image component.
+- * @unpic/react auto-detects CDN from URL and uses native transforms.
+- * For local images (relative paths), routes through `/_next/image`
+- * for server-side optimization (resize, format negotiation, quality).
++ * Local images (relative paths) go through `/_next/image` for server-side
++ * optimization (resize, format negotiation, quality). Remote images load from
++ * their own URL. For those on an image CDN that @unpic/react recognizes from
++ * the URL, it adds a srcSet in the CDN's own URL format.
+  *
+  * Remote images are validated against `images.remotePatterns` and
+  * `images.domains` from next.config.js. Unmatched URLs are blocked
+@@ -18,19 +18,21 @@
+  */
+ import React, { forwardRef, useEffect, useLayoutEffect, useRef, useState } from "react";
+ import * as ReactDOM from "react-dom";
+-import { Image as UnpicImage } from "@unpic/react";
+ import type {
+   ImageLoader,
+   ImageProps as UpstreamImageProps,
+   StaticImageData,
+   StaticRequire,
+ } from "@vinext/types/next/upstream/dist/shared/lib/get-img-props";
++import { useRemoteImageUrls } from "./image-cdn.js";
++import { isImageCdnUrl } from "./image-cdn-url.js";
+ import {
+   __dangerouslyAllowSVG,
+   __globallyUnoptimized,
+   __isDev,
+   RESPONSIVE_WIDTHS,
+   generateImageAttributes,
++  getCdnImageLayout,
+   getImageStyle,
+   imageOptimizationUrl,
+   isDataOrBlobUrl,
+@@ -169,6 +171,20 @@ export type InternalImageProps = ImageProps & {
+   legacyAttributes?: LegacyImageAttributes;
+ };
+ 
++type RemoteImageProps = React.ComponentProps<"img"> & {
++  src: string;
++  width: number;
++  height: number;
++  isOnCdn: boolean;
++};
++
++/** One component for all hosts, so that the <img> stays when its host changes. */
++function RemoteImage({ ref, src, isOnCdn, ...rest }: RemoteImageProps) {
++  const props = isOnCdn ? getCdnImageLayout(rest) : rest;
++  const urls = useRemoteImageUrls(isOnCdn, src, rest.width, rest.height, props.sizes);
++  return <img {...props} {...urls} ref={ref} />;
++}
++
+ const ImageImpl = forwardRef<HTMLImageElement, InternalImageProps>(function Image(
+   {
+     src: srcProp,
+@@ -293,8 +309,10 @@ const ImageImpl = forwardRef<HTMLImageElement, InternalImageProps>(function Imag
+   useNonWarningLayoutEffect(() => {
+     if (!didInsertRef.current && imgElementRef.current !== null) {
+       const img = imgElementRef.current;
++      // An image without a `src` gets it later (see image-cdn.browser.ts).
++      const hasSource = Boolean(img.src);
+       // Replay error events lost during SSR/hydration.
+-      if (onErrorRef.current) {
++      if (onErrorRef.current && hasSource) {
+         // eslint-disable-next-line no-self-assign
+         img.src = img.src;
+       }
+@@ -307,7 +325,7 @@ const ImageImpl = forwardRef<HTMLImageElement, InternalImageProps>(function Imag
+       // fetching, regardless of outcome). We must check naturalWidth > 0 to
+       // distinguish success from error — a failed image has naturalWidth === 0.
+       // Ported from Next.js: https://github.com/vercel/next.js/pull/93209
+-      if (img.complete && img.naturalWidth > 0) {
++      if (hasSource && img.complete && img.naturalWidth > 0) {
+         markBlurComplete();
+         const currentOnLoad = onLoadRef.current;
+         const currentOnLoadingComplete = onLoadingCompleteRef.current;
+@@ -439,9 +457,9 @@ const ImageImpl = forwardRef<HTMLImageElement, InternalImageProps>(function Imag
+     );
+   }
+ 
+-  // For remote URLs, validate against remotePatterns. Non-fill images use
+-  // @unpic/react for CDN URL transforms; fill uses a plain img so the DOM
+-  // element keeps Next.js's absolute-positioned fill contract.
++  // For remote URLs, validate against remotePatterns. Non-fill images on an
++  // image CDN use its URL transforms; fill uses a plain img so the DOM element
++  // keeps Next.js's absolute-positioned fill contract.
+   if (isRemoteUrl(src) && !legacyAttributes) {
+     const validation = validateRemoteUrl(src);
+     if (!validation.allowed) {
+@@ -465,7 +483,6 @@ const ImageImpl = forwardRef<HTMLImageElement, InternalImageProps>(function Imag
+           backgroundPosition: "center",
+         }
+       : undefined;
+-    const bg = showBlur ? `url(${sanitizedBlur})` : undefined;
+ 
+     if (fill) {
+       const imageSizes = sizes ?? "100vw";
+@@ -497,22 +514,20 @@ const ImageImpl = forwardRef<HTMLImageElement, InternalImageProps>(function Imag
+         />
+       );
+     }
+-    // constrained layout requires width+height or aspectRatio
++    // The CDN's transforms need both dimensions
+     if (imgWidth && imgHeight) {
+-      // @unpic/react forwards additional image props through transformProps and
+-      // merges `style` with generated layout styles at runtime, but its public
+-      // React type omits `style`.
+-      const unpicRuntimeStyleProps: { style?: React.CSSProperties } = {
+-        style: getImageStyle(false, style, undefined, undefined, showAltText),
+-      };
++      const isOnCdn = isImageCdnUrl(src);
+       preloadImageResource({
+-        shouldPreload,
++        // On a CDN the browser loads one of the srcSet, never `src`. React
++        // preloads that itself.
++        shouldPreload: shouldPreload && !isOnCdn,
+         src,
+         sizes,
+         fetchPriority: priorityFetchPriority,
+       });
+       return (
+-        <UnpicImage
++        <RemoteImage
++          decoding="async"
+           // Forward unconsumed props (`id`, `title`, `data-*`, `aria-*`, ...)
+           // first, as Next.js does in get-img-props.ts, so the explicit props
+           // below still win.
+@@ -521,7 +536,7 @@ const ImageImpl = forwardRef<HTMLImageElement, InternalImageProps>(function Imag
+           alt={alt}
+           width={imgWidth}
+           height={imgHeight}
+-          layout="constrained"
++          isOnCdn={isOnCdn}
+           // Same translation as above — never pass `priority` to the DOM.
+           loading={imageLoading}
+           // A caller's `fetchPriority` wins, as it does in the other branches
+@@ -530,8 +545,7 @@ const ImageImpl = forwardRef<HTMLImageElement, InternalImageProps>(function Imag
+           sizes={sizes}
+           className={className}
+           data-nimg="1"
+-          {...unpicRuntimeStyleProps}
+-          background={bg}
++          style={getImageStyle(false, style, blurStyle, undefined, showAltText)}
+           onLoad={handleLoad}
+           onError={handleError}
+           ref={mergedRef}
+@@ -539,7 +553,6 @@ const ImageImpl = forwardRef<HTMLImageElement, InternalImageProps>(function Imag
+       );
+     }
+     // Fall through to basic <img> if dimensions not provided
+-    // (unpic requires them for constrained layout)
+   }
+ 
+   // Route local images through the /_next/image optimization endpoint.
+diff --git a/playwright.config.ts b/playwright.config.ts
+index 11e991b..284a09e 100644
+--- a/playwright.config.ts
++++ b/playwright.config.ts
+@@ -155,6 +155,7 @@ const projectServers = {
+       "app-router/tsconfig-exact-path.spec.ts",
+       "app-router/nextjs-compat/segment-cache-dynamic-params.spec.ts",
+       "app-router/nextjs-compat/client-reference-side-effects.spec.ts",
++      "app-router/nextjs-compat/image-cdn.spec.ts",
+     ],
+     use: { baseURL: "http://localhost:4198" },
+     server: {
+diff --git a/tests/build-optimization.test.ts b/tests/build-optimization.test.ts
+index c66610e..80864d8 100644
+--- a/tests/build-optimization.test.ts
++++ b/tests/build-optimization.test.ts
+@@ -192,7 +192,11 @@ describe("clientManualChunks", () => {
+     expect(clientManualChunks("/vinext/shims/dynamic-preload-chunks.tsx")).toBeUndefined();
+     expect(clientManualChunks("/vinext/shims/form.tsx")).toBeUndefined();
+     expect(clientManualChunks("/vinext/shims/image.tsx?client")).toBeUndefined();
++    expect(clientManualChunks("/vinext/shims/image-cdn.browser.ts")).toBeUndefined();
++    expect(clientManualChunks("/vinext/shims/image-unpic.js")).toBeUndefined();
++    expect(clientManualChunks("/vinext/shims/image-cdn-url.js")).toBeUndefined();
+     expect(clientManualChunks("/vinext/shims/image-config.ts")).toBeUndefined();
++    expect(clientManualChunks("/vinext/shims/image-private-ip.browser.ts")).toBeUndefined();
+     expect(clientManualChunks("/vinext/shims/image-props.js")).toBeUndefined();
+     expect(clientManualChunks("/vinext/shims/legacy-image.tsx")).toBeUndefined();
+     expect(clientManualChunks("/vinext/shims/offline.ts")).toBeUndefined();
+@@ -286,7 +290,11 @@ describe("clientManualChunks", () => {
+     expect(appClientManualChunks("/vinext/shims/link.js")).toBeUndefined();
+     expect(appClientManualChunks("/vinext/shims/router.ts")).toBeUndefined();
+     expect(appClientManualChunks("/vinext/shims/image.tsx?client")).toBeUndefined();
++    expect(appClientManualChunks("/vinext/shims/image-cdn.browser.ts")).toBeUndefined();
++    expect(appClientManualChunks("/vinext/shims/image-unpic.js")).toBeUndefined();
++    expect(appClientManualChunks("/vinext/shims/image-cdn-url.js")).toBeUndefined();
+     expect(appClientManualChunks("/vinext/shims/image-config.ts")).toBeUndefined();
++    expect(appClientManualChunks("/vinext/shims/image-private-ip.browser.ts")).toBeUndefined();
+     expect(appClientManualChunks("/vinext/shims/image-props.js")).toBeUndefined();
+     expect(
+       appClientManualChunks("/vinext/shims/internal/hybrid-client-route-owner.js"),
+@@ -1270,12 +1278,11 @@ describe("optimizeDeps.exclude for vinext", () => {
+         "use-sync-external-store/with-selector",
+         "use-sync-external-store/with-selector.js",
+         "vinext > @unpic/react",
+-        "vinext > ipaddr.js",
+         "vinext > web-vitals",
+       ]);
+       expect(ssr.optimizeDeps.include).toEqual(["some-lib"]);
+       expect(browser.optimizeDeps.include).not.toContain("next/link");
+-      expect(browser.optimizeDeps.include).toContain("vinext > ipaddr.js");
++      expect(browser.optimizeDeps.include).toContain("vinext > @unpic/react");
+ 
+       // A filtered next/image include no longer pre-bundles the shim's
+       // dependencies, so noDiscovery keeps them while the optimizer runs.
+@@ -1293,7 +1300,6 @@ describe("optimizeDeps.exclude for vinext", () => {
+       }
+       expect(noDiscoveryClient.optimizeDeps.include).toEqual([
+         "vinext > @unpic/react",
+-        "vinext > ipaddr.js",
+         "vinext > web-vitals",
+       ]);
+       expect(disabledClient.optimizeDeps).toEqual({ noDiscovery: true });
+diff --git a/tests/client-bundle-boundaries.test.ts b/tests/client-bundle-boundaries.test.ts
+index 78904c9..455082c 100644
+--- a/tests/client-bundle-boundaries.test.ts
++++ b/tests/client-bundle-boundaries.test.ts
+@@ -97,6 +97,15 @@ class ClientBundle {
+     return [...this.#chunks.values()].flatMap((chunk) => this.#vinextModules(chunk));
+   }
+ 
++  /** The npm packages the build puts in these files' chunks, or in any client chunk. */
++  packages(files: string[] = [...this.#chunks.keys()]): string[] {
++    const ids = files.flatMap((file) => this.#chunks.get(file)!.moduleIds);
++    const names = ids.flatMap(
++      (id) => /.*[\\/]node_modules[\\/]((?:@[^\\/]+[\\/])?[^\\/]+)/.exec(id)?.[1] ?? [],
++    );
++    return [...new Set(names.map((name) => name.split(path.sep).join("/")))];
++  }
++
+   /** The chunk a module ends up in. */
+   chunkOf(matches: string | RegExp): Rolldown.OutputChunk {
+     const chunks = [...this.#chunks.values()].filter((chunk) =>
+@@ -219,6 +228,9 @@ const APP_ROUTER_RUNTIME = [
+ /** Resolves which router owns a URL after config rewrites. */
+ const REWRITE_AWARE_OWNER = "shims/internal/hybrid-client-route-owner";
+ 
++/** Where next/image loads unpic: the browser needs it only for some images. */
++const UNPIC_OWNER = "shims/image-unpic";
++
+ const CONFIG_RULES: NextConfig = {
+   redirects: async () => [{ source: "/old", destination: "/about", permanent: false }],
+   rewrites: async () => ({
+@@ -298,6 +310,30 @@ describe.each([
+     );
+   });
+ 
++  // unpic has the URL formats of every image CDN, and ipaddr.js parses every
++  // form of an address: 10 KB compressed that most images have no use for.
++  it("loads next/image without the libraries only some remote images need", () => {
++    const image = bundle.chunkOf("shims/image");
++    for (const entries of [
++      [appEntry(), image],
++      [pagesEntry(), page("legacy")],
++    ]) {
++      expect(bundle.loadedWith(...entries)).toContain("shims/image");
++      expect(bundle.loadedWith(...entries)).not.toContain(UNPIC_OWNER);
++      const packages = bundle.packages(bundle.filesLoadedWith(...entries));
++      expect(packages).toContain("react");
++      expect(packages.filter((name) => name.includes("unpic"))).toEqual([]);
++    }
++    // Loaded for an image on an image CDN, by a chunk with nothing else.
++    expect(bundle.loadedOnDemandBy(image)).toContain(UNPIC_OWNER);
++    const unpic = bundle.chunkOf(UNPIC_OWNER);
++    expect(bundle.packages([unpic.fileName])).toContain("unpic");
++    expect(unpic.fileName).not.toBe(image.fileName);
++    // The browser has its own version of the check.
++    expect(bundle.packages()).not.toContain("ipaddr.js");
++    expect(bundle.all().map(({ module }) => module)).not.toContain("shims/image-private-ip");
++  });
++
+   it("loads the config matchers only for config rewrites, and never with a page", () => {
+     const initial = [
+       ...bundle.loadedWith(appEntry(), bundle.chunkOf("shims/link")),
+diff --git a/tests/dep-scan-bundled-deps.test.ts b/tests/dep-scan-bundled-deps.test.ts
+index ab268ec..83a8e88 100644
+--- a/tests/dep-scan-bundled-deps.test.ts
++++ b/tests/dep-scan-bundled-deps.test.ts
+@@ -277,11 +277,19 @@ try {
+     await deps[name]?.processing;
+     libraries[name] = deps[name] ? fs.readFileSync(deps[name].file, "utf8") : null;
+   }
+-  // Served raw from node_modules, so Vite would not discover its imports.
+-  const imageConfig = await server.environments.client.transformRequest(
+-    "/node_modules/vinext/dist/shims/image-config.js",
+-  );
+-  const ipaddrImport = imageConfig.code.match(/from "([^"]*ipaddr[^"]*)"/)?.[1] ?? null;
++  // Served raw from node_modules, so Vite would not discover their imports.
++  const imageImport = async (module, imported) => {
++    const { code } = await server.environments.client.transformRequest(
++      "/node_modules/vinext/dist/shims/" + module + ".js",
++    );
++    const imports = [...code.matchAll(/(?:from|import) "([^"]+)"/g)].map((match) => match[1]);
++    return imports.find((specifier) => specifier.includes(imported)) ?? null;
++  };
++  const imageImports = {
++    unpic: await imageImport("image-unpic", "unpic"),
++    cdnImage: await imageImport("image", "image-cdn."),
++    privateIp: await imageImport("image-props", "image-private-ip"),
++  };
+   // Server environments pre-bundle with platform "node" (or "neutral" on
+   // Cloudflare), where Vite leaves require() calls to excluded ids as is.
+   const rscOptimizer = server.environments.rsc.depsOptimizer;
+@@ -308,7 +316,7 @@ try {
+     runtime: runtimeEntryUrl && (await importUrl(runtimeEntryUrl, "/dist/shims/navigation.js")),
+   };
+   console.log(
+-    "probe:" + JSON.stringify({ deps: Object.keys(deps), libraries, ipaddrImport, navigationUrls }),
++    "probe:" + JSON.stringify({ deps: Object.keys(deps), libraries, imageImports, navigationUrls }),
+   );
+ } finally {
+   await server.close();
+@@ -372,10 +380,10 @@ describe("client dependency scan", () => {
+   // A pre-bundled shim carries its own copy of vinext's module state, so
+   // <Link> navigations would not reach the app's instrumentation hooks.
+   it("keeps an installed vinext's next/* shims out of the dependency optimizers", async () => {
+-    const { deps, libraries, ipaddrImport, navigationUrls } = await runProbe<{
++    const { deps, libraries, imageImports, navigationUrls } = await runProbe<{
+       deps: string[];
+       libraries: Record<string, string | null>;
+-      ipaddrImport: string | null;
++      imageImports: Record<"unpic" | "cdnImage" | "privateIp", string | null>;
+       navigationUrls: { app: string | null; runtime: string | null };
+     }>(createInstalledVinextProject());
+     expect(deps).toEqual(expect.arrayContaining(["esm-nav-lib", "cjs-link-lib"]));
+@@ -394,8 +402,11 @@ describe("client dependency scan", () => {
+     for (const code of Object.values(libraries)) {
+       expect(code).not.toMatch(/\.\/(?:navigation|link)-[\w-]+\.js/);
+     }
+-    // The raw next/image shim's CommonJS dependency must still be pre-bundled.
+-    expect(ipaddrImport).toContain("/.vite/deps/");
++    // The raw next/image shim's dependency must still be pre-bundled, and the
++    // browser gets the modules that don't import ipaddr.js or unpic at once.
++    expect(imageImports.unpic).toContain("/.vite/deps/");
++    expect(imageImports.cdnImage).toContain("/dist/shims/image-cdn.browser.js");
++    expect(imageImports.privateIp).toContain("/dist/shims/image-private-ip.browser.js");
+     // One browser module instance: the same URL, version query included.
+     expect(navigationUrls.app).toMatch(/\/dist\/shims\/navigation\.js\?v=/);
+     expect(navigationUrls.runtime).toBe(navigationUrls.app);
+diff --git a/tests/e2e/app-router-prod/image-config-chunk.spec.ts b/tests/e2e/app-router-prod/image-config-chunk.spec.ts
+index 8b2ce00..2f63023 100644
+--- a/tests/e2e/app-router-prod/image-config-chunk.spec.ts
++++ b/tests/e2e/app-router-prod/image-config-chunk.spec.ts
+@@ -1,10 +1,13 @@
+ import { expect, test, type Page, type APIRequestContext } from "@playwright/test";
+ 
+-// next/image's remote-pattern checks use ipaddr.js. It should load only on the
+-// routes that render next/image, never with the runtime on every route.
+-const IPADDR_MARKER = "neither IPv6 nor IPv4";
++// The remote image checks of next/image should load only on the routes that
++// render it, never with the runtime on every route.
++const REMOTE_CHECK_MARKER = "is not configured in images.remotePatterns";
++// Those checks use ipaddr.js on the server. The browser has a smaller version,
++// and loads unpic only for an image on an image CDN (see image-cdn.spec.ts).
++const LIBRARY_MARKERS = ["neither IPv6 nor IPv4", "ci_url_encoded"];
+ 
+-async function loadsIpaddr(page: Page, request: APIRequestContext, path: string) {
++async function loadedScripts(page: Page, request: APIRequestContext, path: string) {
+   await page.goto(path);
+   await page.waitForFunction(() => (window as any).__NEXT_HYDRATED_AT !== undefined);
+   const urls = await page.evaluate(() =>
+@@ -14,11 +17,18 @@ async function loadsIpaddr(page: Page, request: APIRequestContext, path: string)
+       .filter((name) => new URL(name).pathname.endsWith(".js")),
+   );
+   const scripts = await Promise.all(urls.map(async (url) => (await request.get(url)).text()));
+-  return scripts.some((code) => code.includes(IPADDR_MARKER));
++  return scripts.join("\n");
+ }
+ 
+-test("only routes that render next/image load ipaddr.js", async ({ page, request }) => {
+-  expect(await loadsIpaddr(page, request, "/about")).toBe(false);
+-  expect(await loadsIpaddr(page, request, "/nextjs-compat/image-blur-placeholder")).toBe(true);
++test("only routes that render next/image load its remote image checks", async ({
++  page,
++  request,
++}) => {
++  const about = await loadedScripts(page, request, "/about");
++  expect(about).not.toContain(REMOTE_CHECK_MARKER);
++
++  const image = await loadedScripts(page, request, "/nextjs-compat/image-blur-placeholder");
++  expect(image).toContain(REMOTE_CHECK_MARKER);
++  for (const marker of LIBRARY_MARKERS) expect(image).not.toContain(marker);
+   await expect(page.locator("#transparent-image")).toBeVisible();
+ });
+diff --git a/tests/e2e/app-router/nextjs-compat/image-cdn.spec.ts b/tests/e2e/app-router/nextjs-compat/image-cdn.spec.ts
+new file mode 100644
+index 0000000..b9fddd5
+--- /dev/null
++++ b/tests/e2e/app-router/nextjs-compat/image-cdn.spec.ts
+@@ -0,0 +1,213 @@
++import type { Page } from "@playwright/test";
++import { test, expect } from "../../fixtures";
++
++// An image on an image CDN that unpic knows gets a srcSet in the CDN's own URL
++// format. The browser loads unpic, 7 KB compressed, only on a page with such an
++// image, and nothing waits for it. Runs on the dev server and on a build.
++const UNPIC_MARKER = "ci_url_encoded";
++const PHOTO = "https://images.unsplash.com/photo-1?w=300&h=200&fit=min&auto=format";
++const LARGE_PHOTO = "https://images.unsplash.com/photo-2?w=600&h=400&fit=min&auto=format";
++const OTHER_IMAGE = "https://example.com/a.png";
++const PNG = Buffer.from(
++  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
++  "base64",
++);
++
++/** A promise for something to wait for, and the function that ends the wait. */
++function hold() {
++  let release = () => {};
++  const released = new Promise<void>((resolve) => (release = resolve));
++  return { release, released };
++}
++
++/**
++ * Opens a page, and returns the URLs of the remote images it loads and how many
++ * scripts had unpic. Those wait for `beforeUnpic`, and fail when it does.
++ */
++async function open(
++  page: Page,
++  path: string,
++  { beforeUnpic, beforeImage }: Record<string, (() => Promise<void>) | undefined> = {},
++) {
++  const loaded = { images: [] as string[], unpic: 0 };
++  await page.route(/^https:\/\/(?:images\.unsplash|example)\.com\//, async (route) => {
++    loaded.images.push(route.request().url());
++    await beforeImage?.();
++    await route.fulfill({ contentType: "image/png", body: PNG });
++  });
++  await page.route("**/*", async (route) => {
++    if (route.request().resourceType() !== "script") return route.fallback();
++    const response = await route.fetch();
++    if ((await response.text()).includes(UNPIC_MARKER)) {
++      loaded.unpic++;
++      try {
++        await beforeUnpic?.();
++      } catch {
++        return route.abort();
++      }
++    }
++    await route.fulfill({ response });
++  });
++  await page.goto(path, { waitUntil: "domcontentloaded" });
++  await expect(page.locator("#next")).toHaveText("Next", { timeout: 20_000 });
++  return loaded;
++}
++
++for (const { router, path } of [
++  { router: "App Router", path: "/nextjs-compat/image-cdn" },
++  { router: "Pages Router", path: "/image-cdn-pages" },
++]) {
++  test(`${router}: an update during hydration leaves the server's <img> as it is`, async ({
++    page,
++    consoleErrors,
++  }) => {
++    await page.addInitScript(() => {
++      document.addEventListener("DOMContentLoaded", () => {
++        const image = document.querySelector("#client")!;
++        const html = [image.outerHTML];
++        new MutationObserver(() => html.push(image.outerHTML)).observe(image, { attributes: true });
++        Object.assign(window, { serverImage: { image, html } });
++      });
++    });
++    const unpic = hold();
++    const loaded = await open(page, path, { beforeUnpic: () => unpic.released });
++    await expect(page.locator("#events")).toHaveText("load/photo-1");
++    unpic.release();
++    await page.waitForLoadState("networkidle");
++
++    const { isSame, html } = await page.evaluate(() => {
++      const { image, html } = (window as any).serverImage;
++      return { isSame: image === document.querySelector("#client"), html: html as string[] };
++    });
++    expect(isSame).toBe(true);
++    expect(new Set(html).size).toBe(1);
++    expect(html[0]).toContain(` srcset="${PHOTO.replaceAll("&", "&amp;")} 300w,`);
++    expect(loaded).toEqual({ images: [PHOTO], unpic: 1 });
++    expect(consoleErrors).toEqual([]);
++  });
++}
++
++test("the <img> of the server's HTML can show other images", async ({ page, consoleErrors }) => {
++  const unpic = hold();
++  const photo = hold();
++  const loaded = await open(page, "/nextjs-compat/image-cdn", {
++    beforeUnpic: () => unpic.released,
++    beforeImage: () => photo.released,
++  });
++  const image = page.locator("#client");
++  const events = page.locator("#events");
++  const element = await image.elementHandle();
++  const currentSrc = () => image.evaluate((img: HTMLImageElement) => img.currentSrc);
++
++  // Until unpic has loaded, the image before stays. Its load event is its own,
++  // and the browser doesn't load it again for the other dimensions.
++  await page.locator("#next").click();
++  photo.release();
++  await expect
++    .poll(() => image.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth))
++    .toBeTruthy();
++  expect(await currentSrc()).toBe(PHOTO);
++  await expect(events).toBeEmpty();
++  unpic.release();
++  await expect(events).toHaveText("load/photo-2");
++  expect(await currentSrc()).toBe(LARGE_PHOTO);
++
++  await page.locator("#next").click();
++  await expect(events).toHaveText("load/photo-2 load/a.png");
++  await expect(image).not.toHaveAttribute("srcset");
++  await page.locator("#next").click();
++  await expect(events).toHaveText("load/photo-2 load/a.png load/photo-1");
++
++  expect(await image.evaluate((img, first) => img === first, element)).toBe(true);
++  expect(new Set(loaded.images)).toEqual(new Set([PHOTO, LARGE_PHOTO, OTHER_IMAGE]));
++  expect(loaded.unpic).toBe(1);
++  expect(consoleErrors).toEqual([]);
++});
++
++/** The size of the box, the image in it, and whether that has loaded. */
++const describeImage = (page: Page) =>
++  page.locator("#client").evaluate((img: HTMLImageElement) => {
++    const { width, height } = img.getBoundingClientRect();
++    return [width, height, img.naturalWidth].map(Math.round).join() + (img.complete ? " ok" : "");
++  });
++
++test("an image that mounts in the browser keeps its place while unpic loads", async ({
++  page,
++  consoleErrors,
++}) => {
++  const unpic = hold();
++  const loaded = await open(page, "/nextjs-compat/image-cdn-late", {
++    beforeUnpic: () => unpic.released,
++  });
++  await expect.poll(() => loaded.images).toEqual([OTHER_IMAGE]);
++  expect(loaded.unpic).toBe(0);
++
++  // Twice, as the browser has the placeholder in its cache the second time. The
++  // box has the container's width, and the image's 3:2 ratio.
++  await page.locator("#next").click();
++  await expect.poll(() => describeImage(page)).toBe("200,133,300 ok");
++  await page.locator("#next").click();
++  await expect.poll(() => describeImage(page)).toBe("200,133,300 ok");
++  await expect(page.locator("#events")).toBeEmpty();
++
++  const image = page.locator("#client");
++  const element = await image.elementHandle();
++  unpic.release();
++  await expect(page.locator("#events")).toHaveText("load/photo-1");
++  expect(await image.getAttribute("srcset")).toContain(`${PHOTO} 300w,`);
++  await expect(image).toHaveAttribute("alt", "Remote");
++  expect(await image.evaluate((img, first) => img === first, element)).toBe(true);
++  expect(loaded).toEqual({ images: [OTHER_IMAGE, PHOTO], unpic: 1 });
++  expect(consoleErrors).toEqual([]);
++});
++
++test("a lazy image that mounts while unpic loads stays lazy", async ({ page, consoleErrors }) => {
++  const unpic = hold();
++  const loaded = await open(page, "/nextjs-compat/image-cdn-late", {
++    beforeUnpic: () => unpic.released,
++  });
++  await page.locator("#lazy-images").click();
++  // The browser has loaded the placeholder of an image of the same size.
++  const eager = page.locator("#eager");
++  await expect.poll(() => eager.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(300);
++  expect(loaded.images).toEqual([OTHER_IMAGE]);
++  unpic.release();
++
++  const last = page.locator("#last");
++  await expect(last).toHaveAttribute("srcset", /^https:/);
++  await last.scrollIntoViewIfNeeded();
++  // Without the one in between, which was never near the viewport.
++  await expect
++    .poll(() => loaded.images.map((url) => new URL(url).pathname))
++    .toEqual(["/a.png", "/eager", "/last"]);
++  expect(consoleErrors).toEqual([]);
++});
++
++test("an image keeps its place without data: URLs, too", async ({ page }) => {
++  await page.route("**/image-cdn-late", async (route) => {
++    const response = await route.fetch();
++    const headers = { ...response.headers(), "content-security-policy": "img-src https:" };
++    await route.fulfill({ response, headers });
++  });
++  await open(page, "/nextjs-compat/image-cdn-late", { beforeUnpic: () => new Promise(() => {}) });
++  await page.locator("#next").click();
++  await expect.poll(() => describeImage(page)).toBe("200,133,0 ok");
++});
++
++test("an image shows as the CDN has it when unpic fails to load", async ({ page }) => {
++  let isOffline = true;
++  await open(page, "/nextjs-compat/image-cdn-late", {
++    beforeUnpic: async () => {
++      if (isOffline) throw new Error("offline");
++    },
++  });
++  await page.locator("#next").click();
++  const image = page.locator("#client");
++  await expect(image).toHaveAttribute("src", "https://images.unsplash.com/photo-1");
++  await expect(page.locator("#events")).toHaveText("load/photo-1");
++
++  // The next image tries again.
++  isOffline = false;
++  await page.locator("#next").click();
++  await expect(image).toHaveAttribute("src", PHOTO);
++});
+diff --git a/tests/fixtures/app-basic/app/nextjs-compat/image-cdn-late/page.tsx b/tests/fixtures/app-basic/app/nextjs-compat/image-cdn-late/page.tsx
+new file mode 100644
+index 0000000..faef94a
+--- /dev/null
++++ b/tests/fixtures/app-basic/app/nextjs-compat/image-cdn-late/page.tsx
+@@ -0,0 +1,15 @@
++import Image from "next/image";
++import Link from "next/link";
++import { CDN_IMAGE, RemoteImages } from "../../../components/cdn-image";
++
++export default function LateImageCdnPage() {
++  return (
++    <main>
++      <Image src="https://example.com/a.png" alt="Not on an image CDN" width={30} height={20} />
++      <RemoteImages images={[null, CDN_IMAGE, CDN_IMAGE]} remount />
++      <Link id="lazy-images" href="/nextjs-compat/image-cdn-lazy">
++        Lazy images
++      </Link>
++    </main>
++  );
++}
+diff --git a/tests/fixtures/app-basic/app/nextjs-compat/image-cdn-lazy/page.tsx b/tests/fixtures/app-basic/app/nextjs-compat/image-cdn-lazy/page.tsx
+new file mode 100644
+index 0000000..d996c52
+--- /dev/null
++++ b/tests/fixtures/app-basic/app/nextjs-compat/image-cdn-lazy/page.tsx
+@@ -0,0 +1,17 @@
++import Image from "next/image";
++
++/** Photos of the same size, too far apart for a lazy one to load early. */
++export default function LazyImageCdnPage() {
++  return ["eager", "lazy", "last"].map((name) => (
++    <div key={name} style={{ height: 10_000 }}>
++      <Image
++        id={name}
++        src={`https://images.unsplash.com/${name}`}
++        alt={name}
++        width={300}
++        height={200}
++        priority={name === "eager"}
++      />
++    </div>
++  ));
++}
+diff --git a/tests/fixtures/app-basic/app/nextjs-compat/image-cdn/page.tsx b/tests/fixtures/app-basic/app/nextjs-compat/image-cdn/page.tsx
+new file mode 100644
+index 0000000..fa1e5d6
+--- /dev/null
++++ b/tests/fixtures/app-basic/app/nextjs-compat/image-cdn/page.tsx
+@@ -0,0 +1,10 @@
++import {
++  CDN_IMAGE,
++  LARGE_CDN_IMAGE,
++  OTHER_IMAGE,
++  RemoteImages,
++} from "../../../components/cdn-image";
++
++export default function ImageCdnPage() {
++  return <RemoteImages images={[CDN_IMAGE, LARGE_CDN_IMAGE, OTHER_IMAGE, CDN_IMAGE]} />;
++}
+diff --git a/tests/fixtures/app-basic/components/cdn-image.tsx b/tests/fixtures/app-basic/components/cdn-image.tsx
+new file mode 100644
+index 0000000..a436d40
+--- /dev/null
++++ b/tests/fixtures/app-basic/components/cdn-image.tsx
+@@ -0,0 +1,58 @@
++"use client";
++
++import { Suspense, useEffect, useState } from "react";
++import Image from "next/image";
++
++type RemoteImage = { src: string; width: number; height: number };
++
++/** Images on an image CDN, one unpic has a URL format for. */
++export const CDN_IMAGE = { src: "https://images.unsplash.com/photo-1", width: 300, height: 200 };
++export const LARGE_CDN_IMAGE = {
++  src: "https://images.unsplash.com/photo-2",
++  width: 600,
++  height: 400,
++};
++export const OTHER_IMAGE = { src: "https://example.com/a.png", width: 300, height: 200 };
++
++/** Shows one remote image after the other, and the image of every event. */
++export function RemoteImages({
++  images,
++  remount = false,
++}: {
++  images: (RemoteImage | null)[];
++  /** Gives every image an <img> of its own. */
++  remount?: boolean;
++}) {
++  const [index, setIndex] = useState(0);
++  const [events, setEvents] = useState<string[]>([]);
++  // As a theme provider does: an update above the boundary as it hydrates.
++  const [mounted, setMounted] = useState(false);
++  useEffect(() => setMounted(true), []);
++  const image = images[index];
++  const log = (event: React.SyntheticEvent<HTMLImageElement>) => {
++    const { pathname } = new URL(event.currentTarget.currentSrc);
++    setEvents((current) => [...current, event.type + pathname]);
++  };
++
++  return (
++    <div style={{ width: 200 }}>
++      <button id="next" onClick={() => setIndex(index + 1)}>
++        {mounted ? "Next" : "Loading"}
++      </button>
++      <Suspense fallback={<p>Loading</p>}>
++        {image ? (
++          <Image
++            key={remount ? index : 0}
++            id="client"
++            {...image}
++            alt="Remote"
++            priority
++            onLoad={log}
++            onError={log}
++          />
++        ) : null}
++      </Suspense>
++      <p id="events">{events.join(" ")}</p>
++    </div>
++  );
++}
+diff --git a/tests/fixtures/app-basic/pages/image-cdn-pages.tsx b/tests/fixtures/app-basic/pages/image-cdn-pages.tsx
+new file mode 100644
+index 0000000..798c7b8
+--- /dev/null
++++ b/tests/fixtures/app-basic/pages/image-cdn-pages.tsx
+@@ -0,0 +1,5 @@
++import { CDN_IMAGE, RemoteImages } from "../components/cdn-image";
++
++export default function ImageCdnPagesPage() {
++  return <RemoteImages images={[CDN_IMAGE]} />;
++}
+diff --git a/tests/image-cdn.test.ts b/tests/image-cdn.test.ts
+new file mode 100644
+index 0000000..39d798b
+--- /dev/null
++++ b/tests/image-cdn.test.ts
+@@ -0,0 +1,157 @@
++/**
++ * Remote images on an image CDN that unpic has a URL format for.
++ *
++ * The browser loads unpic only for such an image, and may have to show it
++ * earlier, so vinext has to know without unpic which URLs unpic recognizes and
++ * how it lays out their images.
++ */
++import { createRequire } from "node:module";
++import { describe, expect, it } from "vite-plus/test";
++import React from "react";
++import { renderToStaticMarkup } from "react-dom/server";
++import { isImageCdnUrl } from "../packages/vinext/src/shims/image-cdn-url.js";
++import { getCdnImageLayout } from "../packages/vinext/src/shims/image-props.js";
++import { getCdnImageUrls } from "../packages/vinext/src/shims/image-unpic.js";
++import Image from "../packages/vinext/src/shims/image.js";
++
++type ImgProps = React.ComponentProps<"img">;
++
++const vinextPackage = new URL("../packages/vinext/package.json", import.meta.url).pathname;
++const { Image: UnpicImage } = createRequire(vinextPackage)("@unpic/react") as {
++  Image: { render: (props: object, ref: null) => React.ReactElement<ImgProps> };
++};
++// unpic is a dependency of vinext's dependency @unpic/react.
++const unpicPath = ["@unpic/react", "@unpic/core", "unpic/detect"].reduce(
++  (from, id) => createRequire(from).resolve(id),
++  vinextPackage,
++);
++const requireUnpic = createRequire(unpicPath);
++const { getProviderForUrl } = requireUnpic(unpicPath) as {
++  getProviderForUrl: (url: string) => string | false;
++};
++const readTable = (name: string) =>
++  Object.keys((requireUnpic(`../data/${name}.js`) as { default: Record<string, string> }).default);
++
++const DOMAINS = readTable("domains");
++const SUBDOMAINS = readTable("subdomains");
++const PATHS = readTable("paths");
++
++describe("isImageCdnUrl", () => {
++  it("recognizes every CDN unpic does", () => {
++    expect([DOMAINS.length, SUBDOMAINS.length, PATHS.length].every((count) => count > 5)).toBe(
++      true,
++    );
++    const urls = [
++      ...DOMAINS.map((host) => `https://${host}/a.png`),
++      ...SUBDOMAINS.map((host) => `https://my-app.${host}/a.png`),
++      ...PATHS.map((path) => `https://example.com${path}a.png`),
++    ];
++    expect(urls.filter((url) => !getProviderForUrl(url))).toEqual([]);
++    expect(urls.filter((url) => !isImageCdnUrl(url))).toEqual([]);
++  });
++
++  it("gives unpic's answer for other forms of these URLs", () => {
++    const hosts = [
++      ...DOMAINS,
++      ...SUBDOMAINS,
++      "example.com",
++      "localhost:3000",
++      "10.0.0.5",
++      "[::1]",
++      "imgix.net.example.com",
++      "raw.githubusercontent.com",
++    ];
++    const starts = ["https://", "http://", "//", "HTTPS://", "https://a.", "https://a-"];
++    const paths = ["", "/a.png", "/A.PNG?w=1#x", ...PATHS, ...PATHS.map((path) => `/x${path}`)];
++    const urls = hosts
++      .flatMap((host) => starts.flatMap((start) => paths.map((path) => start + host + path)))
++      // "https://a.10.0.0.5" doesn't parse, and next/image rejects it earlier.
++      .filter((url) => URL.canParse(url, "http://n"));
++    expect(urls.filter((url) => isImageCdnUrl(url) !== Boolean(getProviderForUrl(url)))).toEqual(
++      [],
++    );
++  });
++
++  it("does not recognize a URL that doesn't parse", () => {
++    expect(isImageCdnUrl("https://")).toBe(false);
++  });
++});
++
++describe("the props of an image on a CDN", () => {
++  const image = {
++    id: "cdn",
++    src: "https://images.unsplash.com/photo-1",
++    alt: "A photo",
++    width: 300,
++    height: 200,
++    className: "photo",
++    loading: "lazy",
++    decoding: "async",
++  } as const;
++
++  it.each<[string, ImgProps]>([
++    ["an image", {}],
++    ["an image with sizes", { sizes: "50vw" }],
++    ["an image with styles", { style: { color: "transparent", width: "50%", height: "auto" } }],
++    ["a decorative image", { alt: "" }],
++    ["a decorative image with a role", { alt: "", role: "none" }],
++    ["an eager image", { loading: "eager", fetchPriority: "high" }],
++    ["a CDN recognized by its path", { src: "https://example.com/_ipx/w_300/a.png" }],
++  ])("are unpic's for %s", (_name, override) => {
++    const { src, ...props } = { ...image, ...override } as typeof image;
++    const { ref: _ref, ...unpicProps } = UnpicImage.render(
++      { src, ...props, layout: "constrained" },
++      null,
++    ).props;
++    expect(unpicProps.srcSet).toContain(" 300w,");
++    expect({
++      ...getCdnImageLayout(props),
++      ...getCdnImageUrls(src, props.width, props.height),
++    }).toEqual(unpicProps);
++  });
++});
++
++describe("next/image with a remote src", () => {
++  const render = (props: Partial<React.ComponentProps<typeof Image>>) =>
++    renderToStaticMarkup(
++      React.createElement(Image, {
++        src: "https://images.unsplash.com/photo-1",
++        alt: "",
++        width: 300,
++        height: 200,
++        ...props,
++      }),
++    );
++  const blur = { placeholder: "blur", blurDataURL: "data:image/png;base64,AAAA" } as const;
++
++  it("adds a srcSet in the CDN's URL format", () => {
++    const html = render(blur);
++    expect(html).toContain("https://images.unsplash.com/photo-1?w=600&amp;h=400");
++    expect(html).toContain("background-image:url(data:image/png;base64,AAAA)");
++  });
++
++  it("preloads one of the CDN's images, not the original", () => {
++    for (const props of [{ priority: true }, { preload: true }]) {
++      const preloads = render(props).match(/<link [^>]*>/g);
++      expect(preloads).toHaveLength(1);
++      expect(preloads![0]).toContain('imageSrcSet="https://images.unsplash.com/photo-1?w=300');
++      expect(preloads![0]).not.toContain("href=");
++    }
++  });
++
++  it("renders a plain <img> for a host that is not an image CDN", () => {
++    const html = render({ src: "https://example.com/a.png", ...blur });
++    expect(html).toMatch(/^<img [^>]*src="https:\/\/example\.com\/a\.png"[^>]*>$/);
++    expect(html).toContain('width="300" height="200"');
++    expect(html).toContain("background-image:url(data:image/png;base64,AAAA)");
++    // unpic passes its own props to the <img> of an image it doesn't recognize.
++    expect(html).not.toMatch(/ (?:layout|background|srcSet)=/);
++  });
++
++  it("renders a plain <img> for a fill image on a CDN", () => {
++    const html = render({ width: undefined, height: undefined, fill: true });
++    expect(html).toContain('data-nimg="fill"');
++    expect(html).toContain('src="https://images.unsplash.com/photo-1"');
++    expect(html).not.toContain("srcSet");
++  });
++});
+diff --git a/tests/image-config.test.ts b/tests/image-config.test.ts
+index f43d195..ca70fc9 100644
+--- a/tests/image-config.test.ts
++++ b/tests/image-config.test.ts
+@@ -5,13 +5,15 @@
+  * attacks via next/image. Covers hostname globs, pathname globs, protocol,
+  * port, and search matching — mirroring Next.js's matchRemotePattern semantics.
+  */
++import { createRequire } from "node:module";
+ import { describe, it, expect } from "vite-plus/test";
+ import {
+   matchRemotePattern,
+   hasRemoteMatch,
+-  isPrivateIp,
+   type RemotePattern,
+ } from "../packages/vinext/src/shims/image-config.js";
++import { isPrivateIp } from "../packages/vinext/src/shims/image-private-ip.js";
++import { isPrivateIp as isPrivateIpInBrowser } from "../packages/vinext/src/shims/image-private-ip.browser.js";
+ 
+ // ─── matchRemotePattern: hostname matching ──────────────────────────────
+ 
+@@ -353,3 +355,103 @@ describe("isPrivateIp", () => {
+     expect(isPrivateIp("docs.nextjs.org")).toBe(false);
+   });
+ });
++
++// The browser has its own version, without ipaddr.js. A remote image hydrates
++// from the server's HTML only if both give the same answer for its hostname,
++// which is one the URL parser has normalized.
++describe("isPrivateIp in the browser", () => {
++  type Address = { toByteArray(): number[] };
++  type AddressClass = {
++    prototype: { SpecialRanges: Record<string, [Address, number] | [Address, number][]> };
++  };
++  const require = createRequire(new URL("../packages/vinext/package.json", import.meta.url));
++  const ipaddr = require("ipaddr.js") as { IPv4: AddressClass; IPv6: AddressClass };
++
++  const toHost = (value: bigint, size: number): string => {
++    const digits = value.toString(16).padStart(size / 4, "0");
++    return size === 32
++      ? digits
++          .match(/../g)!
++          .map((byte) => parseInt(byte, 16))
++          .join(".")
++      : `[${digits.match(/..../g)!.join(":")}]`;
++  };
++  /** The first and last address of every block, and the ones next to them. */
++  const blockEdges = ({ prototype }: AddressClass, size: number): string[] =>
++    Object.values(prototype.SpecialRanges)
++      .flatMap((blocks) => (Array.isArray(blocks[0]) ? blocks : [blocks]) as [Address, number][])
++      .flatMap(([address, length]) => {
++        const first = BigInt(
++          `0x${address
++            .toByteArray()
++            .map((byte) => byte.toString(16).padStart(2, "0"))
++            .join("")}`,
++        );
++        const last = first | ((1n << BigInt(size - length)) - 1n);
++        return [first - 1n, first, last, last + 1n]
++          .filter((value) => value >= 0n && value < 1n << BigInt(size))
++          .map((value) => toHost(value, size));
++      });
++
++  const expectSameAnswers = (hosts: string[]) => {
++    const hostnames = hosts.map((host) => new URL(`http://${host}/`).hostname);
++    expect(
++      hostnames.filter((hostname) => isPrivateIpInBrowser(hostname) !== isPrivateIp(hostname)),
++    ).toEqual([]);
++    return hostnames;
++  };
++
++  it("agrees with the server on the edges of every block ipaddr.js knows", () => {
++    const ipv4 = blockEdges(ipaddr.IPv4, 32);
++    const ipv6 = blockEdges(ipaddr.IPv6, 128);
++    expect(ipv4.length).toBeGreaterThan(50);
++    expect(ipv6.length).toBeGreaterThan(50);
++    const hostnames = expectSameAnswers([
++      ...ipv4,
++      ...ipv6,
++      ...ipv4.map((address) => `[::ffff:${address}]`),
++      ...ipv4.map((address) => `[64:ff9b::${address}]`),
++      ...ipv4.map((address) => `[::${address}]`),
++    ]);
++    const answers = new Set(hostnames.map(isPrivateIpInBrowser));
++    expect(answers).toEqual(new Set([true, false]));
++  });
++
++  it("agrees with the server across the address space", () => {
++    // A fixed sequence, so a failure repeats.
++    let seed = 1n;
++    const next = () => (seed = (seed * 6364136223846793005n + 1442695040888963407n) % (1n << 64n));
++    const hosts = Array.from({ length: 4000 }, (_, index) =>
++      index % 2 ? toHost(next() >> 32n, 32) : toHost((next() << 64n) | next(), 128),
++    );
++    expectSameAnswers(hosts);
++  });
++
++  it("agrees with the server on other forms of an address and on names", () => {
++    const hostnames = expectSameAnswers([
++      "0x7f.1",
++      "2130706433",
++      "017700000001",
++      "127.0.0.01",
++      "8.8.8.8",
++      "8.8.2056",
++      "[::1]",
++      "[::]",
++      "[1::]",
++      "[2606:4700::1111]",
++      "localhost",
++      "vercel.com",
++      "cafe.be",
++      "1.2.3.4.example.com",
++      "10.0.0.5.nip.io",
++    ]);
++    expect(hostnames.filter(isPrivateIpInBrowser)).toEqual([
++      "127.0.0.1",
++      "127.0.0.1",
++      "127.0.0.1",
++      "127.0.0.1",
++      "[::1]",
++      "[::]",
++    ]);
++  });
++});

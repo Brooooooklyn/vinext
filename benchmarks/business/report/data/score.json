@@ -103,10 +103,10 @@
       "id": "javascript",
       "measure": "JavaScript on a first visit, landing page",
       "today": "191 KB",
-      "fixed": "176 KB",
+      "fixed": "166 KB",
       "next": "143 KB",
       "ahead": "Next.js",
-      "step": "next/image brings 10 KB that most pages never use: the address formats of other image services and ipaddr.js. The rest is the App Router's client."
+      "step": "What is left is the App Router's own code for the browser. Patch 12 already took out the address formats of image services, which most pages never use."
     },
     {
       "id": "ahead",

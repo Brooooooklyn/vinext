@@ -24,8 +24,10 @@ git apply --index benchmarks/business/experiments/vinext/*.patch
 | 09 complete-bodies-skip-streams          | A body that is complete, such as JSON or a cached page, does not go through a JavaScript stream. It is sent with a `Content-Length`.                                                             |
 | 10 complete-bodies-in-the-worker-entry   | The same behind the Response Store.                                                                                                                                                              |
 | 11 smaller-zstd-streams                  | The Node.js server reserves less memory for each answer that it compresses with zstd.                                                                                                            |
+| 12 less-image-code                       | `next/image` loads the URL formats of image CDNs only for images on such a CDN. Every page of the benchmark downloads 10 KB less JavaScript.                                                     |
 
-Patches 01 to 10 were measured together, on one machine and on Cloudflare. Patch 11 concerns only the Node.js server.
+Patches 01 to 10 were measured together, on one machine and on Cloudflare. Patch 11 concerns only the Node.js server, patch 12 only browsers:
+it was tested in Chromium on one machine, not in Firefox or Safari and not on Cloudflare.
 
 Behaviour that changes with them:
 
@@ -37,6 +39,19 @@ Behaviour that changes with them:
 - 404 pages are 0.1 KB larger.
 - Only with `VINEXT_EXPERIMENT_EAGER`: CSS is split in another way, and with it the order of the stylesheets.
 - Large pages compressed with zstd are larger: 1% at 80 KB, 10% at 760 KB, which is still smaller than gzip.
+- Patch 12, only for images on an image CDN that `next/image` knows, such as Unsplash or Cloudinary:
+  - A page with such an image saves 2 KB instead of 10 KB, and loads one more script after hydration.
+  - The first such images that a visit shows after a client navigation appear one script round trip later: after about 440 ms instead of 240 to 270 at 150 ms
+    of latency. Until then a transparent image of the same size stands there, with an empty `alt`. `complete` can already be true for it.
+  - The placeholders cost about 1 ms of main-thread time for each photo in view, once per visit: 121 ms instead of 82 for a grid of 36 photos.
+  - An image in the server's HTML goes blank for one round trip if React builds it again before that script has loaded.
+  - If the first such image of a visit opens inside a `<ViewTransition>`, an empty box is animated, and the photo appears after it.
+  - If its `src` changes before the script has loaded, the old image stays until then, and its `load` event does not reach the app.
+  - Without `data:` in the `img-src` of a Content-Security-Policy, the browser logs an error for the placeholder. The photo still loads.
+  - `priority` and `preload` no longer download the original image as well. A blur placeholder covers the whole box, as for local images.
+  - A photo that is on a page twice, with the same size but other `sizes`, can be requested earlier than its place on the page asks for.
+- Patch 12, for all remote images: on hosts that are no known image CDN they are a plain `<img>`. React no longer warns in development about attributes of
+  CDN images that differ from the server's. An image without a URL no longer gets a second `error` event.
 
 ## workerd
 

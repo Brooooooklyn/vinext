@@ -932,8 +932,9 @@
     <h2 class="vb-h2">What browsers download</h2>
     <p class="vb-p">
       On pages of the App Router, vinext sends about a third more JavaScript than Next.js on a first
-      visit, and about a fifth more with the patches. On the page of the Pages Router the patches
-      close the gap.
+      visit, and 12 to 16% more with the patches. On the page of the Pages Router it sends 7% less
+      than Next.js with them. Pages that show images from an image service, such as Cloudinary, save
+      8 KB less than these.
     </p>
     <div class="vb-card" id="weight-table" data-embeddable>
       <p class="vb-card-title">First visit, KB after gzip</p>
@@ -1112,7 +1113,9 @@
   <section class="vb-section" id="vinext-changes">
     <h2 class="vb-h2">What to change in vinext</h2>
     <p class="vb-p">
-      These patches exist, and patches 1 to 10 pass vinext's tests. They are in the fork under
+      These patches exist. Patches 1 to 10 pass vinext's tests; for 11 and 12 only the tests of the
+      code they change ran, and all of those pass but one, which also fails without the patch. The
+      patches are in the fork under
       <code>benchmarks/business/experiments/vinext</code>, to be applied in this order. None is
       applied to vinext itself.
     </p>
