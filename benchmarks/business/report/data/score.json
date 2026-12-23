@@ -1,0 +1,145 @@
+{
+  "rows": [
+    {
+      "id": "cached",
+      "measure": "CPU time, cached pages, one core at full load",
+      "today": "2.11×",
+      "fixed": "0.63×",
+      "next": "1.00×",
+      "ahead": "vinext",
+      "step": "Ahead. Next.js also computes an ETag for each of these answers, about a quarter of its CPU time on the landing page; vinext skips that."
+    },
+    {
+      "id": "other",
+      "measure": "CPU time, all other requests, one core at full load",
+      "today": "1.34×",
+      "fixed": "1.01×",
+      "next": "1.00×",
+      "ahead": "even",
+      "step": "Even. The rest of the difference to Node.js is garbage collection, text conversion and compiling JavaScript in workerd."
+    },
+    {
+      "id": "solo",
+      "measure": "CPU time, one request at a time on one core",
+      "today": "1.54×",
+      "fixed": "1.03×",
+      "next": "1.00×",
+      "ahead": "even",
+      "step": "Even. A request that comes alone costs more on workerd than on Node.js; the reason is not known yet."
+    },
+    {
+      "id": "hosted",
+      "measure": "CPU time on the hosts, with little traffic",
+      "today": "2.03×",
+      "fixed": "1.85×",
+      "next": "1.00×",
+      "ahead": "Next.js",
+      "step": "The first run of a page in an isolate costs up to seven times the CPU time of later ones. Fewer or smaller modules per page would help, and more traffic does."
+    },
+    {
+      "id": "product",
+      "measure": "Time in the server, product page with 3 API calls",
+      "today": "240 ms",
+      "fixed": "64 ms",
+      "next": "95 ms",
+      "ahead": "vinext",
+      "step": "Ahead. The page cache is no longer asked for pages that are never stored."
+    },
+    {
+      "id": "data",
+      "measure": "Time in the server, product page from cached data",
+      "today": "176 ms",
+      "fixed": "64 ms",
+      "next": "20 ms",
+      "ahead": "Next.js",
+      "step": "Find out why the Response Store takes 19 ms for the page's three cached answers and Vercel's data cache 6."
+    },
+    {
+      "id": "admin",
+      "measure": "Time in the server, admin table",
+      "today": "221 ms",
+      "fixed": "142 ms",
+      "next": "53 ms",
+      "ahead": "Next.js",
+      "step": "Skip the page cache for pages without a dynamic segment too, and reduce the CPU time of large pages."
+    },
+    {
+      "id": "firstByte",
+      "measure": "First byte of the cached landing page",
+      "today": "74 ms",
+      "fixed": "77 ms",
+      "next": "37 ms",
+      "ahead": "Next.js",
+      "step": "Serve such pages from Cloudflare's cache or as static files, close to the visitor and before the Worker starts."
+    },
+    {
+      "id": "coldLocal",
+      "measure": "Cold start on one machine, product page",
+      "today": "242 ms",
+      "fixed": "244 ms",
+      "next": "514 ms",
+      "ahead": "vinext",
+      "step": "Ahead."
+    },
+    {
+      "id": "coldFirst",
+      "measure": "First request after 20 quiet minutes, on the hosts",
+      "today": "686 ms",
+      "fixed": "549 ms",
+      "next": "1490 ms",
+      "ahead": "vinext",
+      "step": "Ahead."
+    },
+    {
+      "id": "coldSecond",
+      "measure": "The request after that one",
+      "today": "589 ms",
+      "fixed": "467 ms",
+      "next": "309 ms",
+      "ahead": "Next.js",
+      "step": "The second request probably reaches another cold isolate, so faster first runs of a page would help here too."
+    },
+    {
+      "id": "javascript",
+      "measure": "JavaScript on a first visit, landing page",
+      "today": "191 KB",
+      "fixed": "176 KB",
+      "next": "143 KB",
+      "ahead": "Next.js",
+      "step": "next/image brings 10 KB that most pages never use: the address formats of other image services and ipaddr.js. The rest is the App Router's client."
+    },
+    {
+      "id": "ahead",
+      "measure": "Loaded ahead for the next pages, landing page",
+      "today": "4.7 KB",
+      "fixed": "4.6 KB",
+      "next": "15.7 KB",
+      "ahead": "vinext",
+      "step": "Ahead."
+    },
+    {
+      "id": "compression",
+      "measure": "CPU time, JSON API that a Node.js server compresses for Chrome",
+      "today": "8.8 ms",
+      "fixed": "–",
+      "next": "2.2 ms",
+      "ahead": "Next.js",
+      "step": "Patch 11."
+    },
+    {
+      "id": "cost",
+      "measure": "Price of a million product pages",
+      "today": "$2.37",
+      "fixed": "$1.39",
+      "next": "$4.12",
+      "ahead": "vinext",
+      "step": "Ahead."
+    }
+  ],
+  "meta": [
+    {
+      "label": "How",
+      "value": "From the other tables: medians, and geometric means for the CPU ratios (Next.js = 1). Ahead: vinext with the patches against Next.js, even if less than 10% apart. The price with the patches is calculated from the CPU time of 23 December, without the page cache lookup."
+    }
+  ]
+}

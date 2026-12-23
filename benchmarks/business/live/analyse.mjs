@@ -21,7 +21,10 @@ const eventsOf = (f) =>
     .map((l) => JSON.parse(l));
 const q = (list, p) => {
   const s = list.filter((x) => x != null && Number.isFinite(x)).sort((a, b) => a - b);
-  return s.length ? s[Math.min(s.length - 1, Math.floor(p * s.length))] : null;
+  if (!s.length) return null;
+  const at = p * (s.length - 1);
+  const low = s[Math.floor(at)];
+  return low + (s[Math.ceil(at)] - low) * (at % 1);
 };
 const mean = (l) => (l.length ? l.reduce((a, b) => a + b, 0) / l.length : null);
 /** Half of the 95% interval of the mean. */
@@ -52,6 +55,7 @@ const measured = (id, bench) => new RegExp(`^${id}-\\d+$`).test(bench ?? "");
 const out = {};
 const at = (id, side) => ((out[id] ??= {})[side] ??= {});
 
+const nextRows = {};
 const nextRuns = arg("next").split(",").map(read);
 for (const [i, run] of nextRuns.entries())
   for (const [id, s] of Object.entries(run.scenarios)) {
@@ -71,6 +75,14 @@ for (const [i, run] of nextRuns.entries())
         };
       });
     const o = at(id, "next");
+    // Waits vary from run to run, so these two are taken over all runs.
+    const all = (nextRows[id] ??= []);
+    all.push(...rows);
+    o.pooled = {
+      wall: dist(all.map((r) => r.wall)),
+      upstream: dist(all.map((r) => r.upstream)),
+      own: dist(all.map((r) => r.wall - r.upstream)),
+    };
     if (i === nextRuns.length - 1)
       Object.assign(o, {
         cdn: rows.length === 0,
@@ -133,6 +145,24 @@ const markers = new Map(cpuEvents.filter((e) => e.kind === "marker").map((e) => 
       k: Number(r.bench.split("-").pop()),
       calls: traces.get(r.trace).filter((e) => e.kind === "invocation").length,
     }));
+    // The first time that an isolate runs a page costs far more than later ones, warm-up requests included.
+    const runs = cpuEvents
+      .filter(
+        (e) =>
+          e.kind === "invocation" &&
+          e.service === "app" &&
+          e.entrypoint === "default" &&
+          new RegExp(`^${id}-w?\\d+$`).test(e.bench ?? "") &&
+          markers.get(e.bench)?.isolate,
+      )
+      .sort((x, y) => x.at - y.at)
+      .map((e) => ({ e, isolate: markers.get(e.bench).isolate }));
+    const known = new Set();
+    const [firstRun, laterRuns] = [[], []];
+    for (const { e, isolate } of runs) {
+      (known.has(isolate) ? laterRuns : firstRun).push(e.cpu);
+      known.add(isolate);
+    }
     const by = (f) => dist(rows.filter((r) => r.count != null && f(r.count)).map((r) => r.cpu));
     Object.assign(at(id, "vinext"), {
       cpu: dist(rows.map((r) => r.cpu)),
@@ -140,6 +170,8 @@ const markers = new Map(cpuEvents.filter((e) => e.kind === "marker").map((e) => 
       first: by((c) => c === 1),
       early: by((c) => c > 1 && c <= 10),
       warm: by((c) => c > 10),
+      firstOfPage: dist(firstRun),
+      laterOfPage: dist(laterRuns),
       isolates: new Set(rows.map((r) => r.isolate).filter(Boolean)).size,
       bytes: s.bytes,
       seen: s.seen,
@@ -154,6 +186,7 @@ const waitRun = read(arg("waits")),
   waitEvents = eventsOf(arg("waits"));
 {
   const traces = Map.groupBy(waitEvents, (e) => e.trace);
+  const fromCache = new Set(["product-cached"]);
   for (const id of Object.keys(waitRun.scenarios)) {
     const rows = waitEvents
       .filter(
@@ -174,8 +207,9 @@ const waitRun = read(arg("waits")),
           for (let p = e; p; p = byId.get(p.parent)) if (api(p)) return p;
           return null;
         };
-        // A fetch that vinext answers from its data cache has a span with the API's name too: the RPC inside tells.
-        const cached = new Set(spans.filter(rpc).map(owner).filter(Boolean));
+        // A fetch that vinext answers from its data cache has a span with the API's name too. The RPC inside would tell, but the
+        // logs miss some of them. One page of the app caches its fetches, and it caches all of them.
+        const cached = fromCache.has(id);
         const t = (l) => union(l.map((e) => [e.start, e.end]));
         // Some spans of the lookup are missing in the logs, so take the wait until the app's own code starts.
         const own = spans.filter(
@@ -191,8 +225,8 @@ const waitRun = read(arg("waits")),
             own.length && (looksUp || waitRun.scenarios[id].seen["200 MISS"])
               ? Math.min(...own.map((e) => e.start)) - Math.min(...spans.map((e) => e.start))
               : 0,
-          data: t([...cached]),
-          upstream: t(spans.filter((e) => api(e) && !cached.has(e))),
+          data: cached ? t(spans.filter(api)) : 0,
+          upstream: cached ? 0 : t(spans.filter(api)),
           cpu: root.cpu,
         };
       });

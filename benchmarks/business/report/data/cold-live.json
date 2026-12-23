@@ -55,7 +55,7 @@
       "second": 687
     },
     {
-      "app": "vinext with fixes",
+      "app": "with patches",
       "at": "2026-12-23T04:40:29.268Z",
       "first": 549,
       "second": 389
@@ -67,7 +67,7 @@
       "second": 880
     },
     {
-      "app": "vinext with fixes",
+      "app": "with patches",
       "at": "2026-12-23T05:00:30.970Z",
       "first": 419,
       "second": 467
@@ -79,7 +79,7 @@
       "second": 546
     },
     {
-      "app": "vinext with fixes",
+      "app": "with patches",
       "at": "2026-12-23T05:20:32.970Z",
       "first": 480,
       "second": 128
@@ -91,7 +91,7 @@
       "second": 552
     },
     {
-      "app": "vinext with fixes",
+      "app": "with patches",
       "at": "2026-12-23T05:40:35.597Z",
       "first": 832,
       "second": 526
@@ -103,7 +103,7 @@
       "second": 369
     },
     {
-      "app": "vinext with fixes",
+      "app": "with patches",
       "at": "2026-12-23T06:00:37.505Z",
       "first": 567,
       "second": 798
@@ -115,7 +115,7 @@
       "second": 572
     },
     {
-      "app": "vinext with fixes, loaded early",
+      "app": "with patches, code loaded early",
       "at": "2026-12-23T06:27:20.261Z",
       "first": 356,
       "second": 381
@@ -127,16 +127,28 @@
       "second": 542
     },
     {
-      "app": "vinext with fixes, loaded early",
+      "app": "with patches, code loaded early",
       "at": "2026-12-23T06:47:22.183Z",
       "first": 389,
       "second": 473
+    },
+    {
+      "app": "vinext today",
+      "at": "2026-12-23T07:07:24.526Z",
+      "first": 549,
+      "second": 804
+    },
+    {
+      "app": "with patches, code loaded early",
+      "at": "2026-12-23T07:07:23.990Z",
+      "first": 386,
+      "second": 434
     }
   ],
   "meta": [
     {
       "label": "How",
-      "value": "First and second request after at least 20 minutes without any, ms to the first byte at the client, connection already open."
+      "value": "First and second request after at least 20 minutes without any, ms to the first byte at the client, connection already open. Next.js: four samples on 22 December; vinext: 22 and 23 December. Code loaded early: patch 2 switched on."
     }
   ]
 }

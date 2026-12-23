@@ -3,14 +3,14 @@
     {
       "n": "1",
       "change": "Pages that can never be stored no longer ask the page cache before they render.",
-      "helps": "Time inside the Worker: that question took 111 ms on the product page, live, in the median.",
-      "watch": "These pages answer X-Vinext-Cache: BYPASS instead of MISS."
+      "helps": "Time inside the Worker. On the product page that question took 108 ms in the traced run of 22 December and about 177 ms on 23 December.",
+      "watch": "Pages that the build knows to be never stored answer X-Vinext-Cache: BYPASS instead of MISS. Others, such as the admin table, still ask once a minute in each isolate."
     },
     {
       "n": "2",
       "change": "An isolate can load all code when it starts. Off unless switched on for the build.",
-      "helps": "Meant for cold starts on Cloudflare.",
-      "watch": "Stylesheets are split and ordered in another way."
+      "helps": "Meant for cold starts on Cloudflare. No effect on one machine.",
+      "watch": "Only when switched on: stylesheets are split and ordered in another way."
     },
     {
       "n": "3",
@@ -52,13 +52,19 @@
       "n": "9",
       "change": "Answers that are complete, such as JSON or a cached page, skip JavaScript streams and carry a Content-Length.",
       "helps": "CPU time of APIs and cached pages.",
-      "watch": "The Node.js server does not compress them under 1,024 bytes. Work that a Route Handler does not await can be cut off behind a large answer."
+      "watch": "Under many parallel requests workerd holds more memory. The Node.js server does not compress such answers under 1,024 bytes. Work that a Route Handler does not await can be cut off behind a large answer."
     },
     {
       "n": "10",
       "change": "The same for answers that pass the Response Store on Cloudflare.",
       "helps": "CPU time of APIs on Cloudflare.",
       "watch": "Nothing known."
+    },
+    {
+      "n": "11",
+      "change": "vinext's Node.js server reserves less memory for each answer that it compresses with zstd.",
+      "helps": "Self-hosting without a CDN that compresses. Workers are not affected.",
+      "watch": "An 80 KB page gets 1% larger, a 760 KB page 10%."
     }
   ],
   "meta": [

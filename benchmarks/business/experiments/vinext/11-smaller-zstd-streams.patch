@@ -1,0 +1,64 @@
+diff --git a/packages/vinext/src/server/prod-server.ts b/packages/vinext/src/server/prod-server.ts
+index 1d26df0..b9e33d4 100644
+--- a/packages/vinext/src/server/prod-server.ts
++++ b/packages/vinext/src/server/prod-server.ts
+@@ -441,7 +441,17 @@ function createCompressor(
+     case "zstd":
+       return zlib.createZstdCompress({
+         ...(mode === "streaming" ? { flush: zlib.constants.ZSTD_e_flush } : {}),
+-        params: { [zlib.constants.ZSTD_c_compressionLevel]: 3 }, // Fast for on-the-fly
++        // Level 3 on its own reserves 3.5 MB per response, because zstd does not know how
++        // large the body will be. Node.js reports that memory to V8, which then collects
++        // garbage again and again while a few dozen responses are compressed at once. These
++        // sizes need far less. An 80 KB page gets 1% larger and a 760 KB page 10%, which is
++        // still smaller than with gzip.
++        params: {
++          [zlib.constants.ZSTD_c_compressionLevel]: 3, // Fast for on-the-fly
++          [zlib.constants.ZSTD_c_windowLog]: 16,
++          [zlib.constants.ZSTD_c_hashLog]: 14,
++          [zlib.constants.ZSTD_c_chainLog]: 13,
++        },
+       });
+     case "br":
+       return zlib.createBrotliCompress({
+diff --git a/tests/features.test.ts b/tests/features.test.ts
+index 04ec5da..b08d3cc 100644
+--- a/tests/features.test.ts
++++ b/tests/features.test.ts
+@@ -4889,6 +4889,36 @@ describe("production server compression", () => {
+     expect(writtenHeaders["Vary"]).toBe("Accept-Encoding");
+   });
+ 
++  it.skipIf(typeof zlib.createZstdCompress !== "function")(
++    "sendCompressed limits the memory of a zstd stream and keeps the body intact",
++    async () => {
++      const { sendCompressed } = await import("../packages/vinext/src/server/prod-server.js");
++      const { PassThrough } = await import("node:stream");
++      const create = vi.spyOn(zlib, "createZstdCompress");
++      try {
++        const body = `<html>${Array.from({ length: 40_000 }, (_, i) => `<p>${i}</p>`).join("")}</html>`;
++        const res = Object.assign(new PassThrough(), { writeHead: vi.fn() });
++        const chunks: Buffer[] = [];
++        res.on("data", (chunk: Buffer) => chunks.push(chunk));
++        const ended = new Promise((resolve) => res.on("end", resolve));
++        const req = { headers: { "accept-encoding": "gzip, deflate, br, zstd" } };
++
++        sendCompressed(req as any, res as any, body, "text/html", 200, {}, true);
++        await ended;
++
++        expect(res.writeHead.mock.calls[0]?.[1]).toMatchObject({ "Content-Encoding": "zstd" });
++        expect(zlib.zstdDecompressSync(Buffer.concat(chunks)).toString()).toBe(body);
++        // Without a limit each open response holds 3.5 MB outside the V8 heap.
++        const params = create.mock.calls[0]?.[0]?.params;
++        expect(params?.[zlib.constants.ZSTD_c_windowLog]).toBeLessThanOrEqual(17);
++        expect(params?.[zlib.constants.ZSTD_c_hashLog]).toBeLessThanOrEqual(14);
++        expect(params?.[zlib.constants.ZSTD_c_chainLog]).toBeLessThanOrEqual(14);
++      } finally {
++        create.mockRestore();
++      }
++    },
++  );
++
+   it("sendCompressed does not compress when disabled", async () => {
+     const { sendCompressed } = await import("../packages/vinext/src/server/prod-server.js");
+ 

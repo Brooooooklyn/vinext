@@ -1,17 +1,18 @@
-// The two tables of the report that are written by hand. data.mjs turns them into report/data/.
+// The tables of the report that are written by hand. data.mjs turns them into report/data/.
 export const PATCHES = [
   {
     n: "1",
     change: "Pages that can never be stored no longer ask the page cache before they render.",
     helps:
-      "Time inside the Worker: that question took 111 ms on the product page, live, in the median.",
-    watch: "These pages answer X-Vinext-Cache: BYPASS instead of MISS.",
+      "Time inside the Worker. On the product page that question took 108 ms in the traced run of 22 December and about 177 ms on 23 December.",
+    watch:
+      "Pages that the build knows to be never stored answer X-Vinext-Cache: BYPASS instead of MISS. Others, such as the admin table, still ask once a minute in each isolate.",
   },
   {
     n: "2",
     change: "An isolate can load all code when it starts. Off unless switched on for the build.",
-    helps: "Meant for cold starts on Cloudflare.",
-    watch: "Stylesheets are split and ordered in another way.",
+    helps: "Meant for cold starts on Cloudflare. No effect on one machine.",
+    watch: "Only when switched on: stylesheets are split and ordered in another way.",
   },
   {
     n: "3",
@@ -56,13 +57,20 @@ export const PATCHES = [
       "Answers that are complete, such as JSON or a cached page, skip JavaScript streams and carry a Content-Length.",
     helps: "CPU time of APIs and cached pages.",
     watch:
-      "The Node.js server does not compress them under 1,024 bytes. Work that a Route Handler does not await can be cut off behind a large answer.",
+      "Under many parallel requests workerd holds more memory. The Node.js server does not compress such answers under 1,024 bytes. Work that a Route Handler does not await can be cut off behind a large answer.",
   },
   {
     n: "10",
     change: "The same for answers that pass the Response Store on Cloudflare.",
     helps: "CPU time of APIs on Cloudflare.",
     watch: "Nothing known.",
+  },
+  {
+    n: "11",
+    change:
+      "vinext's Node.js server reserves less memory for each answer that it compresses with zstd.",
+    helps: "Self-hosting without a CDN that compresses. Workers are not affected.",
+    watch: "An 80 KB page gets 1% larger, a 760 KB page 10%.",
   },
 ];
 
@@ -72,34 +80,68 @@ export const WORKERD = [
     found:
       "clang compiles these to loops over single bytes. Decoding 4 KB of text with one accented letter takes 38 µs, in Node.js 0.8 µs.",
     effect: "The same text takes 6 µs. Whole pages: about 1% less CPU, which is within the noise.",
-    state: "Source patch, not built yet. Measured with a changed release binary.",
+    state:
+      "Source patch, not built yet. Measured with a release binary in which 15 of these loops were changed.",
   },
   {
     change: "Decode text with simdutf instead of ICU",
     found: "The same slow TextDecoder.",
-    effect: "13 times faster in a stand-alone test of the new code. Not measured in workerd.",
+    effect:
+      "In a stand-alone test, which does not have the slow loops of the row above, 4 KB of such text take 0.3 µs instead of 3.6. Not measured in workerd.",
     state:
-      "Source patch, not built yet. workerd has another fast decoder already, switched off (autogate TS_TEXT_DECODER).",
+      "Source patch, not built yet. workerd is about to replace this decoder itself: its new one, still behind the autogate TS_TEXT_DECODER, takes 3 µs instead of 40.",
   },
   {
-    change: "Keep the space for new objects at 32 MB",
+    change: "Give new objects more room: a semi-space of 32 MB instead of 4 MB",
     found:
-      "With the memory limit of 128 MB, V8 gets only 8 MB for new objects and has to clean up often.",
-    effect: "7% less CPU on average over nine pages, for up to 80 MB more memory.",
-    state: "Source patch, not built yet. Measured with a V8 flag. For self-hosted workerd only.",
+      "With the memory limit of 128 MB, V8 gets only 4 MB for new objects between two clean-ups, and has to clean up often.",
+    effect:
+      "Together with the next change: 7% less CPU on average over nine requests, 25% on the admin table and 4% without it, for 54 to 115 MB more memory on rendered pages.",
+    state:
+      "Works today with the V8 flag --max-semi-space-size=32, for self-hosted workerd only. The source patch is more careful: 8 MB at this limit, which made the admin table 25% cheaper and three other pages no cheaper.",
   },
   {
     change: "Switch on BODY_BUFFER_EXTERNAL_MEMORY",
-    found: "Whole answers are kept in memory that V8 does not know about, so it cleans up late.",
+    found:
+      "Whole answers are kept in memory that V8 does not know about, so it cleans up late. With patch 9 this shows.",
     effect:
-      "Together with the setting above, a cached page needs 254 to 261 MB instead of 444 to 604 MB.",
-    state: "Exists in workerd as an autogate, switched off.",
+      "Together with the row above, a cached page needs 254 to 261 MB instead of 444 to 604 MB. The cached product page then needed 4 to 22% more CPU.",
+    state:
+      "Exists in workerd as an autogate, switched off. Self-hosters can switch it on, customers of Cloudflare cannot.",
   },
   {
     change: "Smaller buffers for default reads of byte streams",
     found:
-      "Every read first gets an empty buffer of 4 KB, and then a chunk that is often much smaller.",
-    effect: "Reading a small chunk takes about 7 µs instead of 11 µs. Whole pages: not measured.",
-    state: "Source patch, not built yet. Changes a few results of the Web Platform Tests.",
+      "Every read first gets an empty buffer of 4 KB, or 16 KB when workerd itself waits for the next part of a body, and then a chunk that is often much smaller.",
+    effect:
+      "Estimate: reading a chunk of 100 bytes takes 7 µs instead of 11, when today's workerd is told to use a buffer of that size.",
+    state:
+      "Source patch, neither built nor timed. Changes a few results of the Web Platform Tests.",
   },
 ];
+
+/** What would bring vinext ahead, for each row of the comparison in data.mjs. */
+export const NEXT_STEP = {
+  cached:
+    "Ahead. Next.js also computes an ETag for each of these answers, about a quarter of its CPU time on the landing page; vinext skips that.",
+  other:
+    "Even. The rest of the difference to Node.js is garbage collection, text conversion and compiling JavaScript in workerd.",
+  solo: "Even. A request that comes alone costs more on workerd than on Node.js; the reason is not known yet.",
+  hosted:
+    "The first run of a page in an isolate costs up to seven times the CPU time of later ones. Fewer or smaller modules per page would help, and more traffic does.",
+  product: "Ahead. The page cache is no longer asked for pages that are never stored.",
+  data: "Find out why the Response Store takes 19 ms for the page's three cached answers and Vercel's data cache 6.",
+  admin:
+    "Skip the page cache for pages without a dynamic segment too, and reduce the CPU time of large pages.",
+  firstByte:
+    "Serve such pages from Cloudflare's cache or as static files, close to the visitor and before the Worker starts.",
+  coldLocal: "Ahead.",
+  coldFirst: "Ahead.",
+  coldSecond:
+    "The second request probably reaches another cold isolate, so faster first runs of a page would help here too.",
+  javascript:
+    "next/image brings 10 KB that most pages never use: the address formats of other image services and ipaddr.js. The rest is the App Router's client.",
+  ahead: "Ahead.",
+  compression: "Patch 11.",
+  cost: "Ahead.",
+};

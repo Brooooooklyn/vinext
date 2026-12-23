@@ -620,6 +620,8 @@ function start(project) {
   const port = Number(process.env.PORT ?? 3000);
   const host = process.env.HOSTNAME ?? "127.0.0.1";
   server.listen(port, host, () => console.log(`Functions of ${project} on http://${host}:${port}`));
+  // Node.js writes its compile cache (NODE_COMPILE_CACHE) only when it exits by itself.
+  process.once("SIGTERM", () => process.exit(0));
 }
 
 module.exports = { assemble };

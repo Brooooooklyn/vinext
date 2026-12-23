@@ -20,35 +20,6 @@ for (const el of document.querySelectorAll(".vb")) {
   el.style.setProperty("--vb-c1", dash.colors[1]);
 }
 
-dash.calc("summary", {
-  title: "Summary over all requests",
-  description:
-    "Geometric means of the CPU ratios against Next.js, and the range of the price ratios between Vercel and Workers.",
-  inputs: ["local", "cost", "live"],
-  fn: (local, cost, live) => {
-    const mean = (key) => {
-      const l = local.map((r) => r[key]).filter((v) => v > 0);
-      return l.length ? Math.exp(l.reduce((a, v) => a + Math.log(v), 0) / l.length) : null;
-    };
-    const ratio = cost.map((r) => r.vercel / r.workers);
-    const isolates = live.map((r) => r.isolates);
-    return [
-      {
-        pages: local.length,
-        today: mean("todayRatio"),
-        fixed: mean("fixedRatio"),
-        tuned: mean("tunedRatio"),
-        costPages: cost.filter((r) => r.workers < r.vercel).length,
-        costLow: Math.min(...ratio),
-        costHigh: Math.max(...ratio),
-        computeCheaper: cost.filter((r) => r.vercelCompute < r.workers).length,
-        isolatesLow: Math.min(...isolates),
-        isolatesHigh: Math.max(...isolates),
-      },
-    ];
-  },
-});
-
 dash.calc("cold-table", {
   title: "Cold starts on one machine, by server",
   description: "The rows of the cold starts on one machine, with one column per page.",
@@ -104,7 +75,13 @@ dash.draw("rows", (body) => {
       tr.dataset.key = String(r[table.dataset.rowKey]);
       for (const th of heads) {
         const td = tr.insertCell();
-        td.textContent = show(r[th.dataset.field], th.dataset.format) ?? th.dataset.empty ?? "–";
+        const value = r[th.dataset.field];
+        if (th.dataset.mark != null) {
+          const mark = document.createElement("span");
+          mark.className = `vb-mark ${value === "vinext" ? "vb-c0" : value === "Next.js" ? "vb-c1" : "vb-even"}`;
+          td.append(mark);
+        }
+        td.append(show(value, th.dataset.format) ?? th.dataset.empty ?? "–");
       }
       return tr;
     }),
@@ -117,7 +94,11 @@ dash.draw("rows", (body) => {
  *   marks  [{ key, name, color, shape: "dot" | "hollow" | "diamond", low, high }], the last one on top
  *   link   the two keys that a line connects
  */
-function rowChart(el, id, { marks, link, log, ticks, tick, reference, value, label, group }) {
+function rowChart(
+  el,
+  id,
+  { marks, link, log, ticks, tick, reference, value, label, group, missing = "not measured" },
+) {
   const d = dash.data(id);
   if (d.status !== "loading") el.classList.remove("dash-skeleton");
   if (d.status !== "ok") {
@@ -235,7 +216,7 @@ function rowChart(el, id, { marks, link, log, ticks, tick, reference, value, lab
       tip.append(head);
       for (const m of marks) {
         const line = document.createElement("div");
-        line.textContent = `${m.name}: ${r[m.key] == null ? "no server, CDN" : value(r, m)}`;
+        line.textContent = `${m.name}: ${r[m.key] == null ? missing : value(r, m)}`;
         tip.append(line);
       }
       tip.hidden = false;
@@ -295,6 +276,7 @@ dash.draw("wall-chart", (el) =>
     link: ["wallBefore", "wallAfter"],
     ticks: [0, 50, 100, 150, 200, 250],
     tick: (t) => `${t}`,
+    missing: "no server, CDN",
     value: (r, m) => FORMAT.ms(r[m.key]),
     label:
       "Median time inside the server per page: vinext today, vinext with the patches and Next.js on Vercel. The table below has all values.",
@@ -317,7 +299,7 @@ dash.draw("cost-chart", (el) =>
     tick: (t) => `$${t}`,
     value: (r, m) => FORMAT.usd(r[m.key]),
     label:
-      "Cost of a million requests in US dollars on Workers and on Vercel, for each request type.",
+      "Cost of a million requests in US dollars on Workers and on Vercel, for each request type. The table below has all values.",
   }),
 );
 
@@ -332,7 +314,8 @@ dash.draw("cold-chart", (el) => {
   if (!width) return;
   const apps = d3.groups(d.data, (r) => r.app);
   const top = 26;
-  const rowHeight = 58;
+  const narrow = width < 400;
+  const rowHeight = narrow ? 74 : 58;
   const height = top + apps.length * rowHeight;
   const x = d3
     .scaleLinear()
@@ -372,16 +355,22 @@ dash.draw("cold-chart", (el) => {
   apps.forEach(([app, rows], i) => {
     const color = app.startsWith("Next") ? OTHER : app === "vinext today" ? TODAY : FIXED;
     const g = svg.append("g").attr("transform", `translate(0,${top + i * rowHeight + 14})`);
+    const medians = ["first", "second"].map((key) => FORMAT.int(d3.median(rows, (r) => r[key])));
+    g.append("text").attr("class", "vb-row-label").attr("x", 8).text(app);
     g.append("text")
-      .attr("class", "vb-row-label")
-      .attr("x", 8)
-      .text(
-        `${app}: median ${FORMAT.int(d3.median(rows, (r) => r.first))}, then ${FORMAT.int(d3.median(rows, (r) => r.second))}`,
-      );
-    for (const [key, dy] of [
-      ["second", 26],
-      ["first", 14],
-    ])
+      .attr("x", narrow ? 8 : width - 14)
+      .attr("y", narrow ? 15 : 0)
+      .attr("text-anchor", narrow ? "start" : "end")
+      .text(`median ${medians[0]}, then ${medians[1]}`);
+    for (const [key, dy] of narrow
+      ? [
+          ["second", 41],
+          ["first", 29],
+        ]
+      : [
+          ["second", 26],
+          ["first", 14],
+        ])
       g.append("g")
         .selectAll("circle")
         .data(rows)
