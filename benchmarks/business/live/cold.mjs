@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// First request after a quiet period, on both hosts, and then six more for comparison.
-//   node live/cold.mjs [--paths=/products/,/api/products?limit=50] [--spent=spent.json]     appends to results/cold.jsonl
+// First request after a quiet period, on the hosts, and then some more for comparison.
+//   node live/cold.mjs [--hosts=next,vinextEast] [--requests=7] [--label=...]     appends to results/cold.jsonl
 // The start of a process or isolate can't be seen from inside, so this compares client times: first minus median of the rest.
 import fs from "node:fs";
 import path from "node:path";
@@ -9,11 +9,25 @@ const state = JSON.parse(fs.readFileSync(path.join(LIVE, "state.json"), "utf8"))
 const spentFile = path.join(LIVE, "spent.json");
 const out = path.join(LIVE, "results/cold.jsonl");
 // A static file of each host: it opens the connection and leaves the server asleep.
-const STATIC = { next: "/images/products/shoes.svg", vinextEast: "/_next/static/css/626k6wbJ.css" };
-const hosts = {
-  next: `https://${state.names.next}.vercel.app`,
-  vinextEast: `https://${state.names.vinextEast}.${state.workersSubdomain}.workers.dev`,
+const STATIC = {
+  next: "/images/products/shoes.svg",
+  vinextEast: "/_next/static/css/626k6wbJ.css",
+  vinext: "/_next/static/css/626k6wbJ.css",
 };
+const arg = (name, fallback) =>
+  process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3) ?? fallback;
+const REQUESTS = Number(arg("requests", 7));
+const label = arg("label");
+const hosts = Object.fromEntries(
+  arg("hosts", "next,vinextEast")
+    .split(",")
+    .map((target) => [
+      target,
+      target === "next"
+        ? `https://${state.names.next}.vercel.app`
+        : `https://${state.names[target]}.${state.workersSubdomain}.workers.dev`,
+    ]),
+);
 const last = fs.existsSync(out)
   ? fs
       .readFileSync(out, "utf8")
@@ -45,7 +59,7 @@ const rows = await Promise.all(
     // Open the connection with a file from the CDN, so that TLS is not part of the first time.
     await get(origin, STATIC[target], `${tag}-open`);
     const seen = [];
-    for (let i = 0; i < 7; i++)
+    for (let i = 0; i < REQUESTS; i++)
       seen.push(
         await get(origin, `/products/${600 + ((last.length * 7 + i) % 390)}`, `${tag}-${i}`),
       );
@@ -74,14 +88,18 @@ const rows = await Promise.all(
     return {
       tag,
       target,
+      label,
       at: new Date().toISOString(),
       requests: seen.map(({ text: _text, ...r }) => r),
       ...instance,
     };
   }),
 );
-spent.vercel += 9;
-spent.cloudflare += 8 + 14 * 3;
+// The page calls the mock API, a Worker, three times.
+for (const target of Object.keys(hosts)) {
+  spent[target === "next" ? "vercel" : "cloudflare"] += REQUESTS + (target === "next" ? 2 : 1);
+  spent.cloudflare += REQUESTS * 3;
+}
 fs.writeFileSync(spentFile, JSON.stringify(spent));
 for (const r of rows) {
   fs.appendFileSync(out, JSON.stringify(r) + "\n");

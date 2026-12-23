@@ -1,0 +1,1808 @@
+diff --git a/docs/caching.mdx b/docs/caching.mdx
+index 8fb8615..d14827d 100644
+--- a/docs/caching.mdx
++++ b/docs/caching.mdx
+@@ -599,7 +599,7 @@ Like `fetch` itself, a cached `fetch` copies its URL, headers, `cf` and body whe
+ 
+ ## Where generated metadata goes
+ 
+-`generateMetadata()` can resolve after the rest of the page. Next.js streams a dynamic page, so its generated tags (`<title>`, canonical, robots and so on) arrive in `<body>` once they resolve. It renders a static or ISR page whole before serving it, so that page has them in `<head>`. Browsers and most crawlers read metadata in either place. Bots that match `htmlLimitedBots` wait for the metadata and get it in `<head>`, in both.
++`generateMetadata()` can resolve after the rest of the page. Next.js streams a dynamic page, so its generated tags (`<title>`, canonical, robots and so on) arrive in `<body>` once they resolve, unless they are ready when the document starts. It renders a static or ISR page whole before serving it, so that page has them in `<head>`. Browsers and most crawlers read metadata in either place. Bots that match `htmlLimitedBots` wait for the metadata and get it in `<head>`, in both.
+ 
+ vinext streams every render that a visitor waits on, including the miss that stores a page, so the first byte doesn't wait for the whole page. Renders that no visitor waits on are rendered whole, and store generated metadata in `<head>`:
+ 
+@@ -610,6 +610,6 @@ vinext streams every render that a visitor waits on, including the miss that sto
+ 
+ This differs from Next.js in these cases:
+ 
+-- **A page stored from a miss has generated metadata in `<body>`.** Its first regeneration replaces it with a `<head>` document. A `revalidate = false` page keeps it until it's invalidated or the cache drops it. With Workers Response Store or Workers Cache, deploying with `--warm-cache` stores the warmed pages with metadata in `<head>`.
++- **A page stored from a miss can have generated metadata in `<body>`,** when the metadata isn't ready as the document starts. Its first regeneration replaces it with a `<head>` document. A `revalidate = false` page keeps it until it's invalidated or the cache drops it. With Workers Response Store or Workers Cache, deploying with `--warm-cache` stores the warmed pages with metadata in `<head>`.
+ - **A miss streams its first byte sooner.** Next.js waits for the whole page.
+ - **On Workers Cache, a browser's own conditional request that misses the cache waits for the whole page,** like a revalidation.
+diff --git a/packages/vinext/src/server/app-page-cache.ts b/packages/vinext/src/server/app-page-cache.ts
+index 84966af..e3ede68 100644
+--- a/packages/vinext/src/server/app-page-cache.ts
++++ b/packages/vinext/src/server/app-page-cache.ts
+@@ -30,6 +30,7 @@ import { hasQueryInvariantRenderProof, type RenderObservation } from "./cache-pr
+ import { isAppPprDynamicFallbackShellHtml } from "./app-ppr-fallback-shell.js";
+ import { buildPageCacheTags } from "./implicit-tags.js";
+ import { markFrameworkLinkHeaders } from "./app-response-header-provenance.js";
++import { markFullyBufferedBody } from "./fully-buffered-response.js";
+ export {
+   finalizeAppPageHtmlCacheResponse,
+   finalizeAppPageRscCacheResponse,
+@@ -406,10 +407,12 @@ export function buildAppPageCachedResponse(
+       rscHeaders.set(VINEXT_SPECIAL_ERROR_STATUS_HEADER, String(storedStatus));
+     }
+ 
+-    return new Response(cachedValue.rscData, {
+-      status,
+-      headers: rscHeaders,
+-    });
++    return markFullyBufferedBody(
++      new Response(cachedValue.rscData, {
++        status,
++        headers: rscHeaders,
++      }),
++    );
+   }
+ 
+   // A redirect's document is empty.
+@@ -433,7 +436,9 @@ export function buildAppPageCachedResponse(
+     headers: htmlHeaders,
+   });
+   markFrameworkLinkHeaders(response.headers, cachedValue.headers?.link);
+-  return response;
++  // The entry holds the whole document, so nothing is left to produce it. A
++  // redirect's empty one writes no chunk, so it starts no response to trace.
++  return cachedValue.html.length > 0 ? markFullyBufferedBody(response) : response;
+ }
+ 
+ type ServeAppPageCachedHtmlOptions = {
+diff --git a/packages/vinext/src/server/app-page-dispatch.ts b/packages/vinext/src/server/app-page-dispatch.ts
+index d3eb83d..406e6ce 100644
+--- a/packages/vinext/src/server/app-page-dispatch.ts
++++ b/packages/vinext/src/server/app-page-dispatch.ts
+@@ -148,7 +148,8 @@ import {
+   type CacheabilityRepresentation,
+ } from "./cacheability-manifest.js";
+ import type { AppRenderErrorContextOverrides } from "./app-rsc-error-handler.js";
+-import { traceResponseStart } from "./response-start-tracing.js";
++import { isFullyBufferedBody } from "./fully-buffered-response.js";
++import { traceBufferedResponseStart, traceResponseStart } from "./response-start-tracing.js";
+ import { getFrameworkLinkHeader } from "./app-response-header-provenance.js";
+ import { SIBLING_PAGE_INTERCEPT_SLOT_KEY } from "./app-rsc-route-matching.js";
+ import { isUnknownRecord } from "../utils/record.js";
+@@ -802,7 +803,10 @@ export async function dispatchAppPage<TRoute extends AppPageDispatchRoute>(
+     response = await options.pprRuntime.run(options.pprFallbackShell, dispatch);
+   }
+ 
+-  return options.isRscRequest ? response : traceResponseStart(response);
++  if (options.isRscRequest) return response;
++  return isFullyBufferedBody(response)
++    ? traceBufferedResponseStart(response, options.request.method)
++    : traceResponseStart(response);
+ }
+ 
+ type AppPageInterceptStaticParams = {
+diff --git a/packages/vinext/src/server/app-page-route-wiring.tsx b/packages/vinext/src/server/app-page-route-wiring.tsx
+index 4773706..e9db6ea 100644
+--- a/packages/vinext/src/server/app-page-route-wiring.tsx
++++ b/packages/vinext/src/server/app-page-route-wiring.tsx
+@@ -25,6 +25,8 @@ import {
+   type AppElementsSlotBinding,
+ } from "./app-elements.js";
+ import {
++  DefaultForbidden,
++  DefaultUnauthorized,
+   ErrorBoundary,
+   ForbiddenBoundary,
+   HttpAccessFallbackPassthrough,
+@@ -35,9 +37,7 @@ import {
+ } from "vinext/shims/error-boundary";
+ import { AppRouterScrollLeaf, AppRouterScrollTarget } from "vinext/shims/app-router-scroll";
+ import DefaultGlobalError from "vinext/shims/default-global-error";
+-import DefaultForbidden from "vinext/shims/default-forbidden";
+ import DefaultNotFound from "vinext/shims/default-not-found";
+-import DefaultUnauthorized from "vinext/shims/default-unauthorized";
+ import type { AppRouteSemanticIds } from "../routing/app-route-graph.js";
+ import { LayoutSegmentProvider } from "vinext/shims/layout-segment-context";
+ import { withUseCacheLayoutMarker } from "vinext/shims/internal/app-page-props-cache-key";
+@@ -925,11 +925,17 @@ function getMetadataTags(head: ReactElement): ReactElement[] {
+   return Array.isArray(children) ? children.filter((child) => isValidElement(child)) : [];
+ }
+ 
++/**
++ * The tags of metadata placed in the body. With `hoistsTags`, React renders
++ * them, so it puts those ready with the shell in the document's head, as in
++ * Next.js, and only later ones stay in the body (see `StreamedMetadata`).
++ */
+ export function createAppPageRouteBodyMetadata(
+   metadata: Metadata | null,
+   pathname: string,
+   metadataPlacement: "body" | "head",
+   scriptNonce?: string,
++  hoistsTags = false,
+ ): ReactNode {
+   if (!metadata || metadataPlacement !== "body") return null;
+   const streamedIconKey = hasStreamedIcons(metadata) ? STREAMED_ICON_KEY_PLACEHOLDER : undefined;
+@@ -950,7 +956,17 @@ export function createAppPageRouteBodyMetadata(
+   }
+   // The tags are sent as elements and serialized where they render, so the
+   // inline Flight payload doesn't repeat their markup.
+-  return <StreamedMetadata tags={tags} metadataKey={metadataKey} scriptNonce={scriptNonce} />;
++  return (
++    <StreamedMetadata
++      // Another page's metadata mounts anew, as Next.js keys its head, so how a
++      // document rendered its own title doesn't carry over a navigation.
++      key={hoistsTags ? pathname : undefined}
++      tags={tags}
++      metadataKey={metadataKey}
++      {...(scriptNonce ? { scriptNonce } : {})}
++      {...(hoistsTags ? { hoistsTags } : {})}
++    />
++  );
+ }
+ 
+ async function AppPageStreamingMetadata(props: {
+@@ -960,7 +976,16 @@ async function AppPageStreamingMetadata(props: {
+ }): Promise<ReactNode> {
+   try {
+     const metadata = await resolveAppPageRouteHeadRef(props.head).metadata;
+-    return createAppPageRouteBodyMetadata(metadata, props.pathname, "body", props.scriptNonce);
++    return createAppPageRouteBodyMetadata(
++      metadata,
++      props.pathname,
++      "body",
++      props.scriptNonce,
++      // With cacheComponents, Next.js sends the head with a static shell, so
++      // dynamic metadata lands in the body however soon it resolves.
++      // https://github.com/vercel/next.js/blob/canary/test/e2e/app-dir/metadata-streaming-cache-components/metadata-streaming-cache-components-default-bots.test.ts
++      String(process.env.__NEXT_CACHE_COMPONENTS) !== "true",
++    );
+   } catch {
+     // The matching outlet below rethrows inside the route's error boundaries.
+     // Keeping the tag outlet successful lets already-flushed HTML remain valid.
+@@ -2690,8 +2715,10 @@ export function buildAppPageElements<
+     <>
+       <Slot id={routeHeadId} />
+       {options.routeFonts ? <RouteFontsInsertion {...options.routeFonts} /> : null}
+-      {routeChildren}
++      {/* Ahead of the layouts, as in Next.js, so a document's generated title
++          comes before one that its page renders itself, and names the tab. */}
+       {createAppPageStreamingMetadataBody(streamingMetadataBodyId)}
++      {routeChildren}
+     </>
+   );
+   elements[routeId] = pageRenderDependency
+diff --git a/packages/vinext/src/server/app-ssr-entry.ts b/packages/vinext/src/server/app-ssr-entry.ts
+index 93f978b..d324a7c 100644
+--- a/packages/vinext/src/server/app-ssr-entry.ts
++++ b/packages/vinext/src/server/app-ssr-entry.ts
+@@ -1158,6 +1158,9 @@ export async function handleSsr(
+           }
+         }
+ 
++        // The document's render has its shell, so no other replaces it.
++        rscEmbed.endReplays();
++
+         // Populated before any SSR request runs: at prod-server startup
+         // (prod-server.ts) or via build-time bundle injection (index.ts). Left
+         // undefined in dev, which naturally disables inline CSS there.
+diff --git a/packages/vinext/src/server/app-ssr-stream.ts b/packages/vinext/src/server/app-ssr-stream.ts
+index c1761f1..f43dfef 100644
+--- a/packages/vinext/src/server/app-ssr-stream.ts
++++ b/packages/vinext/src/server/app-ssr-stream.ts
+@@ -34,6 +34,13 @@ type ReplayableRscEmbedTransform = RscEmbedTransform & {
+    * stream, whose omitted references stay suspended.
+    */
+   replay(options?: { keepOpen?: boolean }): ReadableStream<Uint8Array> | null;
++  /**
++   * Stop keeping the stream's bytes for replay(), once no render can ask for
++   * one. A raw buffer already asked for still gets them all, and a mirror that
++   * may still start keeps them until the stream ends: a render that has ended
++   * can't make its predicate true anymore.
++   */
++  endReplays(): void;
+ };
+ 
+ type RscEmbedTransformOptions = {
+@@ -265,8 +272,10 @@ export function createRscEmbedTransform(
+   // How many of rawChunks have been embedded, to replay them into a mirror
+   // that starts mid-stream.
+   let embeddedRawChunkCount = 0;
++  let rawBufferRequested = false;
+   let rawBufferTaken = false;
+   let rawChunksReleased = false;
++  let replaysEnded = false;
+   let finalized = false;
+   let reading = false;
+   let readDone = false;
+@@ -363,9 +372,13 @@ export function createRscEmbedTransform(
+   // getRawBuffer() keeps its own copy, but a mirror that may still start
+   // replays rawChunks, so they're released only once it can't.
+   function releaseRawChunks(): void {
++    const mirror = options.mirrorNextFlight;
+     const mayStartMirror =
+-      typeof options.mirrorNextFlight === "function" && !mirroredNextFlightBootstrap && !finalized;
+-    if (rawBufferTaken && !mayStartMirror) {
++      typeof mirror === "function" &&
++      !mirroredNextFlightBootstrap &&
++      !finalized &&
++      !(replaysEnded && readDone && !mirror());
++    if ((rawBufferTaken || (replaysEnded && !rawBufferRequested)) && !mayStartMirror) {
+       rawChunks.length = 0;
+       rawChunksReleased = true;
+     }
+@@ -375,7 +388,9 @@ export function createRscEmbedTransform(
+   function startNextFlightMirror(): string {
+     if (mirroredNextFlightBootstrap) return "";
+     const mirror = options.mirrorNextFlight;
+-    if (mirror !== true && (typeof mirror !== "function" || !mirror())) return "";
++    if (mirror !== true && (typeof mirror !== "function" || rawChunksReleased || !mirror())) {
++      return "";
++    }
+     mirroredNextFlightBootstrap = true;
+     let scripts =
+       inlineScript(createNextFlightBootstrapScript()) +
+@@ -401,7 +416,7 @@ export function createRscEmbedTransform(
+       while (true) {
+         const result = await reader.read();
+         if (result.done) break;
+-        rawChunks.push(result.value);
++        if (!rawChunksReleased) rawChunks.push(result.value);
+         for (const replay of replays) replay.controller.enqueue(result.value);
+         chunkDecoder.decode(result.value, pendingChunks);
+         pendingRawChunkCount++;
+@@ -410,6 +425,7 @@ export function createRscEmbedTransform(
+       for (const replay of replays.splice(0)) {
+         if (!replay.keepOpen) replay.controller.close();
+       }
++      releaseRawChunks();
+     } catch (error) {
+       if (process.env.NODE_ENV !== "production") {
+         console.warn("[vinext] RSC embed stream read error:", error);
+@@ -497,6 +513,9 @@ export function createRscEmbedTransform(
+     },
+ 
+     async getRawBuffer(): Promise<ArrayBuffer> {
++      // The cache stores this buffer, so it's never one with bytes missing.
++      if (rawChunksReleased) throw new Error("[vinext] The RSC stream's bytes were released");
++      rawBufferRequested = true;
+       await pumpPromise;
+       const buffer = concatUint8Arrays(rawChunks);
+       rawBufferTaken = true;
+@@ -525,6 +544,11 @@ export function createRscEmbedTransform(
+         },
+       });
+     },
++
++    endReplays(): void {
++      replaysEnded = true;
++      releaseRawChunks();
++    },
+   };
+ }
+ 
+diff --git a/packages/vinext/src/server/response-start-tracing.ts b/packages/vinext/src/server/response-start-tracing.ts
+index 564b450..1697baa 100644
+--- a/packages/vinext/src/server/response-start-tracing.ts
++++ b/packages/vinext/src/server/response-start-tracing.ts
+@@ -65,6 +65,19 @@ export function traceResponseStart(response: Response): Response {
+   return traceResponseStartWithCompletion(response).response;
+ }
+ 
++/**
++ * Trace a response marked as fully buffered, such as a page read from the
++ * cache, and hand it back as it is. As in `traceCachedResponseStart` below, the
++ * "start response" span is recorded as the response is handed back to be sent,
++ * not for a HEAD request, and the runtime sends the stored body itself.
++ */
++export function traceBufferedResponseStart(response: Response, requestMethod: string): Response {
++  if (response.body && requestMethod.toUpperCase() !== "HEAD") {
++    frameworkTracer.trace(createResponseStartSpanDescriptor(), () => undefined);
++  }
++  return response;
++}
++
+ /**
+  * Trace a response replayed by a cache above the framework renderer.
+  *
+diff --git a/packages/vinext/src/shims/caught-not-found-boundaries.ts b/packages/vinext/src/shims/caught-not-found-boundaries.ts
+index ce38311..5dd56f2 100644
+--- a/packages/vinext/src/shims/caught-not-found-boundaries.ts
++++ b/packages/vinext/src/shims/caught-not-found-boundaries.ts
+@@ -27,6 +27,9 @@ export type CaughtNotFoundBoundaries = {
+   rendered: Set<string>;
+ };
+ 
++/** Joins the ids when the document had its metadata's title as the root hydrated. */
++const METADATA_TITLE_ID = "metadata-title";
++
+ type CaughtNotFoundBoundariesGlobal = typeof globalThis & {
+   [CAUGHT_NOT_FOUND_BOUNDARIES_CONTEXT_KEY]?: React.Context<CaughtNotFoundBoundaries | null>;
+   [CAUGHT_NOT_FOUND_BOUNDARIES_GLOBAL]?: string[];
+@@ -193,10 +196,75 @@ function isThenable(value: unknown): value is PromiseLike<unknown> {
+   );
+ }
+ 
++const subscribeToNothing = () => () => {};
++
++/** Where metadata renders its tags: in the head through React, or as inert markup in the body. */
++export type MetadataPlacement = {
++  /** Its title in the body, where any title in the head wins over it. */
++  titleInBody: boolean;
++  /** Its title in the head. */
++  titleInHead: boolean;
++  /** Its other tags in the head. */
++  othersInHead: boolean;
++};
++
++const INERT_METADATA: MetadataPlacement = {
++  titleInBody: true,
++  titleInHead: false,
++  othersInHead: false,
++};
++
++/**
++ * Where metadata that may be hoisted renders its tags. Those of the document
++ * are hoisted, for crawlers that read the head only and to spare the markup
++ * that reveals a Suspense boundary. A navigation needs neither, and there the
++ * order of the titles would depend on when the metadata arrives, so its tags
++ * are inert markup, and a title that the route renders always wins.
++ *
++ * A document that rendered a boundary caught keeps the title in the body too.
++ * Next.js sends no page here: the browser mounts the whole route, and React
++ * puts each <title> it mounts before the head's others. Metadata that has
++ * arrived by then mounts in the same commit as the caught boundary, whose
++ * title, below it, names the document; later metadata mounts after it, and
++ * wins. React orders a rendered document's titles the other way around: it
++ * writes the metadata's first, and hydrates it last, as its Suspense boundary
++ * hydrates after the root. So the title stays out of React's hands when it had
++ * arrived as the root hydrated, and mounts into the head when it had not.
++ */
++export function useMetadataPlacement(hoistsTags: boolean): MetadataPlacement {
++  const serverBoundaries = React.useContext(CaughtNotFoundBoundariesContext!);
++  // Only the document's own metadata hydrates. Another page's mounts.
++  const isHydrating = React.useSyncExternalStore(
++    subscribeToNothing,
++    () => false,
++    () => true,
++  );
++  const [placement] = React.useState((): MetadataPlacement => {
++    if (typeof window === "undefined") {
++      const titleInBody = serverBoundaries !== null;
++      return { titleInBody, titleInHead: !titleInBody, othersInHead: true };
++    }
++    if (!isHydrating) return INERT_METADATA;
++    const ids = (globalThis as CaughtNotFoundBoundariesGlobal)[CAUGHT_NOT_FOUND_BOUNDARIES_GLOBAL];
++    const titleInBody = ids !== undefined;
++    return {
++      titleInBody,
++      titleInHead: !titleInBody || !ids.includes(METADATA_TITLE_ID),
++      othersInHead: true,
++    };
++  });
++  return hoistsTags ? placement : INERT_METADATA;
++}
++
+ /** A hydrated boundary consumes its id, so a later mount renders its children. */
+ export function consumeCaughtNotFoundBoundary(id: string | undefined): void {
+   if (id === undefined || typeof window === "undefined") return;
+   const ids = (globalThis as CaughtNotFoundBoundariesGlobal)[CAUGHT_NOT_FOUND_BOUNDARIES_GLOBAL];
+   const index = ids?.indexOf(id) ?? -1;
+-  if (index !== -1) ids!.splice(index, 1);
++  if (index === -1) return;
++  ids!.splice(index, 1);
++  // The boundary hydrates with the root (see `useMetadataPlacement`).
++  if (!ids!.includes(METADATA_TITLE_ID) && document.querySelector("div[hidden] > title")) {
++    ids!.push(METADATA_TITLE_ID);
++  }
+ }
+diff --git a/packages/vinext/src/shims/error-boundary.tsx b/packages/vinext/src/shims/error-boundary.tsx
+index 1037cb6..ecb9326 100644
+--- a/packages/vinext/src/shims/error-boundary.tsx
++++ b/packages/vinext/src/shims/error-boundary.tsx
+@@ -7,7 +7,9 @@ import {
+   useErrorBoundaryPathname,
+   useErrorBoundaryRouter,
+ } from "./error-boundary-navigation.js";
++import BuiltInForbidden from "./default-forbidden.js";
+ import DefaultGlobalError from "./default-global-error.js";
++import BuiltInUnauthorized from "./default-unauthorized.js";
+ import { useAppRouterCommitId } from "./app-router-scroll.js";
+ import { handleAppNavigationFailure } from "../client/app-nav-failure-handler.js";
+ import { VINEXT_DEV_ERROR_RECOVERY_EVENT } from "../utils/dev-error-recovery-event.js";
+@@ -539,6 +541,24 @@ export function HttpAccessFallbackPassthrough({ status }: { status: 401 | 403 |
+   notFound();
+ }
+ 
++/**
++ * The built-in forbidden and unauthorized pages as client references. Every
++ * route carries them as its root fallbacks, whether or not it calls
++ * forbidden() or unauthorized(), so Flight names them instead of repeating
++ * their markup in every page.
++ *
++ * They are components of this module, not re-exports: vinext's own bundler
++ * binds an import of a re-export to the module that defines it, which would
++ * bypass this client module in the published build.
++ */
++export function DefaultForbidden(): React.ReactElement {
++  return <BuiltInForbidden />;
++}
++
++export function DefaultUnauthorized(): React.ReactElement {
++  return <BuiltInUnauthorized />;
++}
++
+ /**
+  * Wrapper that reads the current pathname and passes it to the inner class
+  * component.
+diff --git a/packages/vinext/src/shims/streamed-icons.tsx b/packages/vinext/src/shims/streamed-icons.tsx
+index cf3030c..45f2e42 100644
+--- a/packages/vinext/src/shims/streamed-icons.tsx
++++ b/packages/vinext/src/shims/streamed-icons.tsx
+@@ -2,6 +2,7 @@
+ 
+ import { useLayoutEffect, type ReactElement } from "react";
+ import { createInlineScriptTag } from "../server/html.js";
++import { useMetadataPlacement } from "./caught-not-found-boundaries.js";
+ import { renderMetadataElementsToHtml } from "./metadata-html.js";
+ 
+ const STREAMED_ICON_ATTRIBUTE = "data-vinext-streamed-icon";
+@@ -56,8 +57,14 @@ export function StreamedIconsInsertion({ metadataKey }: { metadataKey: string })
+ const REINSERT_STREAMED_ICONS_SCRIPT = `document.querySelectorAll('body link[rel="icon"], body link[rel="apple-touch-icon"]').forEach(el => document.head.appendChild(el));const a='data-vinext-streamed-icon',o=el=>{const m=el.getAttribute(a),i=m.lastIndexOf(':');return Number(m.slice(i+1))};[...document.querySelectorAll('link['+a+']')].sort((l,r)=>o(l)-o(r)).forEach(el=>document.head.appendChild(el))`;
+ 
+ /**
+- * Metadata streamed into the body, as parser-inserted markup in a hidden host,
+- * followed by the script that moves its icons into the head before hydration.
++ * Metadata streamed into the body, as parser-inserted markup in a hidden host.
++ * Metadata with icons, which has a key, is followed by the script that moves
++ * them into the head before hydration.
++ *
++ * With `hoistsTags`, React renders a document's tags instead, so it puts those
++ * ready with the shell in the head, as in Next.js, and only later ones stay in
++ * the body. The host keeps the icons, which the script orders in the head, and
++ * the tags that `useMetadataPlacement` leaves in the body.
+  *
+  * The tags arrive as React elements and are serialized here, where they
+  * render. Serialized on the server, their markup would also reach the inline
+@@ -68,23 +75,37 @@ export function StreamedMetadata({
+   tags,
+   metadataKey,
+   scriptNonce,
++  hoistsTags = false,
+ }: {
+   tags: readonly ReactElement[];
+   metadataKey: string;
+   scriptNonce?: string;
++  hoistsTags?: boolean;
+ }) {
++  const { titleInBody, titleInHead, othersInHead } = useMetadataPlacement(hoistsTags);
++  const isIcon = (tag: ReactElement): boolean =>
++    typeof Reflect.get(tag.props as object, STREAMED_ICON_ATTRIBUTE) === "string";
++  const hostTags = tags.filter((tag) =>
++    tag.type === "title" ? titleInBody : !othersInHead || isIcon(tag),
++  );
+   return (
+     <>
+-      <div
+-        hidden
+-        suppressHydrationWarning
+-        dangerouslySetInnerHTML={{
+-          __html:
+-            renderMetadataElementsToHtml(tags) +
+-            createInlineScriptTag(REINSERT_STREAMED_ICONS_SCRIPT, scriptNonce),
+-        }}
+-      />
++      {!hoistsTags || hostTags.length > 0 ? (
++        <div
++          hidden
++          suppressHydrationWarning
++          dangerouslySetInnerHTML={{
++            __html:
++              renderMetadataElementsToHtml(hostTags) +
++              (metadataKey
++                ? createInlineScriptTag(REINSERT_STREAMED_ICONS_SCRIPT, scriptNonce)
++                : ""),
++          }}
++        />
++      ) : null}
++      {/* Also removes the icons the previous page left in the head. */}
+       <StreamedIconsInsertion metadataKey={metadataKey} />
++      {tags.filter((tag) => (tag.type === "title" ? titleInHead : othersInHead && !isIcon(tag)))}
+     </>
+   );
+ }
+diff --git a/packages/vinext/src/shims/unified-request-context.ts b/packages/vinext/src/shims/unified-request-context.ts
+index 41ddd78..725cfe0 100644
+--- a/packages/vinext/src/shims/unified-request-context.ts
++++ b/packages/vinext/src/shims/unified-request-context.ts
+@@ -340,7 +340,7 @@ export function requiresResponseCloseTracking(ctx: UnifiedRequestContext): boole
+  * or cancellation. Skipped only when the body is marked fully buffered (see
+  * `markFullyBufferedBody`) and nothing is currently registered — that lets
+  * the runtime send it with an accurate `Content-Length` instead of chunked
+- * transfer encoding.
++ * transfer encoding. A callback registered after that starts at once.
+  */
+ export function closeAfterResponseWithBody(
+   response: Response,
+@@ -357,6 +357,9 @@ export function closeAfterResponseWithBody(
+   if (isFullyBufferedBody(response) && !requiresResponseCloseTracking(ctx)) {
+     // The body is complete, so the render is done with its fetches.
+     releaseFetchDedupeEntries(ctx);
++    // Nothing observes the body closing, so close now, as above: middleware can
++    // still call after() in the work it passed to `event.waitUntil()`.
++    queueMicrotask(() => void closeAfterResponse(ctx));
+     return response;
+   }
+ 
+diff --git a/tests/after-response-close-worker.test.ts b/tests/after-response-close-worker.test.ts
+index 19a0707..0dbc0b3 100644
+--- a/tests/after-response-close-worker.test.ts
++++ b/tests/after-response-close-worker.test.ts
+@@ -1,12 +1,12 @@
+ /**
+  * Metadata file convention responses (robots(), sitemap(), manifest(),
+- * static icons) serialize their body to a string or byte array with no
+- * producer left, so `closeAfterResponseWithBody()` marks them
+- * (`markFullyBufferedBody`) and skips the close-tracking wrap when no
+- * `after()` work is pending — letting the runtime send an accurate
+- * `Content-Length` instead of chunked transfer encoding. Hand-written Route
+- * Handler responses are not marked, since they may be `new Response(stream)`
+- * still producing, and keep close tracking.
++ * static icons) serialize their body to a string or byte array, and App pages
++ * read from the cache are stored whole. With no producer left, they are marked
++ * (`markFullyBufferedBody`) and `closeAfterResponseWithBody()` skips the
++ * close-tracking wrap when no `after()` work is pending — letting the runtime
++ * send an accurate `Content-Length` instead of chunked transfer encoding.
++ * Hand-written Route Handler responses are not marked, since they may be
++ * `new Response(stream)` still producing, and keep close tracking.
+  *
+  * Runs inside the actual Cloudflare Workers runtime (via wrangler's workerd):
+  * `Content-Length` is a wire-level artifact of the runtime's own
+@@ -23,6 +23,7 @@ import vinext from "../packages/vinext/src/index.js";
+ import {
+   APP_FIXTURE_DIR,
+   createIsolatedFixture,
++  fetchRsc,
+   startWorkerdWorker,
+   type WorkerdWorker,
+   removeIsolatedFixture,
+@@ -206,6 +207,30 @@ export const config = { matcher: ["/robots.txt"] };
+     expect(Number(contentLength)).toBe(expectedLength);
+   });
+ 
++  it("preserves Content-Length on an App page read from the cache", async () => {
++    // The page's RSC payload: wrangler's dev proxy passes every HTML response
++    // through HTMLRewriter, which drops its Content-Length.
++    const fetchPage = async () => {
++      const res = await fetchRsc(baseUrl, "/revalidate-test", {
++        headers: { "accept-encoding": "identity" },
++      });
++      return {
++        body: await res.text(),
++        cache: res.headers.get("x-vinext-cache"),
++        contentLength: res.headers.get("content-length"),
++      };
++    };
++    let page = await fetchPage();
++    // The render's own response can finish before its cache write does.
++    await waitForCondition(async () => {
++      if (page.cache === "HIT") return true;
++      page = await fetchPage();
++      return page.cache === "HIT";
++    });
++
++    expect(page.contentLength).toBe(String(new TextEncoder().encode(page.body).byteLength));
++  });
++
+   it("leaves a hand-written Route Handler response chunked (arbitrary bodies keep close tracking)", async () => {
+     const res = await fetch(`${baseUrl}/api/get-only`, {
+       headers: { "accept-encoding": "identity" },
+diff --git a/tests/app-flight-framing-production.test.ts b/tests/app-flight-framing-production.test.ts
+index aae19e9..a70f247 100644
+--- a/tests/app-flight-framing-production.test.ts
++++ b/tests/app-flight-framing-production.test.ts
+@@ -1,5 +1,8 @@
+ import fs from "node:fs";
+ import path from "node:path";
++import { pathToFileURL } from "node:url";
++import v8 from "node:v8";
++import vm from "node:vm";
+ import { createBuilder } from "vite";
+ import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
+ import vinext from "../packages/vinext/src/index.js";
+@@ -56,6 +59,79 @@ describe("App Router production Flight framing", () => {
+     removeIsolatedFixtureSync(fixtureDir);
+   });
+ 
++  it("names the built-in 401 and 403 pages instead of carrying their markup", async () => {
++    // The app has no forbidden or unauthorized file, so the built-in pages are
++    // the root fallbacks of every route.
++    const flightResponse = await fetchRsc(baseUrl, "/");
++    expect(flightResponse.status).toBe(200);
++    const flight = await flightResponse.text();
++    expect(flight).toContain('"DefaultForbidden"');
++    expect(flight).toContain('"DefaultUnauthorized"');
++
++    const response = await fetch(new URL("/", baseUrl));
++    expect(response.status).toBe(200);
++    for (const payload of [flight, await response.text()]) {
++      expect(payload).not.toContain("This page could not be accessed.");
++      expect(payload).not.toContain("You're not authorized to access this page.");
++    }
++  });
++
++  it("drops the Flight bytes it has embedded while the page still streams", async () => {
++    const { handleSsr } = (await import(
++      pathToFileURL(path.join(fixtureDir, "dist/server/ssr/index.js")).href
++    )) as typeof import("../packages/vinext/src/server/app-ssr-entry.js");
++    v8.setFlagsFromString("--expose-gc");
++    const gc = vm.runInNewContext("gc") as () => void;
++
++    // The copy of the payload the document embeds, which nothing captures for
++    // the cache. Any text does: only the browser decodes it.
++    const chunks = Array.from({ length: 8 }, (_, index) =>
++      new TextEncoder().encode(`embedded-${index};`),
++    );
++    // The suspended read loop may still hold the last chunk it read.
++    const embedded = chunks.slice(0, -1).map((chunk) => new WeakRef(chunk));
++    let sideController!: ReadableStreamDefaultController<Uint8Array>;
++    const sideStream = new ReadableStream<Uint8Array>({
++      start(controller) {
++        sideController = controller;
++        for (const chunk of chunks.splice(0)) controller.enqueue(chunk);
++      },
++    });
++    const flightResponse = await fetchRsc(baseUrl, "/streaming");
++    expect(flightResponse.status).toBe(200);
++    const { htmlStream } = await handleSsr(
++      flightResponse.body!,
++      { pathname: "/streaming", searchParams: new URLSearchParams(), params: {} },
++      undefined,
++      { sideStream },
++    );
++
++    const reader = htmlStream.getReader();
++    const decoder = new TextDecoder();
++    let html = "";
++    const readUntil = async (text: string) => {
++      while (!html.includes(text)) {
++        const { done, value } = await reader.read();
++        if (done) throw new Error(`The document ended without ${text}`);
++        html += decoder.decode(value, { stream: true });
++      }
++    };
++    await readUntil("embedded-7;");
++    const countHeld = () => embedded.filter((chunk) => chunk.deref() !== undefined).length;
++    for (let round = 0; round < 5 && countHeld() > 0; round++) {
++      await new Promise((resolve) => setImmediate(resolve));
++      gc();
++    }
++    expect(countHeld()).toBe(0);
++    expect(html).not.toContain("<p>late</p>");
++
++    // The production server runs in this process.
++    (globalThis as { __finishStreamingPage?: () => void }).__finishStreamingPage!();
++    sideController.close();
++    await readUntil("</html>");
++    expect(html).toContain("<p>late</p>");
++  });
++
+   it("keeps long user text that resembles preload hints inert", async () => {
+     const length = 1_100;
+     const firstMarker = `FIRST-${"a".repeat(length - 6)}`;
+diff --git a/tests/app-page-cache.test.ts b/tests/app-page-cache.test.ts
+index ccdccc6..e048add 100644
+--- a/tests/app-page-cache.test.ts
++++ b/tests/app-page-cache.test.ts
+@@ -40,6 +40,7 @@ import {
+   renderClientTraceMetadataTags,
+ } from "../packages/vinext/src/server/client-trace-metadata.js";
+ import { markFrameworkLinkHeaders } from "../packages/vinext/src/server/app-response-header-provenance.js";
++import { isFullyBufferedBody } from "../packages/vinext/src/server/fully-buffered-response.js";
+ import { finalizeAppRscResponse } from "../packages/vinext/src/server/app-rsc-response-finalizer.js";
+ import { buildAppPageRscResponse } from "../packages/vinext/src/server/app-page-response.js";
+ import {
+@@ -166,6 +167,34 @@ describe("app page cache helpers", () => {
+     expect(await rscResponse?.arrayBuffer()).toEqual(rscData);
+   });
+ 
++  it.each(["HIT", "STALE"] as const)(
++    "marks a %s response as fully buffered, so nothing wraps its stored body",
++    (cacheState) => {
++      const cachedValue = buildCachedAppPageValue(
++        "<h1>cached</h1>",
++        new TextEncoder().encode("flight").buffer,
++      );
++      for (const isRscRequest of [false, true]) {
++        const response = buildAppPageCachedResponse(cachedValue, {
++          cacheState,
++          isRscRequest,
++          revalidateSeconds: 60,
++        });
++        expect(response && isFullyBufferedBody(response)).toBe(true);
++      }
++    },
++  );
++
++  it("leaves a stored redirect's empty document unmarked", () => {
++    // It writes no chunk, so its response start must not be traced up front.
++    const response = buildAppPageCachedResponse(
++      { ...buildCachedAppPageValue(""), headers: { location: "/target" }, status: 307 },
++      { cacheState: "HIT", isRscRequest: false, revalidateSeconds: 60 },
++    );
++    expect(response?.status).toBe(307);
++    expect(response && isFullyBufferedBody(response)).toBe(false);
++  });
++
+   it("replays the entry's client stale time on cache hits", async () => {
+     // The claim was resolved by the render that produced these bytes and
+     // persisted onto the entry. Replaying it is what keeps a warm hit from
+diff --git a/tests/app-page-dispatch.test.ts b/tests/app-page-dispatch.test.ts
+index 05a4294..bd148c6 100644
+--- a/tests/app-page-dispatch.test.ts
++++ b/tests/app-page-dispatch.test.ts
+@@ -4,6 +4,8 @@ import React from "react";
+ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
+ import { AppElementsWire } from "../packages/vinext/src/server/app-elements.js";
+ import { dispatchAppPage } from "../packages/vinext/src/server/app-page-dispatch.js";
++import { isFullyBufferedBody } from "../packages/vinext/src/server/fully-buffered-response.js";
++import { frameworkTracer } from "../packages/vinext/src/server/tracer.js";
+ import { renderAppPageHttpAccessFallback } from "../packages/vinext/src/server/app-page-boundary-render.js";
+ import { resolveAppPageInterceptSegmentConfig } from "../packages/vinext/src/server/app-page-intercept-segment-config.js";
+ import {
+@@ -1516,6 +1518,47 @@ describe("app page dispatch", () => {
+     await expect(response.text()).resolves.toBe("<html>cached</html>");
+   });
+ 
++  it("hands a cached page on as fully buffered, and a rendered one as a stream", async () => {
++    const cached = await dispatchAppPage(
++      createDispatchOptions({
++        isProduction: true,
++        isrGet: vi.fn(async () =>
++          buildISRCacheEntry(buildCachedAppPageValue("<html>cached</html>")),
++        ),
++        revalidateSeconds: 60,
++      }).options,
++    );
++    expect(cached.headers.get("x-vinext-cache")).toBe("HIT");
++    expect(isFullyBufferedBody(cached)).toBe(true);
++    await expect(cached.text()).resolves.toBe("<html>cached</html>");
++
++    const rendered = await dispatchAppPage(createDispatchOptions().options);
++    expect(isFullyBufferedBody(rendered)).toBe(false);
++    await expect(rendered.text()).resolves.toBe("<html>page</html>");
++  });
++
++  it("records the start of a cached page's response", async () => {
++    const trace = vi.spyOn(frameworkTracer, "trace");
++    try {
++      const response = await dispatchAppPage(
++        createDispatchOptions({
++          isProduction: true,
++          isrGet: vi.fn(async () =>
++            buildISRCacheEntry(buildCachedAppPageValue("<html>cached</html>")),
++          ),
++          revalidateSeconds: 60,
++        }).options,
++      );
++      expect(response.headers.get("x-vinext-cache")).toBe("HIT");
++      await expect(response.text()).resolves.toBe("<html>cached</html>");
++      expect(
++        trace.mock.calls.filter(([{ type }]) => type === "NextNodeServer.startResponse"),
++      ).toHaveLength(1);
++    } finally {
++      trace.mockRestore();
++    }
++  });
++
+   it("sends the request's navigation params and path on a cached RSC hit", async () => {
+     const { options } = createDispatchOptions({
+       async buildPageElement() {
+diff --git a/tests/app-page-route-wiring.test.ts b/tests/app-page-route-wiring.test.ts
+index ecd05e6..d1b3c77 100644
+--- a/tests/app-page-route-wiring.test.ts
++++ b/tests/app-page-route-wiring.test.ts
+@@ -23,6 +23,7 @@ import {
+   APP_ROUTE_HEAD_ID_PREFIX,
+   APP_SOURCE_PAGE_SEGMENTS_KEY,
+   APP_STATIC_SIBLINGS_KEY,
++  APP_STREAMING_METADATA_BODY_ID_PREFIX,
+   AppElementsWire,
+   APP_SLOT_BINDINGS_KEY,
+   APP_UNMATCHED_SLOT_WIRE_VALUE,
+@@ -48,6 +49,10 @@ import {
+   APP_RSC_RENDER_MODE_PREFETCH_LOADING_SHELL,
+ } from "../packages/vinext/src/server/app-rsc-render-mode.js";
+ import { makeThenableParams } from "../packages/vinext/src/shims/thenable-params.js";
++import {
++  withCaughtNotFoundBoundaries,
++  type CaughtNotFoundBoundaries,
++} from "../packages/vinext/src/shims/caught-not-found-boundaries.js";
+ import {
+   createMountedSlotToken,
+   normalizeMountedSlotsHeader,
+@@ -346,33 +351,27 @@ async function renderRouteDocument(
+   elements: AppElements,
+   routeId: string,
+   onError?: (error: unknown) => void,
++  caught?: CaughtNotFoundBoundaries,
+ ): Promise<string> {
+   const { ElementsContext, Slot } = await import("../packages/vinext/src/shims/slot.js");
+   // Match production Flight serialization, which starts the flat page and
+   // route entries concurrently before the decoded route tree is rendered.
+   const pageEntry = Object.entries(elements).find(([key]) => key.startsWith("page:"))?.[1];
+-  return renderHtml(
++  const document = createElement(
++    "html",
++    null,
++    createElement("head"),
+     createElement(
+-      "html",
++      "body",
+       null,
+-      createElement("head"),
+       createElement(
+-        "body",
+-        null,
+-        createElement(
+-          ElementsContext.Provider,
+-          { value: elements },
+-          createElement(
+-            Fragment,
+-            null,
+-            pageEntry as ReactNode,
+-            createElement(Slot, { id: routeId }),
+-          ),
+-        ),
++        ElementsContext.Provider,
++        { value: elements },
++        createElement(Fragment, null, pageEntry as ReactNode, createElement(Slot, { id: routeId })),
+       ),
+     ),
+-    onError,
+   );
++  return renderHtml(caught ? withCaughtNotFoundBoundaries(caught, document) : document, onError);
+ }
+ 
+ function readDocumentSection(html: string, tagName: "head" | "body"): string {
+@@ -485,6 +484,9 @@ function PageProbe() {
+ }
+ 
+ async function generatePageMetadata() {
++  // Slow, as upstream's fixtures are: React hoists metadata that is ready with
++  // the shell into the head.
++  await new Promise((resolve) => setTimeout(resolve, 50));
+   return {
+     title: "generated page",
+     alternates: {
+@@ -501,6 +503,7 @@ async function buildGeneratedMetadataRouteElements(
+   serveStreamingMetadata?: boolean,
+   options: {
+     generateMetadata?: () => Promise<Record<string, unknown>>;
++    page?: () => ReactNode | Promise<ReactNode>;
+     placeStreamedMetadataInHead?: boolean;
+   } = {},
+ ): Promise<AppElements> {
+@@ -514,7 +517,7 @@ async function buildGeneratedMetadataRouteElements(
+       notFound: null,
+       notFounds: [null],
+       page: {
+-        default: PageProbe,
++        default: options.page ?? PageProbe,
+         generateMetadata: options.generateMetadata ?? generatePageMetadata,
+       },
+       params: [],
+@@ -720,14 +723,126 @@ describe("app page route wiring helpers", () => {
+ 
+     expect(head).not.toContain("<title>generated page</title>");
+     expect(head).not.toContain('rel="canonical"');
+-    expect(head).not.toContain('hreflang="en-US"');
++    expect(head).not.toContain('hrefLang="en-US"');
+     expect(head).not.toContain('name="robots"');
+     expect(body).toContain("<title>generated page</title>");
+     expect(body).toContain('rel="canonical" href="https://example.com/generated"');
+-    expect(body).toContain('href="https://example.com/en/generated" hreflang="en-US"');
++    expect(body).toContain('hrefLang="en-US" href="https://example.com/en/generated"');
+     expect(body).toContain('name="robots" content="noindex, nofollow"');
+   });
+ 
++  it("puts generated metadata that is ready with the shell in the head", async () => {
++    // Like Next.js, which renders the tags inside a Suspense boundary: React
++    // hoists those rendered before the shell flushes, and nothing is left to
++    // reveal later.
++    // https://github.com/vercel/next.js/blob/canary/packages/next/src/lib/metadata/metadata.tsx
++    const elements = await buildGeneratedMetadataRouteElements("HeadlessChrome", undefined, true, {
++      async generateMetadata() {
++        return {
++          title: "ready metadata",
++          alternates: { canonical: "https://example.com/ready" },
++        };
++      },
++      async page() {
++        await new Promise((resolve) => setTimeout(resolve, 50));
++        return createElement("main", null, "Slower page");
++      },
++    });
++    const html = await renderRouteDocument(elements, "route:/generated");
++    const head = readDocumentSection(html, "head");
++    const body = readDocumentSection(html, "body");
++
++    expect(head).toContain("<title>ready metadata</title>");
++    expect(head).toContain('rel="canonical" href="https://example.com/ready"');
++    expect(body).toContain("Slower page");
++    expect(body).not.toContain("<title>");
++    expect(body).not.toContain("$RC");
++  });
++
++  // Next.js mounts such a route in the browser, where the boundary's title,
++  // mounted below the metadata's, names the document. React's own orders here
++  // give the metadata's instead: it writes it first, and hydrates it last.
++  it.each([
++    { status: 403, id: "page:403", title: "403: This page could not be accessed." },
++    { status: 404, id: "page", title: "404: This page could not be found." },
++    { status: 401, id: "page:401", title: "401: You're not authorized to access this page." },
++  ])(
++    "keeps the metadata's title behind the built-in $status page's when the document renders it caught",
++    async ({ id, title }) => {
++      for (const ready of [true, false]) {
++        const elements = await buildGeneratedMetadataRouteElements(
++          "HeadlessChrome",
++          undefined,
++          true,
++          {
++            async generateMetadata() {
++              if (!ready) await new Promise((resolve) => setTimeout(resolve, 50));
++              return {
++                title: "denied metadata",
++                alternates: { canonical: "https://example.com/denied" },
++              };
++            },
++            async page() {
++              if (ready) await new Promise((resolve) => setTimeout(resolve, 50));
++              return createElement("main", null, "Page");
++            },
++          },
++        );
++        const html = await renderRouteDocument(elements, "route:/generated", undefined, {
++          ids: new Set([id]),
++          rendered: new Set<string>(),
++        });
++        const head = readDocumentSection(html, "head").replaceAll("&#x27;", "'");
++
++        expect(head.match(/<title>[^<]*<\/title>/g)).toEqual([`<title>${title}</title>`]);
++        // As inert markup, which the browser takes over once it knows whether
++        // the metadata came before the route mounted.
++        expect(readDocumentSection(html, "body").match(/.{15}<title>[^<]*<\/title>/g)).toEqual([
++          '<div hidden=""><title>denied metadata</title>',
++        ]);
++        // The other tags don't compete with the boundary's.
++        expect(head.includes('rel="canonical" href="https://example.com/denied"')).toBe(ready);
++      }
++    },
++  );
++
++  it("places streamed metadata ahead of the layouts", () => {
++    // As in Next.js, a document's generated title comes before one that the
++    // page renders itself, and the first title names the tab.
++    const elements = buildAppPageElements({
++      element: createElement(PageProbe),
++      makeThenableParams,
++      matchedParams: {},
++      metadataPlacement: "body",
++      resolveHead: createResolvedHead,
++      route: {
++        error: null,
++        errors: [null],
++        layoutTreePositions: [0],
++        layouts: [{ default: RootLayout }],
++        loading: null,
++        notFound: null,
++        notFounds: [null],
++        routeSegments: ["dashboard"],
++        templateTreePositions: [],
++        templates: [],
++      },
++      routePath: "/dashboard",
++      rootNotFoundModule: null,
++    });
++    const slotIds: unknown[] = [];
++    findElement(elements["route:/dashboard"], (element) => {
++      if (getElementTypeName(element.type) === "Slot") slotIds.push(element.props.id);
++      return false;
++    });
++
++    expect(slotIds.slice(0, 3)).toEqual([
++      `${APP_ROUTE_HEAD_ID_PREFIX}route:/dashboard`,
++      `${APP_STREAMING_METADATA_BODY_ID_PREFIX}route:/dashboard`,
++      "layout:/",
++    ]);
++  });
++
+   it("renders generated metadata in the head for configured html-limited bots", async () => {
+     // Ported from Next.js: test/e2e/app-dir/metadata-streaming/metadata-streaming-customized-rule.test.ts
+     // https://github.com/vercel/next.js/blob/canary/test/e2e/app-dir/metadata-streaming/metadata-streaming-customized-rule.test.ts
+diff --git a/tests/app-ssr-stream.test.ts b/tests/app-ssr-stream.test.ts
+index 76b9ea0..b5e37b6 100644
+--- a/tests/app-ssr-stream.test.ts
++++ b/tests/app-ssr-stream.test.ts
+@@ -215,6 +215,85 @@ describe("createRscEmbedTransform raw buffer (#981)", () => {
+     expect(transform.replay()).toBeNull();
+   });
+ 
++  it("releases the bytes nothing captures once replays end", async () => {
++    let streamController!: ReadableStreamDefaultController<Uint8Array>;
++    const stream = new ReadableStream<Uint8Array>({
++      start(controller) {
++        streamController = controller;
++        controller.enqueue(new TextEncoder().encode("first"));
++      },
++    });
++    const transform = createRscEmbedTransform(stream);
++
++    await new Promise((resolve) => setTimeout(resolve, 0));
++    const replayed = transform.replay();
++    transform.endReplays();
++    streamController.enqueue(new TextEncoder().encode("second"));
++    streamController.close();
++
++    // A replay under way still reads to the end, and so does the embed.
++    expect(await new Response(replayed).text()).toBe("firstsecond");
++    expect(text(await transform.finalize())).toContain('.rsc.push("firstsecond")');
++    expect(transform.replay()).toBeNull();
++    // The cache stores the raw buffer, so it's refused rather than truncated.
++    await expect(transform.getRawBuffer()).rejects.toThrow("bytes were released");
++  });
++
++  it("captures the whole stream when replays end before it does", async () => {
++    let streamController!: ReadableStreamDefaultController<Uint8Array>;
++    const stream = new ReadableStream<Uint8Array>({
++      start(controller) {
++        streamController = controller;
++        controller.enqueue(new TextEncoder().encode("first"));
++      },
++    });
++    const transform = createRscEmbedTransform(stream, { mirrorNextFlight: () => false });
++    const rawBuffer = transform.getRawBuffer();
++
++    await new Promise((resolve) => setTimeout(resolve, 0));
++    transform.endReplays();
++    streamController.enqueue(new TextEncoder().encode("second"));
++    streamController.close();
++
++    expect(new TextDecoder().decode(await rawBuffer)).toBe("firstsecond");
++    expect(transform.replay()).toBeNull();
++  });
++
++  it("keeps the bytes for a mirror that may still start until the stream ends", async () => {
++    const render = async (mirrors: boolean) => {
++      let streamController!: ReadableStreamDefaultController<Uint8Array>;
++      const stream = new ReadableStream<Uint8Array>({
++        start(controller) {
++          streamController = controller;
++          controller.enqueue(new TextEncoder().encode("first"));
++        },
++      });
++      let mirror = false;
++      const transform = createRscEmbedTransform(stream, { mirrorNextFlight: () => mirror });
++      await new Promise((resolve) => setTimeout(resolve, 0));
++      transform.endReplays();
++      expect(text(transform.flush())).not.toContain("self.__next_f");
++      mirror = mirrors;
++      streamController.enqueue(new TextEncoder().encode("second"));
++      streamController.close();
++      await new Promise((resolve) => setTimeout(resolve, 0));
++      const isReleased = transform.replay() === null;
++      return { isReleased, scripts: text(await transform.finalize()) };
++    };
++
++    const mirrored = await render(true);
++    expect(mirrored.isReleased).toBe(false);
++    const firstIndex = mirrored.scripts.indexOf('self.__next_f.push([1,"first"])');
++    expect(firstIndex).toBeGreaterThan(-1);
++    expect(mirrored.scripts.indexOf('self.__next_f.push([1,"second"])')).toBeGreaterThan(
++      firstIndex,
++    );
++
++    const unmirrored = await render(false);
++    expect(unmirrored.isReleased).toBe(true);
++    expect(unmirrored.scripts).not.toContain("self.__next_f");
++  });
++
+   it("starts mirroring mid-stream once asked, replaying the chunks already embedded", async () => {
+     let streamController!: ReadableStreamDefaultController<Uint8Array>;
+     const stream = new ReadableStream<Uint8Array>({
+diff --git a/tests/e2e/app-router/metadata.spec.ts b/tests/e2e/app-router/metadata.spec.ts
+index 3ab3753..343350d 100644
+--- a/tests/e2e/app-router/metadata.spec.ts
++++ b/tests/e2e/app-router/metadata.spec.ts
+@@ -108,28 +108,44 @@ test.describe("Dynamic Metadata (generateMetadata)", () => {
+       .toBe(0);
+   });
+ 
+-  test("generateMetadata keeps streamed metadata in body after hydration", async ({ page }) => {
++  // React hoists the tags into the head when they are ready with the shell, so
++  // where they land depends on timing, but hydration never adds a second copy.
++  test("generateMetadata renders each tag once after hydration", async ({ page }) => {
+     await page.goto(`${BASE}/metadata-dynamic-test`);
+     await waitForAppRouterHydration(page);
+ 
+     await expect(page).toHaveTitle("Dynamic Metadata Page");
+-    await expect(page.locator("head title")).toHaveCount(0);
+-    await expect(page.locator("body title")).toHaveCount(1);
+-    await expect(page.locator('body link[rel="canonical"]')).toHaveAttribute(
++    await expect(page.locator("title")).toHaveCount(1);
++    await expect(page.locator('link[rel="canonical"]')).toHaveCount(1);
++    await expect(page.locator('link[rel="canonical"]')).toHaveAttribute(
+       "href",
+       "https://example.com/metadata-dynamic-test",
+     );
+-    await expect(page.locator('body link[rel="alternate"][hreflang="en-US"]')).toHaveAttribute(
++    await expect(page.locator('link[rel="alternate"][hreflang="en-US"]')).toHaveCount(1);
++    await expect(page.locator('link[rel="alternate"][hreflang="en-US"]')).toHaveAttribute(
+       "href",
+       "https://example.com/en/metadata-dynamic-test",
+     );
+-    await expect(page.locator('body meta[name="robots"]')).toHaveAttribute(
++    await expect(page.locator('meta[name="robots"]')).toHaveCount(1);
++    await expect(page.locator('meta[name="robots"]')).toHaveAttribute(
+       "content",
+       "noindex, nofollow",
+     );
+-    await expect(page.locator('head link[rel="canonical"]')).toHaveCount(0);
+-    await expect(page.locator('head link[rel="alternate"][hreflang="en-US"]')).toHaveCount(0);
+-    await expect(page.locator('head meta[name="robots"]')).toHaveCount(0);
++  });
++
++  // Next.js reference: test/e2e/app-dir/metadata-streaming/metadata-streaming.test.ts
++  // https://github.com/vercel/next.js/blob/v16.2.7/test/e2e/app-dir/metadata-streaming/metadata-streaming.test.ts
++  test("slow generateMetadata keeps streamed metadata in body after hydration", async ({
++    page,
++  }) => {
++    await page.goto(`${BASE}/metadata-streaming-timing`);
++    await waitForAppRouterHydration(page);
++
++    await expect(page).toHaveTitle("Delayed streaming metadata");
++    await expect(page.locator("head title")).toHaveCount(0);
++    await expect(page.locator("body title")).toHaveCount(1);
++    await expect(page.locator('head meta[name="description"]')).toHaveCount(0);
++    await expect(page.locator('body meta[name="description"]')).toHaveCount(1);
+   });
+ });
+ 
+diff --git a/tests/e2e/app-with-src/builtin-access-fallbacks.spec.ts b/tests/e2e/app-with-src/builtin-access-fallbacks.spec.ts
+index a9637eb..20bf654 100644
+--- a/tests/e2e/app-with-src/builtin-access-fallbacks.spec.ts
++++ b/tests/e2e/app-with-src/builtin-access-fallbacks.spec.ts
+@@ -14,6 +14,7 @@ const BASE = "http://localhost:4181";
+ 
+ const FORBIDDEN = { status: 403, message: "This page could not be accessed." };
+ const UNAUTHORIZED = { status: 401, message: "You're not authorized to access this page." };
++const NOT_FOUND = { status: 404, message: "This page could not be found." };
+ 
+ const CASES = [
+   {
+@@ -99,6 +100,99 @@ test.describe("built-in forbidden and unauthorized pages", () => {
+     });
+   }
+ 
++  // The document renders the built-in page beside the layout's slot, along with
++  // the title the page's generateMetadata() returned. Next.js mounts both in
++  // the browser, where the built-in page's title wins over metadata that has
++  // arrived by then, and later metadata's wins over the built-in page's.
++  // Observed in Next.js 16.2.7.
++  for (const { status, message } of [FORBIDDEN, NOT_FOUND, UNAUTHORIZED]) {
++    const title = `${status}: ${message}`;
++
++    for (const metadata of ["ready", "delayed"]) {
++      test(`names a page beside a slot by the built-in ${status} page on load with ${metadata} metadata`, async ({
++        page,
++      }) => {
++        await page.addInitScript(() => {
++          const titles: string[] = [];
++          Object.assign(window, { __titles: titles });
++          new MutationObserver(() => {
++            if (document.title && titles.at(-1) !== document.title) titles.push(document.title);
++          }).observe(document, { childList: true, subtree: true, characterData: true });
++        });
++        const response = await page.goto(`${BASE}/builtin-access/slots/${metadata}/${status}`);
++        expect(response?.status()).toBe(status);
++        await waitForAppRouterHydration(page);
++        // The metadata's Suspense boundary hydrates after the root.
++        await page.waitForTimeout(500);
++        expect(await page.evaluate(() => Reflect.get(window, "__titles"))).toEqual([title]);
++        await expect(page.locator('meta[name="description"]')).toHaveCount(1);
++        await expectBuiltInPage(page, { status, message, inGroup: false });
++      });
++    }
++
++    test(`names a page beside a slot by the built-in ${status} page on navigation`, async ({
++      page,
++    }) => {
++      await page.goto(`${BASE}/builtin-access`);
++      await waitForAppRouterHydration(page);
++      await page.locator(`#navigate-slots-${status}`).click();
++      await expect(page).toHaveURL(`${BASE}/builtin-access/slots/ready/${status}`);
++      await expectBuiltInPage(page, { status, message, inGroup: false });
++    });
++  }
++
++  test("names a page beside a slot by metadata that arrives after the built-in page mounted", async ({
++    page,
++    request,
++  }) => {
++    await request.get(`${BASE}/builtin-access/slots/release`);
++    await page.goto(`${BASE}/builtin-access/slots/held/403`, { waitUntil: "commit" });
++    await waitForAppRouterHydration(page);
++    await expect(page).toHaveTitle(`403: ${FORBIDDEN.message}`);
++    await request.get(`${BASE}/builtin-access/slots/release`);
++    await expect(page).toHaveTitle("Page metadata title");
++    await expect(page.locator("h1")).toHaveText("403");
++  });
++
++  // Metadata that a navigation mounts stays out of the head, where the order of
++  // the titles would depend on when it arrives. Next.js 16.2.7 differs: there,
++  // metadata this late names the document.
++  test("names a page beside a slot by the built-in page on navigation when metadata arrives later", async ({
++    page,
++    request,
++  }) => {
++    await request.get(`${BASE}/builtin-access/slots/release`);
++    await page.goto(`${BASE}/builtin-access`);
++    await waitForAppRouterHydration(page);
++    await page.locator("#navigate-slots-held").click();
++    await expectBuiltInPage(page, { ...FORBIDDEN, inGroup: false });
++    await request.get(`${BASE}/builtin-access/slots/release`);
++    await expect(page.locator('meta[name="description"]')).toHaveCount(1);
++    await expectBuiltInPage(page, { ...FORBIDDEN, inGroup: false });
++  });
++
++  // The title the layout gives a page without its own arrives along with the
++  // signal, and the built-in page's wins, as in Next.js 16.2.7.
++  test("names a page by the built-in 404 page on navigation when its generateMetadata() calls notFound()", async ({
++    page,
++  }) => {
++    await page.goto(`${BASE}/builtin-access`);
++    await waitForAppRouterHydration(page);
++    await page.locator("#navigate-slots-metadata").click();
++    await expect(page.locator("h1.next-error-h1")).toHaveText("404");
++    // The metadata's title could still mount after the built-in page's.
++    await page.waitForTimeout(500);
++    await expectBuiltInPage(page, { ...NOT_FOUND, inGroup: false });
++  });
++
++  test("leaves the built-in pages out of a page that renders neither", async ({ request }) => {
++    const response = await request.get(`${BASE}/builtin-access`);
++    expect(response.status()).toBe(200);
++    const html = await response.text();
++    expect(html).not.toContain(FORBIDDEN.message);
++    expect(html).not.toContain(UNAUTHORIZED.message);
++  });
++
+   test("renders the group page for an allowed id", async ({ page }) => {
+     const response = await page.goto(`${BASE}/group-dynamic/123`);
+     expect(response?.status()).toBe(200);
+diff --git a/tests/error-boundary.test.ts b/tests/error-boundary.test.ts
+index ffd5226..64166e9 100644
+--- a/tests/error-boundary.test.ts
++++ b/tests/error-boundary.test.ts
+@@ -9,6 +9,7 @@
+  * Ported from Next.js: test/e2e/app-dir/error-boundary/error-boundary.test.ts
+  * https://github.com/vercel/next.js/blob/canary/test/e2e/app-dir/error-boundary/error-boundary.test.ts
+  */
++import path from "node:path";
+ import { describe, it, expect, beforeAll, vi } from "vite-plus/test";
+ import React from "react";
+ 
+@@ -752,6 +753,53 @@ describe("UnauthorizedBoundary digest classification", () => {
+   });
+ });
+ 
++// The route wiring takes the built-in 403 and 401 pages from the boundaries'
++// client module, so a payload names them instead of repeating their markup.
++describe("built-in access pages", () => {
++  it.each([
++    { exportName: "DefaultForbidden", text: "403: This page could not be accessed." },
++    { exportName: "DefaultUnauthorized", text: "401: You're not authorized to access this page." },
++  ])("exports $exportName from the boundaries' client module", async ({ exportName, text }) => {
++    const { renderToStaticMarkup } = await import("react-dom/server");
++    const mod = await import("../packages/vinext/src/shims/error-boundary.js");
++    const BuiltInPage = Reflect.get(mod, exportName) as React.ComponentType;
++
++    const html = renderToStaticMarkup(React.createElement(BuiltInPage));
++
++    expect(html.replaceAll("&#x27;", "'")).toContain(`<title>${text}</title>`);
++  });
++
++  // Apps run the packed build, where a re-export of the built-in pages would
++  // link the route wiring to their own, server modules. Tests of the source
++  // can't tell: Vite keeps the import of the client module.
++  it("reach the route wiring through the client module in the packed build", async () => {
++    const { build } = await import("vite-plus/pack");
++    const { default: packageConfig } = await import("../packages/vinext/vite.config.js");
++    const packConfig = packageConfig.pack;
++    if (!packConfig || Array.isArray(packConfig)) throw new Error("Expected one pack config");
++    const { bundles } = await build({
++      ...packConfig,
++      clean: false,
++      config: false,
++      copy: [],
++      cwd: path.resolve(import.meta.dirname, "../packages/vinext"),
++      dts: false,
++      entry: ["src/server/app-page-route-wiring.tsx"],
++      logLevel: "silent",
++      write: false,
++    });
++    const wiring = bundles
++      .flatMap(({ chunks }) => chunks)
++      .find(({ fileName }) => fileName === "app-page-route-wiring.js");
++
++    expect(wiring).toHaveProperty("imports");
++    const imports: unknown = wiring && Reflect.get(wiring, "imports");
++    expect(imports).toContain("shims/error-boundary.js");
++    expect(imports).not.toContain("shims/default-forbidden.js");
++    expect(imports).not.toContain("shims/default-unauthorized.js");
++  }, 60_000);
++});
++
+ // Next.js's HTTPAccessFallbackErrorBoundary clears on any visible pathname
+ // change, and its LayoutRouter remounts it when the segment below it changes.
+ // https://github.com/vercel/next.js/blob/canary/packages/next/src/client/components/http-access-fallback/error-boundary.tsx
+diff --git a/tests/features.test.ts b/tests/features.test.ts
+index 93ae9ee..04ec5da 100644
+--- a/tests/features.test.ts
++++ b/tests/features.test.ts
+@@ -3918,11 +3918,12 @@ describe("createAppPageRouteBodyMetadata (body-placement canonical)", () => {
+     expect(html).not.toContain("/icons");
+   });
+ 
+-  it("body placement: includes icon cleanup reconciliation without streamed icons", () => {
++  it("body placement: leaves the icon script out without streamed icons", () => {
+     const node = createAppPageRouteBodyMetadata({ title: "Streamed title" }, "/metadata", "body");
+     const html = renderToStaticMarkup(node as React.ReactElement);
+ 
+-    expect(html).toContain("document.querySelectorAll('body link");
++    expect(html).toContain("<title>Streamed title</title>");
++    expect(html).not.toContain("<script");
+   });
+ 
+   it("body placement: applies the request nonce to the parser-time icon script", () => {
+@@ -3936,6 +3937,41 @@ describe("createAppPageRouteBodyMetadata (body-placement canonical)", () => {
+ 
+     expect(html).toMatch(/<script nonce="test-nonce">[\s\S]*<\/script><\/div>$/);
+   });
++
++  it("body placement: leaves hoisted tags to React, without a host or a script", () => {
++    const node = createAppPageRouteBodyMetadata(
++      { title: "Hoisted title", description: "Hoisted description" },
++      "/metadata",
++      "body",
++      undefined,
++      true,
++    );
++    const html = renderToStaticMarkup(node as React.ReactElement);
++
++    expect(html).toContain("<title>Hoisted title</title>");
++    expect(html).toContain('<meta name="description" content="Hoisted description"/>');
++    expect(html).not.toContain("<div");
++    expect(html).not.toContain("<script");
++  });
++
++  it("body placement: keeps only the icons of hoisted metadata in the host", () => {
++    const node = createAppPageRouteBodyMetadata(
++      { title: "Hoisted title", icons: { icon: "/favicon.ico" } },
++      "/icons",
++      "body",
++      "test-nonce",
++      true,
++    );
++    const html = renderToStaticMarkup(node as React.ReactElement);
++    const host = html.match(/<div hidden[\s\S]*<\/div>/)?.[0];
++
++    expect(host).toMatch(
++      /<link data-vinext-streamed-icon="[^"]+" rel="icon" href="\/favicon\.ico">/,
++    );
++    expect(host).toMatch(/<script nonce="test-nonce">[\s\S]*<\/script><\/div>$/);
++    expect(host).not.toContain("<title>");
++    expect(html).toContain("<title>Hoisted title</title>");
++  });
+ });
+ 
+ // ---------------------------------------------------------------------------
+diff --git a/tests/fetch-cache.test.ts b/tests/fetch-cache.test.ts
+index e738a55..0a978ce 100644
+--- a/tests/fetch-cache.test.ts
++++ b/tests/fetch-cache.test.ts
+@@ -904,7 +904,7 @@ describe("fetch cache shim", () => {
+         const entries = getRequestContext().currentFetchDedupeEntries;
+ 
+         // A fully buffered body with no after() work skips close tracking, so
+-        // the response never reports closing.
++        // the entries go as the response is returned, before it counts as closed.
+         const response = markFullyBufferedBody(new Response("done"));
+         expect(closeAfterResponseWithBody(response, ctx)).toBe(response);
+         expect(ctx.afterContext.responseClosed).toBe(false);
+diff --git a/tests/fixtures/app-basic/app/caught-boundary-title/@sidebar/default.tsx b/tests/fixtures/app-basic/app/caught-boundary-title/@sidebar/default.tsx
+new file mode 100644
+index 0000000..b817863
+--- /dev/null
++++ b/tests/fixtures/app-basic/app/caught-boundary-title/@sidebar/default.tsx
+@@ -0,0 +1,3 @@
++export default function SidebarDefault() {
++  return <aside id="caught-boundary-title-sidebar">Sidebar</aside>;
++}
+diff --git a/tests/fixtures/app-basic/app/caught-boundary-title/[metadata]/page.tsx b/tests/fixtures/app-basic/app/caught-boundary-title/[metadata]/page.tsx
+new file mode 100644
+index 0000000..29bb6a9
+--- /dev/null
++++ b/tests/fixtures/app-basic/app/caught-boundary-title/[metadata]/page.tsx
+@@ -0,0 +1,16 @@
++import { forbidden } from "next/navigation";
++
++type Props = { params: Promise<{ metadata: string }> };
++
++export async function generateMetadata({ params }: Props) {
++  if ((await params).metadata === "slow") {
++    await new Promise((resolve) => setTimeout(resolve, 1000));
++  }
++  return { title: "Page title", description: "Page description" };
++}
++
++export default async function Page() {
++  // Slower than the "ready" metadata, which the document renders with its shell.
++  await new Promise((resolve) => setTimeout(resolve, 100));
++  forbidden();
++}
+diff --git a/tests/fixtures/app-basic/app/caught-boundary-title/forbidden.tsx b/tests/fixtures/app-basic/app/caught-boundary-title/forbidden.tsx
+new file mode 100644
+index 0000000..6b01a2d
+--- /dev/null
++++ b/tests/fixtures/app-basic/app/caught-boundary-title/forbidden.tsx
+@@ -0,0 +1,8 @@
++export default function Forbidden() {
++  return (
++    <>
++      <title>Boundary title</title>
++      <p id="caught-boundary-title-forbidden">Forbidden</p>
++    </>
++  );
++}
+diff --git a/tests/fixtures/app-basic/app/caught-boundary-title/layout.tsx b/tests/fixtures/app-basic/app/caught-boundary-title/layout.tsx
+new file mode 100644
+index 0000000..d088905
+--- /dev/null
++++ b/tests/fixtures/app-basic/app/caught-boundary-title/layout.tsx
+@@ -0,0 +1,19 @@
++/**
++ * Test fixture: a layout with a parallel slot, whose forbidden.tsx renders its
++ * own <title>. The document renders the slot beside the boundary that catches
++ * the page's forbidden(), with the page's generateMetadata() title too.
++ */
++export default function Layout({
++  children,
++  sidebar,
++}: {
++  children: React.ReactNode;
++  sidebar: React.ReactNode;
++}) {
++  return (
++    <div id="caught-boundary-title-layout">
++      {children}
++      {sidebar}
++    </div>
++  );
++}
+diff --git a/tests/fixtures/app-flight-framing/app/streaming/page.tsx b/tests/fixtures/app-flight-framing/app/streaming/page.tsx
+new file mode 100644
+index 0000000..97774a9
+--- /dev/null
++++ b/tests/fixtures/app-flight-framing/app/streaming/page.tsx
+@@ -0,0 +1,24 @@
++import { Suspense } from "react";
++
++type FlightFramingState = typeof globalThis & {
++  __finishStreamingPage?: () => void;
++};
++
++export const dynamic = "force-dynamic";
++
++async function Late() {
++  await new Promise<void>((resolve) => {
++    (globalThis as FlightFramingState).__finishStreamingPage = resolve;
++  });
++  return <p>late</p>;
++}
++
++export default function StreamingPage() {
++  return (
++    <main>
++      <Suspense fallback={<p>waiting</p>}>
++        <Late />
++      </Suspense>
++    </main>
++  );
++}
+diff --git a/tests/fixtures/app-with-src/src/app/builtin-access/page.tsx b/tests/fixtures/app-with-src/src/app/builtin-access/page.tsx
+index 83316c1..3e32cae 100644
+--- a/tests/fixtures/app-with-src/src/app/builtin-access/page.tsx
++++ b/tests/fixtures/app-with-src/src/app/builtin-access/page.tsx
+@@ -1,7 +1,7 @@
+ import Link from "next/link";
+ 
+-// No forbidden.tsx or unauthorized.tsx exists in this app, so these routes
+-// render Next.js's built-in 403 and 401 pages.
++// No forbidden.tsx, unauthorized.tsx or not-found.tsx exists in this app, so
++// these routes render Next.js's built-in pages.
+ export default function BuiltinAccessPage() {
+   return (
+     <>
+@@ -24,6 +24,21 @@ export default function BuiltinAccessPage() {
+       <Link id="navigate-group-unauthorized" href="/group-dynamic/401">
+         unauthorized group page
+       </Link>
++      <Link id="navigate-slots-403" href="/builtin-access/slots/ready/403">
++        forbidden page beside a slot
++      </Link>
++      <Link id="navigate-slots-404" href="/builtin-access/slots/ready/404">
++        missing page beside a slot
++      </Link>
++      <Link id="navigate-slots-401" href="/builtin-access/slots/ready/401">
++        unauthorized page beside a slot
++      </Link>
++      <Link id="navigate-slots-held" href="/builtin-access/slots/held/403" prefetch={false}>
++        forbidden page with late metadata
++      </Link>
++      <Link id="navigate-slots-metadata" href="/builtin-access/slots/signals/404" prefetch={false}>
++        page whose metadata is missing
++      </Link>
+     </>
+   );
+ }
+diff --git a/tests/fixtures/app-with-src/src/app/builtin-access/slots/@sidebar/default.tsx b/tests/fixtures/app-with-src/src/app/builtin-access/slots/@sidebar/default.tsx
+new file mode 100644
+index 0000000..20ce3b9
+--- /dev/null
++++ b/tests/fixtures/app-with-src/src/app/builtin-access/slots/@sidebar/default.tsx
+@@ -0,0 +1,3 @@
++export default function SidebarDefault() {
++  return <aside>Sidebar</aside>;
++}
+diff --git a/tests/fixtures/app-with-src/src/app/builtin-access/slots/[metadata]/[status]/page.tsx b/tests/fixtures/app-with-src/src/app/builtin-access/slots/[metadata]/[status]/page.tsx
+new file mode 100644
+index 0000000..8c2522a
+--- /dev/null
++++ b/tests/fixtures/app-with-src/src/app/builtin-access/slots/[metadata]/[status]/page.tsx
+@@ -0,0 +1,30 @@
++import { forbidden, notFound, unauthorized } from "next/navigation";
++import { holdMetadata } from "../../held-metadata";
++
++type Props = { params: Promise<{ metadata: string; status: string }> };
++
++// No not-found.tsx exists in this app either, so each signal renders Next.js's
++// built-in page, whose title competes with this one.
++export async function generateMetadata({ params }: Props) {
++  const { metadata, status } = await params;
++  // Misses the document's head, but not the browser's first render.
++  if (metadata === "delayed") await new Promise((resolve) => setTimeout(resolve, 5));
++  if (metadata === "held") await holdMetadata();
++  if (metadata === "signals") {
++    await new Promise((resolve) => setTimeout(resolve, 100));
++    signal(status);
++  }
++  return { title: "Page metadata title", description: "Page metadata description" };
++}
++
++export default async function SlotsPage({ params }: Props) {
++  const { metadata, status } = await params;
++  if (metadata !== "signals") signal(status);
++  return <h1>Page of missing metadata</h1>;
++}
++
++function signal(status: string): never {
++  if (status === "403") forbidden();
++  if (status === "401") unauthorized();
++  notFound();
++}
+diff --git a/tests/fixtures/app-with-src/src/app/builtin-access/slots/held-metadata.ts b/tests/fixtures/app-with-src/src/app/builtin-access/slots/held-metadata.ts
+new file mode 100644
+index 0000000..3c22c0a
+--- /dev/null
++++ b/tests/fixtures/app-with-src/src/app/builtin-access/slots/held-metadata.ts
+@@ -0,0 +1,20 @@
++type HeldMetadata = { promise: Promise<void>; release: () => void };
++
++const state = globalThis as typeof globalThis & { __builtinAccessHeldMetadata?: HeldMetadata };
++
++/** Resolves once `/builtin-access/slots/release` is requested. */
++export function holdMetadata(): Promise<void> {
++  if (!state.__builtinAccessHeldMetadata) {
++    let release = () => {};
++    const promise = new Promise<void>((resolve) => {
++      release = resolve;
++    });
++    state.__builtinAccessHeldMetadata = { promise, release };
++  }
++  return state.__builtinAccessHeldMetadata.promise;
++}
++
++export function releaseMetadata(): void {
++  state.__builtinAccessHeldMetadata?.release();
++  state.__builtinAccessHeldMetadata = undefined;
++}
+diff --git a/tests/fixtures/app-with-src/src/app/builtin-access/slots/layout.tsx b/tests/fixtures/app-with-src/src/app/builtin-access/slots/layout.tsx
+new file mode 100644
+index 0000000..489a7b8
+--- /dev/null
++++ b/tests/fixtures/app-with-src/src/app/builtin-access/slots/layout.tsx
+@@ -0,0 +1,17 @@
++// Named by this when a page's generateMetadata() returns no title.
++export const metadata = { title: "Slots layout title" };
++
++export default function SlotsLayout({
++  children,
++  sidebar,
++}: {
++  children: React.ReactNode;
++  sidebar: React.ReactNode;
++}) {
++  return (
++    <>
++      {children}
++      {sidebar}
++    </>
++  );
++}
+diff --git a/tests/fixtures/app-with-src/src/app/builtin-access/slots/release/route.ts b/tests/fixtures/app-with-src/src/app/builtin-access/slots/release/route.ts
+new file mode 100644
+index 0000000..31fbd2e
+--- /dev/null
++++ b/tests/fixtures/app-with-src/src/app/builtin-access/slots/release/route.ts
+@@ -0,0 +1,8 @@
++import { releaseMetadata } from "../held-metadata";
++
++export const dynamic = "force-dynamic";
++
++export function GET() {
++  releaseMetadata();
++  return new Response("released");
++}
+diff --git a/tests/nextjs-compat/not-found.test.ts b/tests/nextjs-compat/not-found.test.ts
+index 7151aa4..9a9b697 100644
+--- a/tests/nextjs-compat/not-found.test.ts
++++ b/tests/nextjs-compat/not-found.test.ts
+@@ -549,6 +549,30 @@ describe("Next.js compat: not-found", () => {
+     },
+   );
+ 
++  // Next.js 16.2.7 mounts such a route in the browser, where the boundary's
++  // title comes after the page's generateMetadata() title and wins. The page's
++  // stays in the body as inert markup until the browser takes it over.
++  it.each([
++    ["ready", true],
++    ["slow", false],
++  ])(
++    "only the access boundary's title is in the head beside generateMetadata()'s (%s)",
++    async (metadata, ready) => {
++      const { res, html } = await fetchHtml(baseUrl, `/caught-boundary-title/${metadata}`);
++      expect(res.status).toBe(403);
++      expect(html).toContain('id="caught-boundary-title-forbidden"');
++      expect(html).toContain('id="caught-boundary-title-sidebar"');
++      const headEnd = html.indexOf("</head>");
++      const head = html.slice(0, headEnd);
++      expect(head.match(/<title>[^<]*<\/title>/g)).toEqual(["<title>Boundary title</title>"]);
++      expect(html.slice(headEnd).match(/.{15}<title>[^<]*<\/title>/g)).toEqual([
++        '<div hidden=""><title>Page title</title>',
++      ]);
++      // Tags that are ready with the shell still go to the head.
++      expect(head.includes('<meta name="description" content="Page description"')).toBe(ready);
++    },
++  );
++
+   // The page's forbidden() or unauthorized() and a slot's notFound() beside it
+   // are each caught by their own boundary, beside the route's other slot.
+   // Observed in Next.js 16.2.7: Turbopack answers the page's status, as here,
+diff --git a/tests/response-start-tracing.test.ts b/tests/response-start-tracing.test.ts
+index 8857096..e108ce4 100644
+--- a/tests/response-start-tracing.test.ts
++++ b/tests/response-start-tracing.test.ts
+@@ -1,6 +1,7 @@
+ import { describe, expect, it } from "vite-plus/test";
+ import {
+   createResponseStartSpanDescriptor,
++  traceBufferedResponseStart,
+   traceCachedResponseStart,
+   traceResponseStart,
+   traceResponseStartWithCompletion,
+@@ -132,6 +133,31 @@ describe("response start tracing", () => {
+     expect(new TextDecoder().decode((await reader.read()).value)).toBe("body");
+   });
+ 
++  it("records the start of a fully buffered response without wrapping its body", async () => {
++    recordedSpans.length = 0;
++    const original = markFullyBufferedBody(new Response("cached page"));
++    const body = original.body;
++    const response = frameworkTracer.trace({ name: "GET", type: "BaseServer.handleRequest" }, () =>
++      traceBufferedResponseStart(original, "GET"),
++    );
++
++    expect(response).toBe(original);
++    expect(response.body).toBe(body);
++    await expect(response.text()).resolves.toBe("cached page");
++    expect(recordedSpans.map(({ type, parentType }) => ({ type, parentType }))).toEqual([
++      { type: "BaseServer.handleRequest", parentType: undefined },
++      { type: "NextNodeServer.startResponse", parentType: "BaseServer.handleRequest" },
++    ]);
++  });
++
++  it("records no response start for a fully buffered response to a HEAD request", () => {
++    recordedSpans.length = 0;
++    const original = markFullyBufferedBody(new Response("cached page"));
++
++    expect(traceBufferedResponseStart(original, "HEAD")).toBe(original);
++    expect(recordedSpans).toEqual([]);
++  });
++
+   it.each(["HIT", "STALE", "REVALIDATED", "UPDATING"])(
+     "traces a response-stage cache %s beneath the active request",
+     async (cacheStatus) => {
+diff --git a/tests/shims.test.ts b/tests/shims.test.ts
+index 7ce7dd6..5375e82 100644
+--- a/tests/shims.test.ts
++++ b/tests/shims.test.ts
+@@ -6047,6 +6047,54 @@ describe("next/server shim", () => {
+     await Promise.all(waitUntilCalls);
+   });
+ 
++  it("runs an after() callback registered once a fully buffered response has returned", async () => {
++    // Middleware can call after() late in work it passed to event.waitUntil().
++    // That work isn't after() work, so nothing is registered when the response
++    // returns, and nothing observes its body closing.
++    const { after } = await import("../packages/vinext/src/shims/server.js");
++    const {
++      closeAfterResponseWithBody,
++      createRequestContext,
++      markFullyBufferedBody,
++      runWithRequestContext,
++    } = await import("../packages/vinext/src/shims/unified-request-context.js");
++    const waitUntilCalls: Promise<unknown>[] = [];
++    const requestContext = createRequestContext({
++      executionContext: {
++        waitUntil(promise: Promise<unknown>) {
++          waitUntilCalls.push(promise);
++        },
++      },
++    });
++    const original = markFullyBufferedBody(new Response("buffered"));
++    let releaseMiddleware!: () => void;
++    const middlewareGate = new Promise<void>((resolve) => {
++      releaseMiddleware = resolve;
++    });
++    let called = false;
++    let middlewareWork!: Promise<void>;
++
++    const response = await runWithRequestContext(requestContext, () => {
++      middlewareWork = middlewareGate.then(() => {
++        after(() => {
++          called = true;
++        });
++      });
++      return closeAfterResponseWithBody(original, requestContext);
++    });
++    expect(response).toBe(original);
++    expect(await response.text()).toBe("buffered");
++    expect(waitUntilCalls).toHaveLength(0);
++
++    releaseMiddleware();
++    await middlewareWork;
++    await vi.waitFor(() => expect(called).toBe(true));
++    // The host waits for this promise, so one that never settles would keep a
++    // Node server from shutting down.
++    expect(waitUntilCalls).toHaveLength(1);
++    await waitUntilCalls[0];
++  });
++
+   it("wraps an unmarked response even with no after() work registered yet", async () => {
+     // No fully-buffered marker (e.g. a hand-written Route Handler returning
+     // new Response(stream), or a page render whose Suspense-wrapped async

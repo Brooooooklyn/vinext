@@ -1,0 +1,2240 @@
+diff --git a/packages/vinext/src/server/app-page-cache.ts b/packages/vinext/src/server/app-page-cache.ts
+index e3ede68..edc7bb4 100644
+--- a/packages/vinext/src/server/app-page-cache.ts
++++ b/packages/vinext/src/server/app-page-cache.ts
+@@ -1,4 +1,8 @@
+-import type { CachedAppPageValue, CacheControlMetadata } from "vinext/shims/cache-handler";
++import {
++  getCachedHtmlBody,
++  type CachedAppPageValue,
++  type CacheControlMetadata,
++} from "vinext/shims/cache-handler";
+ import {
+   VINEXT_RSC_CONTENT_TYPE,
+   VINEXT_RSC_VARY_HEADER,
+@@ -412,6 +416,7 @@ export function buildAppPageCachedResponse(
+         status,
+         headers: rscHeaders,
+       }),
++      cachedValue.rscData,
+     );
+   }
+ 
+@@ -431,14 +436,15 @@ export function buildAppPageCachedResponse(
+     storedHeaders: cachedValue.headers,
+   });
+ 
+-  const response = new Response(cachedValue.html, {
++  const html = getCachedHtmlBody(cachedValue);
++  const response = new Response(html, {
+     status,
+     headers: htmlHeaders,
+   });
+   markFrameworkLinkHeaders(response.headers, cachedValue.headers?.link);
+   // The entry holds the whole document, so nothing is left to produce it. A
+   // redirect's empty one writes no chunk, so it starts no response to trace.
+-  return cachedValue.html.length > 0 ? markFullyBufferedBody(response) : response;
++  return cachedValue.html.length > 0 ? markFullyBufferedBody(response, html) : response;
+ }
+ 
+ type ServeAppPageCachedHtmlOptions = {
+diff --git a/packages/vinext/src/server/app-pages-bridge.ts b/packages/vinext/src/server/app-pages-bridge.ts
+index 5dd626d..6384c25 100644
+--- a/packages/vinext/src/server/app-pages-bridge.ts
++++ b/packages/vinext/src/server/app-pages-bridge.ts
+@@ -16,6 +16,7 @@ import { pagesNoFallbackHeaderValue } from "./pages-no-fallback.js";
+ import { isNextDataJsonResponse } from "./pages-data-route.js";
+ import { resetFrameworkRequestRoute } from "./request-tracing.js";
+ import { hasPrerenderNotFoundMarker } from "./prerender-not-found.js";
++import { preserveFullyBufferedBodyMetadata } from "./fully-buffered-response.js";
+ import { mergeHeaders } from "./worker-utils.js";
+ import { stripBasePath } from "../utils/base-path.js";
+ import { isWebSocketUpgradeResponse } from "./websocket-upgrade-response.js";
+@@ -453,9 +454,12 @@ function applyDraftModeCookie(
+   if (!draftCookie) return response;
+   const headers = new Headers(response.headers);
+   headers.append("Set-Cookie", draftCookie);
+-  return new Response(response.body, {
+-    status: response.status,
+-    statusText: response.statusText,
+-    headers,
+-  });
++  return preserveFullyBufferedBodyMetadata(
++    response,
++    new Response(response.body, {
++      status: response.status,
++      statusText: response.statusText,
++      headers,
++    }),
++  );
+ }
+diff --git a/packages/vinext/src/server/app-route-handler-dispatch.ts b/packages/vinext/src/server/app-route-handler-dispatch.ts
+index 9258319..daff434 100644
+--- a/packages/vinext/src/server/app-route-handler-dispatch.ts
++++ b/packages/vinext/src/server/app-route-handler-dispatch.ts
+@@ -81,7 +81,8 @@ import {
+   isOnDemandRevalidateRequest,
+   PRERENDER_REVALIDATE_HEADER,
+ } from "./revalidation-request.js";
+-import { traceResponseStart } from "./response-start-tracing.js";
++import { isFullyBufferedBody } from "./fully-buffered-response.js";
++import { traceBufferedResponseStart, traceResponseStart } from "./response-start-tracing.js";
+ 
+ type AppRouteHandlerDispatchRoute = {
+   pattern: string;
+@@ -271,11 +272,13 @@ export async function dispatchAppRouteHandler(
+   // it. The request stage reasserts the never-cache policy on every other
+   // bypassed response, after next.config headers.
+   // Dispatch alone decides the marker: any other copy of it is dropped.
+-  return traceResponseStart(
++  const marked =
+     options.bypassSharedCache === true && handlerPolicy.kept
+       ? markAppRouteHandlerOwnCachePolicy(response)
+-      : takeAppRouteHandlerOwnCachePolicyMarker(response).response,
+-  );
++      : takeAppRouteHandlerOwnCachePolicyMarker(response).response;
++  return isFullyBufferedBody(marked)
++    ? traceBufferedResponseStart(marked, options.request.method)
++    : traceResponseStart(marked);
+ }
+ 
+ async function dispatchAppRouteHandlerImpl(
+diff --git a/packages/vinext/src/server/app-route-handler-execution.ts b/packages/vinext/src/server/app-route-handler-execution.ts
+index 6cc24a3..e6686c1 100644
+--- a/packages/vinext/src/server/app-route-handler-execution.ts
++++ b/packages/vinext/src/server/app-route-handler-execution.ts
+@@ -1,4 +1,7 @@
+-import { isFullyBufferedBody } from "./fully-buffered-response.js";
++import {
++  isFullyBufferedBody,
++  preserveFullyBufferedBodyMetadata,
++} from "./fully-buffered-response.js";
+ import type { NextI18nConfig } from "../config/next-config.js";
+ import { patternToNextFormat } from "../routing/route-validation.js";
+ import {
+@@ -141,7 +144,7 @@ function hasExplicitCacheableResponsePolicy(headers: Headers): boolean {
+ export async function completeAppRouteHandlerResponse(
+   response: Response,
+ ): Promise<CompletedAppRouteHandlerResponse> {
+-  // Framework metadata serializers already completed their in-memory body.
++  // A metadata serializer's or a NextResponse's in-memory body is complete.
+   // Keep its runtime length and close-tracking metadata instead of rewrapping.
+   if (isFullyBufferedBody(response)) return { completed: true, response };
+   // Match Next.js static App Route generation: resolve only after clean EOF,
+@@ -222,11 +225,14 @@ export function applyDraftModeCachePolicy(response: Response, isDraftMode: boole
+ 
+   const headers = new Headers(response.headers);
+   applyCdnResponseHeaders(headers, { cacheControl: NEVER_CACHE_CONTROL });
+-  const result = new Response(response.body, {
+-    status: response.status,
+-    statusText: response.statusText,
+-    headers,
+-  });
++  const result = preserveFullyBufferedBodyMetadata(
++    response,
++    new Response(response.body, {
++      status: response.status,
++      statusText: response.statusText,
++      headers,
++    }),
++  );
+   copyLinkHeaderProvenance(response.headers, result.headers);
+   return result;
+ }
+@@ -632,11 +638,14 @@ async function executeAppRouteHandlerImpl(
+     if (responseMustStayPrivate && !preserveHandlerPolicy) {
+       const headers = new Headers(finalized.headers);
+       applyCdnResponseHeaders(headers, { cacheControl: NEVER_CACHE_CONTROL });
+-      finalized = new Response(finalized.body, {
+-        headers,
+-        status: finalized.status,
+-        statusText: finalized.statusText,
+-      });
++      finalized = preserveFullyBufferedBodyMetadata(
++        finalized,
++        new Response(finalized.body, {
++          headers,
++          status: finalized.status,
++          statusText: finalized.statusText,
++        }),
++      );
+       copyLinkHeaderProvenance(response.headers, finalized.headers);
+     }
+     // Draft mode's never-cache policy replaced the handler's own.
+diff --git a/packages/vinext/src/server/app-route-handler-middleware-context.ts b/packages/vinext/src/server/app-route-handler-middleware-context.ts
+index aec448b..eced8af 100644
+--- a/packages/vinext/src/server/app-route-handler-middleware-context.ts
++++ b/packages/vinext/src/server/app-route-handler-middleware-context.ts
+@@ -1,3 +1,4 @@
++import { preserveFullyBufferedBodyMetadata } from "./fully-buffered-response.js";
+ import {
+   mergeMiddlewareResponseHeadersOntoResponse,
+   resolveMiddlewareResponseStatus,
+@@ -22,9 +23,12 @@ export function applyRouteHandlerMiddlewareContext(
+   const responseHeaders = new Headers(response.headers);
+   mergeMiddlewareResponseHeadersOntoResponse(responseHeaders, middlewareContext.headers, options);
+ 
+-  return new Response(response.body, {
+-    status: resolveMiddlewareResponseStatus(response, middlewareContext.status),
+-    statusText: response.statusText,
+-    headers: responseHeaders,
+-  });
++  return preserveFullyBufferedBodyMetadata(
++    response,
++    new Response(response.body, {
++      status: resolveMiddlewareResponseStatus(response, middlewareContext.status),
++      statusText: response.statusText,
++      headers: responseHeaders,
++    }),
++  );
+ }
+diff --git a/packages/vinext/src/server/app-route-handler-response.ts b/packages/vinext/src/server/app-route-handler-response.ts
+index 8ed7072..32ac28a 100644
+--- a/packages/vinext/src/server/app-route-handler-response.ts
++++ b/packages/vinext/src/server/app-route-handler-response.ts
+@@ -28,7 +28,11 @@ import {
+   copyLinkHeaderProvenance,
+   markEdgeRouteHandlerLinkHeaders,
+ } from "./app-response-header-provenance.js";
+-import { preserveFullyBufferedBodyMetadata } from "./fully-buffered-response.js";
++import {
++  isInMemoryBody,
++  markFullyBufferedBody,
++  preserveFullyBufferedBodyMetadata,
++} from "./fully-buffered-response.js";
+ 
+ export type RouteHandlerMiddlewareContext = {
+   headers: Headers | null;
+@@ -119,11 +123,14 @@ export function applyRouteHandlerMiddlewareContext(
+     responseHeaders.append("link", responseLink);
+   }
+ 
+-  const result = new Response(response.body, {
+-    status: resolveMiddlewareResponseStatus(response, middlewareContext.status),
+-    statusText: response.statusText,
+-    headers: responseHeaders,
+-  });
++  const result = preserveFullyBufferedBodyMetadata(
++    response,
++    new Response(response.body, {
++      status: resolveMiddlewareResponseStatus(response, middlewareContext.status),
++      statusText: response.statusText,
++      headers: responseHeaders,
++    }),
++  );
+   markEdgeRouteHandlerLinkHeaders(result.headers, responseLink);
+   return result;
+ }
+@@ -201,10 +208,12 @@ export function buildRouteHandlerCachedResponse(
+     cachedValue.status === 204 ||
+     cachedValue.status === 205 ||
+     cachedValue.status === 304;
+-  return new Response(hasNoBody ? null : cachedValue.body, {
++  const body = hasNoBody ? null : cachedValue.body;
++  const response = new Response(body, {
+     status: cachedValue.status,
+     headers,
+   });
++  return isInMemoryBody(body) ? markFullyBufferedBody(response, cachedValue.body) : response;
+ }
+ 
+ export function applyRouteHandlerRevalidateHeader(
+@@ -388,9 +397,12 @@ export function finalizeRouteHandlerResponse(
+     });
+   }
+ 
+-  return new Response(isHead ? null : response.body, {
+-    status: response.status,
+-    statusText: response.statusText,
+-    headers,
+-  });
++  return preserveFullyBufferedBodyMetadata(
++    response,
++    new Response(isHead ? null : response.body, {
++      status: response.status,
++      statusText: response.statusText,
++      headers,
++    }),
++  );
+ }
+diff --git a/packages/vinext/src/server/fully-buffered-response.ts b/packages/vinext/src/server/fully-buffered-response.ts
+index a85c05d..fa562e7 100644
+--- a/packages/vinext/src/server/fully-buffered-response.ts
++++ b/packages/vinext/src/server/fully-buffered-response.ts
+@@ -2,17 +2,53 @@ type ResponseWithFullyBufferedBodyMetadata = Response & {
+   __vinextFullyBufferedBody?: boolean;
+ };
+ 
++type BodyData = string | ArrayBuffer | Uint8Array<ArrayBuffer>;
++
++// By body stream, not by response: the data follows the stream to a rebuilt
++// response, and a body that was wrapped or replaced has none. Shared across
++// module instances, since the server that reads it is not in the app's bundle.
++const BODY_DATA_KEY = Symbol.for("vinext.fullyBufferedBodyData");
++const bodyDataStore = globalThis as unknown as Record<
++  PropertyKey,
++  WeakMap<ReadableStream, BodyData> | undefined
++>;
++
+ /**
+- * Mark a response whose body vinext constructed from a fully in-memory string
+- * or byte array, or replayed from a response cache, as opposed to a body
+- * handed back by user code, which could still be producing. With no producer
+- * left, no `after()` call can originate from this body.
++ * Keep the data of buffered bodies for `takeFullyBufferedBodyData`. Called by
++ * the Node server, the only one that writes a body itself.
+  */
+-export function markFullyBufferedBody(response: Response): Response {
++export function keepFullyBufferedBodyData(): void {
++  bodyDataStore[BODY_DATA_KEY] ??= new WeakMap();
++}
++
++/**
++ * Mark a response whose body was constructed from a fully in-memory string or
++ * byte array, or replayed from a response cache, as opposed to a stream, which
++ * could still be producing. With no producer left, no `after()` call can
++ * originate from this body.
++ *
++ * `data` is what the body was constructed from. Leave it out for bytes that
++ * anything else could still change.
++ */
++export function markFullyBufferedBody(response: Response, data?: BodyData): Response {
+   (response as ResponseWithFullyBufferedBodyMetadata).__vinextFullyBufferedBody = true;
++  if (data !== undefined && response.body) {
++    bodyDataStore[BODY_DATA_KEY]?.set(response.body, data);
++  }
+   return response;
+ }
+ 
++/**
++ * Whether a body given to a `Response` is complete in memory. An empty one
++ * doesn't count: Next.js writes no chunk for it, so it starts no response.
++ */
++export function isInMemoryBody(
++  body: BodyInit | null | undefined,
++): body is string | ArrayBuffer | ArrayBufferView<ArrayBuffer> {
++  if (typeof body === "string") return body !== "";
++  return (body instanceof ArrayBuffer || ArrayBuffer.isView(body)) && body.byteLength > 0;
++}
++
+ export function isFullyBufferedBody(response: Response): boolean {
+   return (response as ResponseWithFullyBufferedBodyMetadata).__vinextFullyBufferedBody === true;
+ }
+@@ -20,3 +56,19 @@ export function isFullyBufferedBody(response: Response): boolean {
+ export function preserveFullyBufferedBodyMetadata(source: Response, target: Response): Response {
+   return isFullyBufferedBody(source) ? markFullyBufferedBody(target) : target;
+ }
++
++/**
++ * Take the data of an unread body, to write it without reading the stream. The
++ * body then counts as read, so that a response sent twice fails as before.
++ */
++export function takeFullyBufferedBodyData(response: Response): BodyData | undefined {
++  const { body } = response;
++  if (!body || body.locked || response.bodyUsed) return undefined;
++  const data = bodyDataStore[BODY_DATA_KEY]?.get(body);
++  if (data !== undefined) {
++    void body.cancel().catch(() => {
++      /* nothing produces this body, so there is nothing to stop */
++    });
++  }
++  return data;
++}
+diff --git a/packages/vinext/src/server/pages-node-compat.ts b/packages/vinext/src/server/pages-node-compat.ts
+index 3b696b2..437b6ed 100644
+--- a/packages/vinext/src/server/pages-node-compat.ts
++++ b/packages/vinext/src/server/pages-node-compat.ts
+@@ -10,6 +10,7 @@ import {
+   type PagesBodyDecoder,
+ } from "./pages-media-type.js";
+ import { fromFetchRequestMethod } from "./fetch-forbidden-method.js";
++import { markFullyBufferedBody } from "./fully-buffered-response.js";
+ import { performOnDemandRevalidate, type RevalidateOptions } from "./pages-revalidate.js";
+ import { getRequestExecutionContext } from "vinext/shims/request-context";
+ import {
+@@ -488,6 +489,33 @@ class PagesResponseStream extends Writable {
+     return this as PagesReqResResponse;
+   }
+ 
++  /**
++   * `res.json()`, `res.send()` and most handlers write the whole body with a
++   * single `end(data)`. Answer with that data itself, which the runtime sends
++   * whole, instead of a stream that JavaScript has to feed and read.
++   */
++  override end(callback?: () => void): this;
++  override end(chunk: unknown, callback?: () => void): this;
++  override end(chunk: unknown, encoding: BufferEncoding, callback?: () => void): this;
++  override end(
++    chunk?: unknown,
++    encoding?: BufferEncoding | (() => void),
++    callback?: () => void,
++  ): this {
++    const isUtf8 = typeof encoding !== "string" || /^utf-?8$/i.test(encoding);
++    const isUntouched =
++      !this.resolved && !this.writableEnded && !this.destroyed && this.writableLength === 0;
++    let wholeBody: string | Uint8Array<ArrayBuffer> | undefined;
++    if (isUntouched && typeof chunk === "string" && isUtf8) wholeBody = chunk;
++    // A copy, since the handler can reuse its Buffer, and Node's fetch doesn't
++    // read shared memory as bytes.
++    else if (isUntouched && chunk instanceof Uint8Array) wholeBody = new Uint8Array(chunk);
++    if (!wholeBody?.length) return super.end(chunk, encoding as BufferEncoding, callback);
++
++    this.resolveOnce(wholeBody);
++    return super.end(typeof encoding === "function" ? encoding : callback);
++  }
++
+   override _write(
+     chunk: Uint8Array | string,
+     encoding: BufferEncoding,
+@@ -541,6 +569,7 @@ class PagesResponseStream extends Writable {
+   }
+ 
+   override _destroy(error: Error | null, callback: (error?: Error | null) => void): void {
++    const { controller, streamEnded: finished } = this;
+     this.streamEnded = true;
+     // A write parked for backpressure would otherwise never complete; release
+     // it so piped sources unwind instead of waiting on a dead stream.
+@@ -553,12 +582,12 @@ class PagesResponseStream extends Writable {
+         this.resolveOnce();
+       }
+     }
+-    if (this.controller) {
++    if (controller) {
+       try {
+         if (error) {
+-          this.controller.error(error);
+-        } else {
+-          this.controller.close();
++          controller.error(error);
++        } else if (!finished) {
++          controller.close();
+         }
+       } catch {
+         // Already closed or errored
+@@ -593,7 +622,7 @@ class PagesResponseStream extends Writable {
+     callback?.(error);
+   }
+ 
+-  private resolveOnce(): void {
++  private resolveOnce(wholeBody?: string | Uint8Array<ArrayBuffer>): void {
+     if (this.resolved) {
+       return;
+     }
+@@ -622,6 +651,16 @@ class PagesResponseStream extends Writable {
+       return;
+     }
+ 
++    if (wholeBody !== undefined) {
++      headers.set("content-length", String(Buffer.byteLength(wholeBody)));
++      headers.delete("transfer-encoding");
++      const response = new Response(wholeBody, { status: this.resStatusCode, headers });
++      // Fetch gives a string a type that the handler didn't set.
++      if (!headers.has("content-type")) response.headers.delete("content-type");
++      this.resolveResponse(markFullyBufferedBody(response, wholeBody));
++      return;
++    }
++
+     const stream = new ReadableStream({
+       start: (controller) => {
+         this.controller = controller;
+diff --git a/packages/vinext/src/server/prod-server.ts b/packages/vinext/src/server/prod-server.ts
+index b5f4ea8..1d26df0 100644
+--- a/packages/vinext/src/server/prod-server.ts
++++ b/packages/vinext/src/server/prod-server.ts
+@@ -78,6 +78,11 @@ import {
+   type PagesRenderOptions,
+ } from "./pages-request-pipeline.js";
+ import { mergeHeaders } from "./worker-utils.js";
++import {
++  isFullyBufferedBody,
++  keepFullyBufferedBodyData,
++  takeFullyBufferedBodyData,
++} from "./fully-buffered-response.js";
+ import {
+   normalizeNextDataPagePathname,
+   isNextDataPathname,
+@@ -458,6 +463,19 @@ function createCompressor(
+   }
+ }
+ 
++/** Compress a complete body in one go, and end the response with it. */
++function endCompressed(
++  res: ServerResponse,
++  encoding: Parameters<typeof createCompressor>[0],
++  body: string | Buffer,
++): void {
++  const compressor = createCompressor(encoding);
++  compressor.end(body);
++  pipeline(compressor, res, () => {
++    /* ignore pipeline errors on closed connections */
++  });
++}
++
+ /**
+  * Merge middleware headers and a Web Response's headers into a single
+  * record suitable for Node.js `res.writeHead()`. Uses `getSetCookie()`
+@@ -716,6 +734,15 @@ async function bufferResponseBodyUntilAborted(
+   return signal.aborted ? null : Buffer.concat(chunks);
+ }
+ 
++/** Read a body that nothing is left to produce, from its data if that was kept. */
++async function readFullyBufferedBody(response: Response): Promise<string | Buffer> {
++  const data = takeFullyBufferedBodyData(response) ?? (await response.arrayBuffer());
++  if (typeof data === "string") return data;
++  return ArrayBuffer.isView(data)
++    ? Buffer.from(data.buffer, data.byteOffset, data.byteLength)
++    : Buffer.from(data);
++}
++
+ type ResponseWithVinextStreamingMetadata = Response & {
+   __vinextStreamedHtmlResponse?: boolean;
+   __vinextStreamedApiResponse?: boolean;
+@@ -835,11 +862,7 @@ function sendCompressed(
+         "Accept-Encoding",
+       ),
+     );
+-    const compressor = createCompressor(encoding);
+-    compressor.end(buf);
+-    pipeline(compressor, res, () => {
+-      /* ignore pipeline errors on closed connections */
+-    });
++    endCompressed(res, encoding, buf);
+   } else {
+     const identityHeaders = {
+       ...headersWithoutBodyHeaders,
+@@ -1586,6 +1609,14 @@ async function sendWebResponse(
+     }
+   };
+ 
++  // A complete body is written whole. Read it before the headers are sent, so
++  // that one the app has already used is still answered with a 500.
++  const completeBody =
++    webResponse.body && req.method !== "HEAD" && isFullyBufferedBody(webResponse)
++      ? await readFullyBufferedBody(webResponse)
++      : undefined;
++  const completeLength = completeBody === undefined ? undefined : Buffer.byteLength(completeBody);
++
+   // Collect headers, handling multi-value headers (e.g. Set-Cookie)
+   const nodeHeaders: Record<string, string | string[]> = {};
+   webResponse.headers.forEach((value, key) => {
+@@ -1607,7 +1638,7 @@ async function sendWebResponse(
+       cacheControl: webResponse.headers.get("cache-control"),
+       contentEncoding: webResponse.headers.get("content-encoding"),
+       contentLength: webResponse.body
+-        ? parseContentLengthHeader(webResponse.headers.get("content-length"))
++        ? (completeLength ?? parseContentLengthHeader(webResponse.headers.get("content-length")))
+         : 0,
+     },
+   );
+@@ -1617,10 +1648,19 @@ async function sendWebResponse(
+     delete nodeHeaders["content-length"];
+     delete nodeHeaders["content-encoding"];
+     nodeHeaders["Content-Encoding"] = encoding;
++  } else if (completeLength !== undefined) {
++    delete nodeHeaders["transfer-encoding"];
++    nodeHeaders["content-length"] = String(completeLength);
+   }
+ 
+   writeHead(varyByEncoding ? mergeVaryHeader(nodeHeaders, "Accept-Encoding") : nodeHeaders);
+ 
++  if (completeBody !== undefined) {
++    if (shouldCompress) endCompressed(res, encoding, completeBody);
++    else res.end(completeBody);
++    return;
++  }
++
+   if (!webResponse.body) {
+     res.end();
+     return;
+@@ -1681,6 +1721,8 @@ function waitForNodeResponseCompletion(res: ServerResponse): Promise<void> {
+  * Pages Router (dist/server/entry.js) and configures the appropriate handler.
+  */
+ export async function startProdServer(options: ProdServerOptions = {}) {
++  keepFullyBufferedBodyData();
++
+   // Process-level error backstop. Listener install is idempotent via the
+   // Symbol.for guard inside installSocketErrorBackstop, so index.ts may
+   // already have installed it. A real production server opts into
+@@ -3520,7 +3562,9 @@ async function createPagesRouterRequestHandler(
+           return;
+         }
+ 
+-        const responseBody = await bufferResponseBodyUntilAborted(response, webRequest.signal);
++        const responseBody = isFullyBufferedBody(response)
++          ? await readFullyBufferedBody(response)
++          : await bufferResponseBodyUntilAborted(response, webRequest.signal);
+         if (!responseBody) return;
+         // render → text/html, api → application/octet-stream (set by the pipeline).
+         // An empty body (`res.end()`, `res.send(null)`) gets none, like Next.js.
+diff --git a/packages/vinext/src/shims/cache-handler.ts b/packages/vinext/src/shims/cache-handler.ts
+index e8c1666..e1eee38 100644
+--- a/packages/vinext/src/shims/cache-handler.ts
++++ b/packages/vinext/src/shims/cache-handler.ts
+@@ -161,6 +161,26 @@ type MemoryEntry = {
+   prerendered?: true;
+ };
+ 
++// By page value, so an entry leaves with its value. Shared across module
++// instances, like the handlers: one stage's copy of this module can read a page
++// that another's stored.
++const STORED_HTML_ENCODERS_KEY = Symbol.for("vinext.storedHtmlEncoders");
++type StoredHtmlEncoders = WeakMap<CachedAppPageValue, () => Uint8Array<ArrayBuffer> | undefined>;
++const storedHtmlEncoders = ((
++  globalThis as unknown as Record<PropertyKey, StoredHtmlEncoders | undefined>
++)[STORED_HTML_ENCODERS_KEY] ??= new WeakMap());
++
++/**
++ * A cached App page's HTML as a response body. The memory handler keeps a
++ * page's bytes from its first hit on while it has room to spare, so that later
++ * hits don't encode the whole page again. They are shared between requests:
++ * only build responses from them. Any other handler can return a new object per
++ * read, so its page stays a string.
++ */
++export function getCachedHtmlBody(value: CachedAppPageValue): string | Uint8Array<ArrayBuffer> {
++  return storedHtmlEncoders.get(value)?.() ?? value.html;
++}
++
+ const DEFAULT_MEMORY_CACHE_MAX_SIZE = 50 * 1024 * 1024;
+ 
+ type MemoryCacheHandlerOptions = Pick<CacheHandlerContext, "maxMemoryCacheSize"> & {
+@@ -329,6 +349,9 @@ export class MemoryCacheHandler implements CacheHandler {
+   private store = new Map<string, MemoryEntry>();
+   private tagsManifest = new Map<string, TagManifestEntry>();
+   private readonly maxMemoryCacheSize: number;
++  /** The HTML of stored App pages as UTF-8, least recently used first. */
++  private htmlBytes = new Map<MemoryEntry, Uint8Array<ArrayBuffer>>();
++  /** The size of all entries and of `htmlBytes`. */
+   private currentMemoryCacheSize = 0;
+ 
+   constructor(options?: number | MemoryCacheHandlerOptions) {
+@@ -370,10 +393,16 @@ export class MemoryCacheHandler implements CacheHandler {
+   private deleteEntry(key: string): void {
+     const existing = this.store.get(key);
+     if (!existing) return;
++    this.dropHtmlBytes(existing);
+     this.currentMemoryCacheSize -= this.estimateEntrySize(key, existing);
+     this.store.delete(key);
+   }
+ 
++  private dropHtmlBytes(entry: MemoryEntry): void {
++    this.currentMemoryCacheSize -= this.htmlBytes.get(entry)?.byteLength ?? 0;
++    this.htmlBytes.delete(entry);
++  }
++
+   private touchEntry(key: string, entry: MemoryEntry): void {
+     this.store.delete(key);
+     this.store.set(key, entry);
+@@ -381,6 +410,12 @@ export class MemoryCacheHandler implements CacheHandler {
+ 
+   private evictLeastRecentlyUsed(): void {
+     while (this.maxMemoryCacheSize > 0 && this.currentMemoryCacheSize > this.maxMemoryCacheSize) {
++      // Bytes save an encoding, but an entry saves a render.
++      const oldestPage = this.htmlBytes.keys().next().value;
++      if (oldestPage) {
++        this.dropHtmlBytes(oldestPage);
++        continue;
++      }
+       const oldestKey = this.store.keys().next().value;
+       if (oldestKey === undefined) return;
+       this.deleteEntry(oldestKey);
+@@ -570,6 +605,35 @@ export class MemoryCacheHandler implements CacheHandler {
+     this.store.set(key, entry);
+     this.currentMemoryCacheSize += entrySize;
+     this.evictLeastRecentlyUsed();
++
++    const { value } = entry;
++    if (value?.kind === "APP_PAGE" && value.html) {
++      storedHtmlEncoders.set(value, () => this.encodeStoredHtml(key, entry, value.html));
++    }
++  }
++
++  private encodeStoredHtml(
++    key: string,
++    entry: MemoryEntry,
++    html: string,
++  ): Uint8Array<ArrayBuffer> | undefined {
++    const kept = this.htmlBytes.get(entry);
++    if (kept) {
++      this.htmlBytes.delete(entry);
++      this.htmlBytes.set(entry, kept);
++      return kept;
++    }
++    // Never evict anything for the bytes. There are at least as many of them as
++    // characters, so a full cache encodes nothing here.
++    const room = this.maxMemoryCacheSize - this.currentMemoryCacheSize;
++    // The entry can be evicted or replaced since the request read it.
++    if (html.length > room || this.store.get(key) !== entry) return undefined;
++    const bytes = new TextEncoder().encode(html);
++    if (bytes.byteLength <= room) {
++      this.htmlBytes.set(entry, bytes);
++      this.currentMemoryCacheSize += bytes.byteLength;
++    }
++    return bytes;
+   }
+ 
+   async revalidateTag(tags: string | string[], durations?: { expire?: number }): Promise<void> {
+diff --git a/packages/vinext/src/shims/server.ts b/packages/vinext/src/shims/server.ts
+index 1f4b5fa..d04a945 100644
+--- a/packages/vinext/src/shims/server.ts
++++ b/packages/vinext/src/shims/server.ts
+@@ -34,6 +34,7 @@ import { getAfterPhaseRequestApiError } from "./internal/headers-state.js";
+ import { assertSafeNavigationUrl } from "./url-safety.js";
+ import { hasBasePath, removeTrailingSlash, stripBasePath } from "../utils/base-path.js";
+ import { trustProxy } from "../server/proxy-trust.js";
++import { isInMemoryBody, markFullyBufferedBody } from "../server/fully-buffered-response.js";
+ 
+ /** @deprecated Import ImageResponse from `next/og` instead. */
+ export function ImageResponse(): never {
+@@ -400,6 +401,9 @@ export class NextResponse<_Body = unknown> extends Response {
+   constructor(body?: BodyInit | null, init?: ResponseInit) {
+     super(body, init);
+     this._cookies = new MiddlewareResponseCookies(this.headers);
++    if (isInMemoryBody(body)) {
++      markFullyBufferedBody(this, typeof body === "string" ? body : undefined);
++    }
+   }
+ 
+   get cookies(): ResponseCookies {
+@@ -410,8 +414,15 @@ export class NextResponse<_Body = unknown> extends Response {
+    * Create a JSON response.
+    */
+   static json<JsonBody>(body: JsonBody, init?: ResponseInit): NextResponse<JsonBody> {
+-    const response = Response.json(body, init);
+-    return new NextResponse(response.body, response) as NextResponse<JsonBody>;
++    const text = JSON.stringify(body);
++    if (text === undefined) throw new TypeError("Value is not JSON serializable");
++    // `Response.json`, except that its body would be a stream here. A Response
++    // as the init reads one-shot headers once, and keeps workerd's encodeBody.
++    const response = new Response(null, init);
++    if (!response.headers.has("content-type")) {
++      response.headers.set("content-type", "application/json");
++    }
++    return new NextResponse<JsonBody>(text, response);
+   }
+ 
+   /**
+diff --git a/tests/after-response-close-worker.test.ts b/tests/after-response-close-worker.test.ts
+index 0dbc0b3..7ba0323 100644
+--- a/tests/after-response-close-worker.test.ts
++++ b/tests/after-response-close-worker.test.ts
+@@ -1,12 +1,14 @@
+ /**
+  * Metadata file convention responses (robots(), sitemap(), manifest(),
+- * static icons) serialize their body to a string or byte array, and App pages
+- * read from the cache are stored whole. With no producer left, they are marked
+- * (`markFullyBufferedBody`) and `closeAfterResponseWithBody()` skips the
+- * close-tracking wrap when no `after()` work is pending — letting the runtime
+- * send an accurate `Content-Length` instead of chunked transfer encoding.
+- * Hand-written Route Handler responses are not marked, since they may be
+- * `new Response(stream)` still producing, and keep close tracking.
++ * static icons) serialize their body to a string or byte array, App pages and
++ * Route Handlers read from the cache are stored whole, and so are the bodies
++ * of `NextResponse.json()` and a Pages API route's `res.json()`. With no
++ * producer left, they are marked (`markFullyBufferedBody`) and
++ * `closeAfterResponseWithBody()` skips the close-tracking wrap when no
++ * `after()` work is pending — letting the runtime send an accurate
++ * `Content-Length` instead of chunked transfer encoding.
++ * A Route Handler's plain `Response` is not marked, since it may be
++ * `new Response(stream)` still producing, and keeps close tracking.
+  *
+  * Runs inside the actual Cloudflare Workers runtime (via wrangler's workerd):
+  * `Content-Length` is a wire-level artifact of the runtime's own
+@@ -231,6 +233,31 @@ export const config = { matcher: ["/robots.txt"] };
+     expect(page.contentLength).toBe(String(new TextEncoder().encode(page.body).byteLength));
+   });
+ 
++  it.each([
++    ["a Route Handler's NextResponse.json()", "/nextjs-compat/api/json-response"],
++    ["a Route Handler that sets cookies", "/api/set-cookie"],
++    ["a Pages API route's res.json()", "/api/pages-method"],
++  ])("preserves Content-Length on %s", async (_name, pathname) => {
++    const res = await fetch(`${baseUrl}${pathname}`, {
++      headers: { "accept-encoding": "identity" },
++    });
++    expect(res.status).toBe(200);
++    expect(res.headers.get("content-type")).toContain("application/json");
++    const body = await res.arrayBuffer();
++    expect(body.byteLength).toBeGreaterThan(0);
++    expect(res.headers.get("content-length")).toBe(String(body.byteLength));
++  });
++
++  it("gives concurrent requests a body of their own", async () => {
++    const pings = Array.from({ length: 20 }, (_, index) => `ping-${index}`);
++    const bodies = await Promise.all(
++      pings.map(async (ping) =>
++        (await fetch(`${baseUrl}/nextjs-compat/api/json-response?ping=${ping}`)).json(),
++      ),
++    );
++    expect(bodies).toEqual(pings.map((ping) => ({ ping })));
++  });
++
+   it("leaves a hand-written Route Handler response chunked (arbitrary bodies keep close tracking)", async () => {
+     const res = await fetch(`${baseUrl}/api/get-only`, {
+       headers: { "accept-encoding": "identity" },
+@@ -247,6 +274,8 @@ export const config = { matcher: ["/robots.txt"] };
+ 
+     const postRes = await fetch(`${baseUrl}/api/after-test`, { method: "POST" });
+     expect(postRes.status).toBe(200);
++    // Its buffered body keeps close tracking: the callback waits for the close.
++    expect(postRes.headers.get("content-length")).toBeNull();
+     expect(await postRes.json()).toEqual({ success: true });
+ 
+     // The fixture's after() callback does ~2s of simulated background work
+diff --git a/tests/app-buffered-body-production.test.ts b/tests/app-buffered-body-production.test.ts
+new file mode 100644
+index 0000000..4af8942
+--- /dev/null
++++ b/tests/app-buffered-body-production.test.ts
+@@ -0,0 +1,267 @@
++/**
++ * Bodies that are complete when their handler returns, on the Node server of a
++ * hybrid app: `NextResponse.json()`, a stored page or route, and a Pages API
++ * route's single `res.json()`/`res.end()`. The server writes them whole, so
++ * these requests read the raw response.
++ */
++import fs from "node:fs";
++import http from "node:http";
++import net from "node:net";
++import path from "node:path";
++import zlib from "node:zlib";
++import { createBuilder } from "vite";
++import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
++import vinext from "../packages/vinext/src/index.js";
++import { createIsolatedFixture, removeIsolatedFixtureSync } from "./helpers.js";
++
++const FIXTURE_SOURCE_DIR = path.resolve(import.meta.dirname, "./fixtures/app-buffered-body");
++
++type RawResponse = { status: number; headers: http.IncomingHttpHeaders; body: Buffer };
++
++function decode({ headers, body }: RawResponse): string {
++  switch (headers["content-encoding"]) {
++    case "gzip":
++      return zlib.gunzipSync(body).toString();
++    case "br":
++      return zlib.brotliDecompressSync(body).toString();
++    case undefined:
++      return body.toString();
++    default:
++      throw new Error(`unexpected encoding ${headers["content-encoding"]}`);
++  }
++}
++
++describe("complete bodies on the Node server", () => {
++  let port = 0;
++  let fixtureDir = "";
++  let server: http.Server | undefined;
++
++  function request(
++    pathname: string,
++    options: { encoding?: string; method?: string; agent?: http.Agent } = {},
++  ): Promise<RawResponse> {
++    return new Promise((resolve, reject) => {
++      http
++        .request(
++          {
++            port,
++            path: pathname,
++            method: options.method,
++            agent: options.agent,
++            headers: { "accept-encoding": options.encoding ?? "identity" },
++          },
++          (res) => {
++            const chunks: Buffer[] = [];
++            res.on("data", (chunk: Buffer) => chunks.push(chunk));
++            res.on("error", reject);
++            res.on("end", () =>
++              resolve({
++                status: res.statusCode ?? 0,
++                headers: res.headers,
++                body: Buffer.concat(chunks),
++              }),
++            );
++          },
++        )
++        .on("error", reject)
++        .end();
++    });
++  }
++
++  function expectWhole(response: RawResponse): void {
++    expect(response.headers["transfer-encoding"]).toBeUndefined();
++    expect(response.headers["content-length"]).toBe(String(response.body.length));
++  }
++
++  beforeAll(async () => {
++    fixtureDir = await createIsolatedFixture(FIXTURE_SOURCE_DIR, "vinext-buffered-body-");
++    fs.writeFileSync(path.join(fixtureDir, "package.json"), '{"private":true,"type":"module"}');
++    const builder = await createBuilder({
++      root: fixtureDir,
++      configFile: false,
++      plugins: [vinext({ appDir: fixtureDir })],
++      logLevel: "silent",
++    });
++    await builder.buildApp();
++
++    const { startProdServer } = await import("../packages/vinext/src/server/prod-server.js");
++    ({ server } = await startProdServer({ port: 0, outDir: path.join(fixtureDir, "dist") }));
++    const address = server.address();
++    if (!address || typeof address !== "object") throw new Error("the server is not listening");
++    port = address.port;
++  }, 120_000);
++
++  afterAll(() => {
++    server?.close();
++    removeIsolatedFixtureSync(fixtureDir);
++  });
++
++  // Next.js 16.2.7 answers a small body without compressing it on both routes.
++  it.each(["/json", "/api/json"])(
++    "sends %s with its length, compressed from 1024 bytes",
++    async (route) => {
++      const overhead = Buffer.byteLength(JSON.stringify({ é: "" }));
++      for (const encoding of ["identity", "gzip", "br"]) {
++        for (const size of [10, 1023 - overhead, 1024 - overhead, 5000]) {
++          const response = await request(`${route}?size=${size}`, { encoding });
++          expect(response.status).toBe(200);
++          expect(decode(response)).toBe(JSON.stringify({ é: "x".repeat(size) }));
++          expect(response.headers.vary).toContain("Accept-Encoding");
++          if (encoding === "identity" || size + overhead < 1024) {
++            expect(response.headers["content-encoding"]).toBeUndefined();
++            expectWhole(response);
++          } else {
++            expect(response.headers["content-encoding"]).toBe(encoding);
++            expect(response.headers["content-length"]).toBeUndefined();
++          }
++        }
++      }
++    },
++  );
++
++  it("sends a stored page and a stored route whole, each hit its own body", async () => {
++    for (const [route, text] of [
++      ["/", "cached page é"],
++      ["/isr", '{"render":'],
++    ]) {
++      let first = await request(route);
++      await vi.waitFor(async () => {
++        first = await request(route);
++        expect(first.headers["x-vinext-cache"]).toBe("HIT");
++      });
++      expect(first.body.toString()).toContain(text);
++      expectWhole(first);
++
++      const hits = await Promise.all([
++        ...["identity", "gzip", "br"].map((encoding) => request(route, { encoding })),
++        request(route),
++      ]);
++      for (const hit of hits) {
++        expect(hit.headers["x-vinext-cache"]).toBe("HIT");
++        expect(decode(hit)).toBe(first.body.toString());
++      }
++      expect(hits.map((hit) => hit.headers["content-encoding"])).toEqual([
++        undefined,
++        "gzip",
++        "br",
++        undefined,
++      ]);
++    }
++  });
++
++  it("keeps Set-Cookie order, draft mode and middleware headers", async () => {
++    const session = await request("/session");
++    expect(session.headers["x-added-by-middleware"]).toBe("1");
++    expect(session.headers["cache-control"]).toBe(
++      "private, no-cache, no-store, max-age=0, must-revalidate",
++    );
++    expect(session.headers["set-cookie"]?.map((cookie) => cookie.split("=")[0])).toEqual([
++      "mw",
++      "jar",
++      "own",
++      "raw",
++      "__prerender_bypass",
++    ]);
++    expectWhole(session);
++
++    const api = await request("/api/json");
++    expect(api.headers["x-added-by-middleware"]).toBe("1");
++    expect(api.headers["set-cookie"]).toEqual(["mw=1; Path=/", "b=2; Path=/", "a=1; Path=/"]);
++    expectWhole(api);
++  });
++
++  it("answers HEAD without a body", async () => {
++    for (const route of ["/", "/json", "/isr", "/session", "/api/json", "/api/end", "/api/write"]) {
++      const agent = new http.Agent({ keepAlive: true, maxSockets: 1 });
++      try {
++        const head = await request(route, { method: "HEAD", agent, encoding: "gzip" });
++        expect(head.status).toBe(200);
++        expect(head.body).toHaveLength(0);
++        // Surplus bytes would break the next response on the connection.
++        const next = await request("/json", { agent });
++        expect(next.body.toString()).toBe(JSON.stringify({ é: "x".repeat(10) }));
++      } finally {
++        agent.destroy();
++      }
++    }
++  });
++
++  it.each([204, 304])("sends no body or body headers with a Pages API %i", async (status) => {
++    const response = await request(`/api/${status}`);
++    expect(response.status).toBe(status);
++    expect(response.body).toHaveLength(0);
++    expect(response.headers["content-length"]).toBeUndefined();
++    expect(response.headers["content-type"]).toBeUndefined();
++    expect(response.headers["set-cookie"]).toEqual(["b=2; Path=/", "a=1; Path=/"]);
++  });
++
++  it("streams a Pages API body written in parts", async () => {
++    const response = await request("/api/write");
++    expect(response.headers["transfer-encoding"]).toBe("chunked");
++    expect(response.body.toString()).toBe("xxxxxxxxxxtail");
++  });
++
++  it.each(["/bytes", "/api/reused-buffer"])(
++    "sends %s as it was when the handler ended the response",
++    async (route) => {
++      for (const encoding of ["identity", "gzip"]) {
++        expect(decode(await request(route, { encoding }))).toBe("a".repeat(3000));
++      }
++    },
++  );
++
++  it("runs after() and waitUntil() work once the response is sent", async () => {
++    for (const form of ["callback", "nested", "waitUntil"]) {
++      const response = await request(`/after?form=${form}`);
++      expect(response.body.toString()).toBe(JSON.stringify({ form }));
++      const events: unknown[] = [];
++      await vi.waitFor(async () => {
++        events.push(...JSON.parse((await request("/after")).body.toString()));
++        expect(events).toEqual(["handler", form]);
++      });
++    }
++  });
++
++  // As in Next.js, where the response has already ended.
++  it("answers a Pages API route that fails after its response", async () => {
++    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
++    try {
++      const response = await request("/api/late-error?size=3000");
++      expect(response.status).toBe(200);
++      expect(response.body.toString()).toBe(JSON.stringify({ é: "x".repeat(3000) }));
++      await vi.waitFor(() => expect(consoleError).toHaveBeenCalled());
++    } finally {
++      consoleError.mockRestore();
++    }
++  });
++
++  it("never sends one response object to two requests", async () => {
++    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
++    try {
++      const responses = [await request("/shared"), await request("/shared")];
++      expect(responses.map(({ status }) => status)).toEqual([200, 500]);
++    } finally {
++      consoleError.mockRestore();
++    }
++  });
++
++  it("survives clients that leave in the middle of a body", async () => {
++    const size = 20_000_000;
++    for (const encoding of ["identity", "gzip"]) {
++      for (const route of ["/json", "/api/json"]) {
++        await new Promise<void>((resolve, reject) => {
++          const socket = net.connect(port, "127.0.0.1", () => {
++            socket.write(
++              `GET ${route}?size=${size} HTTP/1.1\r\nHost: localhost\r\nAccept-Encoding: ${encoding}\r\n\r\n`,
++            );
++          });
++          socket.once("data", () => socket.destroy());
++          socket.once("close", () => resolve());
++          socket.once("error", reject);
++        });
++      }
++    }
++    const response = await request("/json");
++    expect(response.body.toString()).toBe(JSON.stringify({ é: "x".repeat(10) }));
++  });
++});
+diff --git a/tests/app-route-handler-dispatch.test.ts b/tests/app-route-handler-dispatch.test.ts
+index 5f93b2c..0764727 100644
+--- a/tests/app-route-handler-dispatch.test.ts
++++ b/tests/app-route-handler-dispatch.test.ts
+@@ -49,7 +49,9 @@ import {
+   VINEXT_ROUTE_MISS_HEADER,
+ } from "../packages/vinext/src/server/headers.js";
+ import { CloudflareCdnCacheAdapter } from "../packages/cloudflare/src/cache/cdn-adapter.runtime.js";
+-import { after, connection } from "../packages/vinext/src/shims/server.js";
++import { after, connection, NextResponse } from "../packages/vinext/src/shims/server.js";
++import { isFullyBufferedBody } from "../packages/vinext/src/server/fully-buffered-response.js";
++import { frameworkTracer } from "../packages/vinext/src/server/tracer.js";
+ import { registerCachedFunction } from "../packages/vinext/src/shims/cache-runtime.js";
+ import { _isOnDemandRevalidate } from "../packages/vinext/src/shims/cache-request-state.js";
+ import {
+@@ -586,6 +588,149 @@ describe("app route handler dispatch", () => {
+     expect(cancel).toHaveBeenCalledTimes(1);
+   });
+ 
++  describe("a body that is complete when the handler returns", () => {
++    type Options = Parameters<typeof dispatchAppRouteHandler>[0];
++
++    function dispatchBody(
++      routeHandler: Options["route"]["routeHandler"],
++      overrides: Partial<Options> = {},
++    ) {
++      return dispatchAppRouteHandler({
++        cleanPathname: "/api/json",
++        clearRequestContext() {},
++        draftModeSecret: "test-draft-secret",
++        i18n: null,
++        isDevelopment: false,
++        isProduction: true,
++        isrGet: async () => null,
++        isrRouteKey: (pathname) => `route:${pathname}`,
++        isrSet: async () => {},
++        middlewareContext: { headers: null, status: null },
++        middlewareRequestHeaders: null,
++        params: null,
++        request: new Request("https://example.com/api/json"),
++        route: { pattern: "/api/json", routeHandler, routeSegments: ["api", "json"] },
++        scheduleBackgroundRegeneration() {},
++        searchParams: new URLSearchParams(),
++        ...overrides,
++      });
++    }
++
++    // Each of these rebuilds the handler's response for its headers.
++    it.each<[string, Options["route"]["routeHandler"], Partial<Options>]>([
++      ["a dynamic handler", { dynamic: "force-dynamic" }, {}],
++      [
++        "middleware headers",
++        { dynamic: "force-dynamic" },
++        {
++          middlewareContext: {
++            headers: new Headers([
++              ["x-from-middleware", "1"],
++              ["set-cookie", "mw=1; Path=/"],
++            ]),
++            status: null,
++          },
++        },
++      ],
++      [
++        "draft mode",
++        {},
++        {
++          request: new Request("https://example.com/api/json", {
++            headers: { cookie: "__prerender_bypass=test-draft-secret" },
++          }),
++        },
++      ],
++      ["an ISR miss", { revalidate: 60 }, {}],
++      ["a bypassed shared cache", {}, { bypassSharedCache: true }],
++    ])("stays fully buffered with %s", async (_name, config, overrides) => {
++      const trace = vi.spyOn(frameworkTracer, "trace");
++      try {
++        const answer = (build: () => Response) =>
++          dispatchBody(
++            {
++              ...config,
++              GET() {
++                const response = build();
++                response.headers.append("set-cookie", "b=2; Path=/");
++                response.headers.append("set-cookie", "a=1; Path=/");
++                return response;
++              },
++            },
++            overrides,
++          );
++        const starts = () =>
++          trace.mock.calls.filter(([{ type }]) => type === "NextNodeServer.startResponse").length;
++
++        const buffered = await answer(() => NextResponse.json({ ok: true }));
++        expect(isFullyBufferedBody(buffered)).toBe(true);
++        expect(starts()).toBe(1);
++
++        const streamed = await answer(
++          () =>
++            new Response(new Response('{"ok":true}').body, {
++              headers: { "content-type": "application/json" },
++            }),
++        );
++        expect(isFullyBufferedBody(streamed)).toBe(false);
++        expect([...buffered.headers]).toEqual([...streamed.headers]);
++        expect(buffered.headers.getSetCookie().slice(-2)).toEqual(["b=2; Path=/", "a=1; Path=/"]);
++
++        await expect(buffered.text()).resolves.toBe('{"ok":true}');
++        await expect(streamed.text()).resolves.toBe('{"ok":true}');
++        expect(starts()).toBe(2);
++      } finally {
++        trace.mockRestore();
++      }
++    });
++
++    it("is stored by ISR and replayed fully buffered", async () => {
++      let stored: CachedRouteValue | undefined;
++      const GET = vi.fn(() => NextResponse.json({ ok: true }));
++      const isrGet = vi.fn(async () => (stored ? buildISRCacheEntry(stored) : null));
++      const overrides: Partial<Options> = {
++        isrGet,
++        isrSet: async (_key, value) => {
++          stored = value;
++        },
++      };
++
++      const miss = await dispatchBody({ revalidate: 60, GET }, overrides);
++      expect(miss.headers.get("x-vinext-cache")).toBe("MISS");
++      await expect(miss.text()).resolves.toBe('{"ok":true}');
++      await expect.poll(() => stored).toBeDefined();
++      expect(new TextDecoder().decode(stored?.body)).toBe('{"ok":true}');
++
++      const hit = await dispatchBody({ revalidate: 60, GET }, overrides);
++      expect(hit.headers.get("x-vinext-cache")).toBe("HIT");
++      expect(hit.headers.get("content-type")).toBe("application/json");
++      expect(isFullyBufferedBody(hit)).toBe(true);
++      await expect(hit.text()).resolves.toBe('{"ok":true}');
++      expect(GET).toHaveBeenCalledTimes(1);
++    });
++
++    it("is not sent, and starts no response, for a HEAD request", async () => {
++      const trace = vi.spyOn(frameworkTracer, "trace");
++      try {
++        for (const routeHandler of [
++          { dynamic: "force-dynamic", GET: () => NextResponse.json({ ok: true }) },
++          { HEAD: () => NextResponse.json({ ok: true }) },
++        ]) {
++          const response = await dispatchBody(routeHandler, {
++            request: new Request("https://example.com/api/json", { method: "HEAD" }),
++          });
++          expect(response.headers.get("content-type")).toBe("application/json");
++          expect(response.headers.has("content-length")).toBe(false);
++        }
++        expect(
++          trace.mock.calls.filter(([{ type }]) => type === "NextNodeServer.startResponse"),
++        ).toEqual([]);
++      } finally {
++        trace.mockRestore();
++      }
++    });
++  });
++
+   it("reads eligible ISR route handler responses before executing user code", async () => {
+     const handlerSpy = vi.fn(() => new Response("should not run"));
+     let didClearRequestContext = false;
+diff --git a/tests/app-route-handler-response.test.ts b/tests/app-route-handler-response.test.ts
+index 89ffdfc..5599e32 100644
+--- a/tests/app-route-handler-response.test.ts
++++ b/tests/app-route-handler-response.test.ts
+@@ -17,6 +17,10 @@ import {
+   encodeCloudflareCacheTag,
+ } from "../packages/cloudflare/src/cache/cdn-adapter.runtime.js";
+ import { hasPostConfigLinkHeaders } from "../packages/vinext/src/server/app-response-header-provenance.js";
++import {
++  isFullyBufferedBody,
++  markFullyBufferedBody,
++} from "../packages/vinext/src/server/fully-buffered-response.js";
+ 
+ function buildCachedRouteValue(
+   body: string,
+@@ -369,6 +373,68 @@ describe("app route handler response helpers", () => {
+     await expect(result.text()).resolves.toBe("");
+   });
+ 
++  it("keeps a body fully buffered through its rebuilds, with the same headers as a stream", async () => {
++    const rebuild = (response: Response) =>
++      applyRouteHandlerMiddlewareContext(
++        finalizeRouteHandlerResponse(response, {
++          pendingCookies: ["a=fallback; Path=/", "jar=1; Path=/"],
++          draftCookie: "draft=1; Path=/",
++          isHead: false,
++        }),
++        {
++          headers: new Headers([
++            ["x-middleware-added", "yes"],
++            ["set-cookie", "mw=1; Path=/"],
++          ]),
++          status: 203,
++        },
++      );
++    const init = {
++      headers: [
++        ["set-cookie", "b=2; Path=/"],
++        ["set-cookie", "a=1"],
++        ["content-type", "text/plain"],
++      ] as [string, string][],
++    };
++    const buffered = rebuild(markFullyBufferedBody(new Response("body", init)));
++    const streamed = rebuild(new Response(new Response("body").body, init));
++
++    expect(isFullyBufferedBody(buffered)).toBe(true);
++    expect(isFullyBufferedBody(streamed)).toBe(false);
++    expect(buffered.status).toBe(203);
++    expect(buffered.headers.getSetCookie()).toEqual([
++      "mw=1; Path=/",
++      "jar=1; Path=/",
++      "b=2; Path=/",
++      "a=1; Path=/",
++      "draft=1; Path=/",
++    ]);
++    expect([...buffered.headers]).toEqual([...streamed.headers]);
++    await expect(buffered.text()).resolves.toBe("body");
++  });
++
++  it("marks a stored route body as fully buffered, and builds each replay its own", async () => {
++    const options = { cacheState: "HIT", isHead: false, revalidateSeconds: 60 } as const;
++    const value = buildCachedRouteValue("stored");
++    const first = buildRouteHandlerCachedResponse(value, options);
++    const second = buildRouteHandlerCachedResponse(value, options);
++
++    expect(isFullyBufferedBody(first)).toBe(true);
++    expect(first.body).not.toBe(second.body);
++    await first.body?.cancel();
++    await expect(second.text()).resolves.toBe("stored");
++
++    // Neither starts a response.
++    for (const response of [
++      buildRouteHandlerCachedResponse(value, { ...options, isHead: true }),
++      buildRouteHandlerCachedResponse({ ...value, status: 204 }, options),
++      buildRouteHandlerCachedResponse({ ...value, status: 304 }, options),
++      buildRouteHandlerCachedResponse(buildCachedRouteValue(""), options),
++    ]) {
++      expect(isFullyBufferedBody(response)).toBe(false);
++    }
++  });
++
+   it("cancels the GET body it drops for an auto-implemented HEAD", () => {
+     // Auto-HEAD runs GET, so the handler's stream producer has already
+     // started. Dropping the body without cancelling it leaves the producer
+diff --git a/tests/cached-html-body.test.ts b/tests/cached-html-body.test.ts
+new file mode 100644
+index 0000000..b6cc703
+--- /dev/null
++++ b/tests/cached-html-body.test.ts
+@@ -0,0 +1,222 @@
++import { setFlagsFromString } from "node:v8";
++import { runInNewContext } from "node:vm";
++import { afterEach, describe, expect, it, vi } from "vite-plus/test";
++import { buildAppPageCachedResponse } from "../packages/vinext/src/server/app-page-cache.js";
++import {
++  getCachedHtmlBody,
++  MemoryCacheHandler,
++  type CachedAppPageValue,
++  type CachedFetchValue,
++} from "../packages/vinext/src/shims/cache-handler.js";
++
++function page(html: string): CachedAppPageValue {
++  return {
++    kind: "APP_PAGE",
++    html,
++    rscData: undefined,
++    headers: undefined,
++    postponed: undefined,
++    status: 200,
++  };
++}
++
++function fetched(body: string): CachedFetchValue {
++  return {
++    kind: "FETCH",
++    data: { headers: {}, body, url: "https://example.test/" },
++    tags: [],
++    revalidate: 60,
++  };
++}
++
++async function read(handler: MemoryCacheHandler, key: string): Promise<CachedAppPageValue> {
++  const value = (await handler.get(key))?.value;
++  if (value?.kind !== "APP_PAGE") throw new Error(`${key} is not stored`);
++  return value;
++}
++
++function respond(value: CachedAppPageValue): Response {
++  const response = buildAppPageCachedResponse(value, {
++    cacheState: "HIT",
++    isRscRequest: false,
++    revalidateSeconds: 60,
++  });
++  if (!response) throw new Error("no response");
++  return response;
++}
++
++function countedSize(handler: MemoryCacheHandler): number {
++  return (handler as unknown as { currentMemoryCacheSize: number }).currentMemoryCacheSize;
++}
++
++const html = `<h1>é \u{1f600} ${"x".repeat(1000)}</h1>`;
++const byteLength = Buffer.byteLength(html);
++
++describe("a cached page's HTML bytes", () => {
++  afterEach(() => {
++    vi.restoreAllMocks();
++  });
++
++  it("are encoded once for all hits, and every response has its own body", async () => {
++    const encode = vi.spyOn(TextEncoder.prototype, "encode");
++    const encodings = () => encode.mock.calls.filter(([input]) => input === html).length;
++    const handler = new MemoryCacheHandler();
++    await handler.set("page", page(html));
++    expect(encodings()).toBe(0);
++
++    const first = respond(await read(handler, "page"));
++    const second = respond(await read(handler, "page"));
++    const third = respond(await read(handler, "page"));
++    expect(encodings()).toBe(1);
++    expect(first.headers.get("content-type")).toBe("text/html; charset=utf-8");
++    expect(new Set([first.body, second.body, third.body]).size).toBe(3);
++
++    // Neither a reader that changes its bytes nor one that leaves reaches the
++    // stored page or another response.
++    const reader = first.body?.getReader();
++    for (let chunk = await reader?.read(); chunk && !chunk.done; chunk = await reader?.read()) {
++      chunk.value.fill(0);
++    }
++    await second.body?.cancel();
++    await expect(third.text()).resolves.toBe(html);
++    await expect(respond(await read(handler, "page")).text()).resolves.toBe(html);
++  });
++
++  it("count toward the memory limit while they are kept", async () => {
++    const handler = new MemoryCacheHandler();
++    await handler.set("page", page(html), { tags: ["tag"] });
++    const stored = countedSize(handler);
++
++    respond(await read(handler, "page"));
++    expect(countedSize(handler)).toBe(stored + byteLength);
++    respond(await read(handler, "page"));
++    expect(countedSize(handler)).toBe(stored + byteLength);
++
++    // A new render replaces the bytes along with the page.
++    await handler.set("page", page(html), { tags: ["tag"] });
++    expect(countedSize(handler)).toBe(stored);
++    respond(await read(handler, "page"));
++    expect(countedSize(handler)).toBe(stored + byteLength);
++
++    await handler.revalidateTag("tag");
++    await expect(handler.get("page")).resolves.toBeNull();
++    expect(countedSize(handler)).toBe(0);
++  });
++
++  it("count again when the same page is stored again", async () => {
++    // As after a failed regeneration, which stores the previous page anew.
++    const handler = new MemoryCacheHandler();
++    const value = page(html);
++    await handler.set("page", value);
++    const stored = countedSize(handler);
++    respond(await read(handler, "page"));
++    await handler.set("page", value);
++    expect(countedSize(handler)).toBe(stored);
++    await expect(respond(await read(handler, "page")).text()).resolves.toBe(html);
++    expect(countedSize(handler)).toBe(stored + byteLength);
++  });
++
++  it("never evict an entry to make room", async () => {
++    const probe = new MemoryCacheHandler();
++    await probe.set("0", page(html));
++    // Room for five pages, a fetch entry, and the bytes of one page.
++    const handler = new MemoryCacheHandler(countedSize(probe) * 5 + byteLength + 1000);
++    await handler.set("data", fetched("d".repeat(500)));
++    for (let key = 0; key < 5; key++) await handler.set(String(key), page(html));
++    const stored = countedSize(handler);
++
++    for (let round = 0; round < 3; round++) {
++      for (let key = 0; key < 5; key++) {
++        await expect(respond(await read(handler, String(key))).text()).resolves.toBe(html);
++      }
++    }
++    await expect(handler.get("data")).resolves.not.toBeNull();
++    expect(countedSize(handler)).toBe(stored + byteLength);
++  });
++
++  it("are dropped before any entry when a new one needs room", async () => {
++    const probe = new MemoryCacheHandler();
++    await probe.set("a", page(html));
++    const stored = countedSize(probe);
++    // Room for three pages and the bytes of two.
++    const handler = new MemoryCacheHandler(stored * 3 + byteLength * 2 + 10);
++    await handler.set("a", page(html));
++    await handler.set("b", page(html));
++    for (const key of ["a", "b", "a"]) respond(await read(handler, key));
++    await handler.set("c", page(html));
++    expect(countedSize(handler)).toBe(stored * 3 + byteLength * 2);
++
++    // Only the bytes that were not used for longest go.
++    await handler.set("data", fetched("d".repeat(500)));
++    expect(getCachedHtmlBody(await read(handler, "a"))).toBeInstanceOf(Uint8Array);
++    expect(getCachedHtmlBody(await read(handler, "b"))).toBe(html);
++
++    // This one needs more room than the bytes left take.
++    await handler.set("large", page("l".repeat(html.length * 2)));
++    await expect(handler.get("c")).resolves.toBeNull();
++    await expect(handler.get("data")).resolves.not.toBeNull();
++    for (const key of ["a", "b"]) {
++      await expect(respond(await read(handler, key)).text()).resolves.toBe(html);
++    }
++  });
++
++  it("are not kept when the page fits only as a string", async () => {
++    const probe = new MemoryCacheHandler();
++    await probe.set("a", page(html));
++    const handler = new MemoryCacheHandler(countedSize(probe) + 10);
++    await handler.set("a", page(html));
++
++    for (let hit = 0; hit < 2; hit++) {
++      await expect(respond(await read(handler, "a")).text()).resolves.toBe(html);
++      expect(countedSize(handler)).toBe(countedSize(probe));
++    }
++  });
++
++  it("are not kept for a page that was replaced after the request read it", async () => {
++    const handler = new MemoryCacheHandler();
++    await handler.set("page", page(html));
++    const old = await read(handler, "page");
++    await handler.set("page", page("<h1>new</h1>"));
++    const stored = countedSize(handler);
++
++    expect(getCachedHtmlBody(old)).toBe(html);
++    await expect(respond(old).text()).resolves.toBe(html);
++    expect(countedSize(handler)).toBe(stored);
++  });
++
++  it("are not kept for a page from another cache or one changed for the request", async () => {
++    expect(getCachedHtmlBody(page(html))).toBe(html);
++
++    const handler = new MemoryCacheHandler();
++    await handler.set("page", page(html));
++    const value = await read(handler, "page");
++    respond(value);
++    // The PPR fallback shell is a copy with this request's HTML.
++    const personal = { ...value, html: "<h1>personal</h1>" };
++    expect(getCachedHtmlBody(personal)).toBe("<h1>personal</h1>");
++  });
++
++  it("are freed with the page", async () => {
++    setFlagsFromString("--expose-gc");
++    const gc: unknown = runInNewContext("gc");
++    if (typeof gc !== "function") throw new Error("gc is not exposed");
++
++    const handler = new MemoryCacheHandler();
++    await handler.set("page", page(html));
++    const bytes = await (async () => {
++      const body = getCachedHtmlBody(await read(handler, "page"));
++      if (typeof body === "string") throw new Error("expected bytes");
++      return new WeakRef(body);
++    })();
++    await new Promise((resolve) => setImmediate(resolve));
++    gc();
++    expect(bytes.deref()?.byteLength).toBe(byteLength);
++
++    await handler.set("page", null);
++    await vi.waitFor(() => {
++      gc();
++      // A failed assertion on the bytes themselves would keep them.
++      expect(bytes.deref() === undefined).toBe(true);
++    });
++  });
++});
+diff --git a/tests/fixtures/app-buffered-body/app/after/events.ts b/tests/fixtures/app-buffered-body/app/after/events.ts
+new file mode 100644
+index 0000000..fb406f1
+--- /dev/null
++++ b/tests/fixtures/app-buffered-body/app/after/events.ts
+@@ -0,0 +1,4 @@
++const store = globalThis as typeof globalThis & { __bufferedBodyEvents?: string[] };
++
++/** Shared with middleware, which is another copy of this module. */
++export const events = (store.__bufferedBodyEvents ??= []);
+diff --git a/tests/fixtures/app-buffered-body/app/after/route.ts b/tests/fixtures/app-buffered-body/app/after/route.ts
+new file mode 100644
+index 0000000..63332ca
+--- /dev/null
++++ b/tests/fixtures/app-buffered-body/app/after/route.ts
+@@ -0,0 +1,24 @@
++import { after, NextResponse } from "next/server";
++import { events } from "./events";
++
++export const dynamic = "force-dynamic";
++
++export function GET(request: Request) {
++  const form = new URL(request.url).searchParams.get("form");
++  if (!form) return NextResponse.json(events.splice(0));
++  if (form === "callback") {
++    after(() => {
++      events.push("callback");
++    });
++  } else if (form === "nested") {
++    after(
++      Promise.resolve().then(() => {
++        after(() => {
++          events.push("nested");
++        });
++      }),
++    );
++  }
++  events.push("handler");
++  return NextResponse.json({ form });
++}
+diff --git a/tests/fixtures/app-buffered-body/app/bytes/route.ts b/tests/fixtures/app-buffered-body/app/bytes/route.ts
+new file mode 100644
+index 0000000..558171d
+--- /dev/null
++++ b/tests/fixtures/app-buffered-body/app/bytes/route.ts
+@@ -0,0 +1,12 @@
++import { NextResponse } from "next/server";
++
++export const dynamic = "force-dynamic";
++
++/** Reuses its array as soon as it has returned the response. */
++export function GET() {
++  const bytes = new Uint8Array(3000).fill(97);
++  const response = new NextResponse(bytes, { headers: { "content-type": "text/plain" } });
++  bytes.fill(98);
++  setTimeout(() => bytes.fill(99), 0);
++  return response;
++}
+diff --git a/tests/fixtures/app-buffered-body/app/isr/route.ts b/tests/fixtures/app-buffered-body/app/isr/route.ts
+new file mode 100644
+index 0000000..873bc81
+--- /dev/null
++++ b/tests/fixtures/app-buffered-body/app/isr/route.ts
+@@ -0,0 +1,10 @@
++import { NextResponse } from "next/server";
++
++export const dynamic = "force-static";
++export const revalidate = 3600;
++
++let renders = 0;
++
++export function GET() {
++  return NextResponse.json({ render: ++renders, pad: "é".repeat(1000) });
++}
+diff --git a/tests/fixtures/app-buffered-body/app/json/route.ts b/tests/fixtures/app-buffered-body/app/json/route.ts
+new file mode 100644
+index 0000000..2810cfe
+--- /dev/null
++++ b/tests/fixtures/app-buffered-body/app/json/route.ts
+@@ -0,0 +1,8 @@
++import { NextResponse } from "next/server";
++
++export const dynamic = "force-dynamic";
++
++export function GET(request: Request) {
++  const size = Number(new URL(request.url).searchParams.get("size") ?? 10);
++  return NextResponse.json({ é: "x".repeat(size) });
++}
+diff --git a/tests/fixtures/app-buffered-body/app/layout.tsx b/tests/fixtures/app-buffered-body/app/layout.tsx
+new file mode 100644
+index 0000000..e53180e
+--- /dev/null
++++ b/tests/fixtures/app-buffered-body/app/layout.tsx
+@@ -0,0 +1,9 @@
++import type { ReactNode } from "react";
++
++export default function RootLayout({ children }: { children: ReactNode }) {
++  return (
++    <html lang="en">
++      <body>{children}</body>
++    </html>
++  );
++}
+diff --git a/tests/fixtures/app-buffered-body/app/page.tsx b/tests/fixtures/app-buffered-body/app/page.tsx
+new file mode 100644
+index 0000000..f2860c2
+--- /dev/null
++++ b/tests/fixtures/app-buffered-body/app/page.tsx
+@@ -0,0 +1,5 @@
++export const revalidate = 3600;
++
++export default function CachedPage() {
++  return <p>{`cached page é ${"x".repeat(2000)}`}</p>;
++}
+diff --git a/tests/fixtures/app-buffered-body/app/session/route.ts b/tests/fixtures/app-buffered-body/app/session/route.ts
+new file mode 100644
+index 0000000..99e3335
+--- /dev/null
++++ b/tests/fixtures/app-buffered-body/app/session/route.ts
+@@ -0,0 +1,11 @@
++import { cookies, draftMode } from "next/headers";
++import { NextResponse } from "next/server";
++
++export async function GET() {
++  (await draftMode()).enable();
++  (await cookies()).set("jar", "1");
++  const response = NextResponse.json({ ok: true });
++  response.cookies.set("own", "2");
++  response.headers.append("set-cookie", "raw=3; Path=/");
++  return response;
++}
+diff --git a/tests/fixtures/app-buffered-body/app/shared/route.ts b/tests/fixtures/app-buffered-body/app/shared/route.ts
+new file mode 100644
+index 0000000..2f5cb2b
+--- /dev/null
++++ b/tests/fixtures/app-buffered-body/app/shared/route.ts
+@@ -0,0 +1,9 @@
++import { NextResponse } from "next/server";
++
++export const dynamic = "force-dynamic";
++
++const shared = NextResponse.json({ shared: true });
++
++export function GET() {
++  return shared;
++}
+diff --git a/tests/fixtures/app-buffered-body/middleware.ts b/tests/fixtures/app-buffered-body/middleware.ts
+new file mode 100644
+index 0000000..c0b2ebe
+--- /dev/null
++++ b/tests/fixtures/app-buffered-body/middleware.ts
+@@ -0,0 +1,23 @@
++import { after, type NextFetchEvent, type NextRequest, NextResponse } from "next/server";
++import { events } from "./app/after/events";
++
++export function middleware(request: NextRequest, event: NextFetchEvent) {
++  if (request.nextUrl.pathname === "/after") {
++    if (request.nextUrl.searchParams.get("form") === "waitUntil") {
++      // Still at work when the route's response, which has no after(), is sent.
++      event.waitUntil(
++        new Promise((resolve) => setTimeout(resolve, 50)).then(() => {
++          after(() => {
++            events.push("waitUntil");
++          });
++        }),
++      );
++    }
++    return;
++  }
++  const response = NextResponse.next({ headers: { "x-added-by-middleware": "1" } });
++  response.cookies.set("mw", "1");
++  return response;
++}
++
++export const config = { matcher: ["/session", "/after", "/api/json"] };
+diff --git a/tests/fixtures/app-buffered-body/pages/api/[kind].ts b/tests/fixtures/app-buffered-body/pages/api/[kind].ts
+new file mode 100644
+index 0000000..7d2b96b
+--- /dev/null
++++ b/tests/fixtures/app-buffered-body/pages/api/[kind].ts
+@@ -0,0 +1,31 @@
++import type { NextApiRequest, NextApiResponse } from "next";
++
++export default async function handler(req: NextApiRequest, res: NextApiResponse) {
++  const text = "x".repeat(Number(req.query.size ?? 10));
++  res.setHeader("Set-Cookie", ["b=2; Path=/", "a=1; Path=/"]);
++  switch (req.query.kind) {
++    case "json":
++      return res.json({ é: text });
++    case "end":
++      res.setHeader("Content-Type", "text/plain");
++      return res.end(text);
++    case "write":
++      res.setHeader("Content-Type", "text/plain");
++      res.write(text);
++      return res.end("tail");
++    case "reused-buffer": {
++      const buffer = Buffer.alloc(3000, "a");
++      res.setHeader("Content-Type", "text/plain");
++      res.end(buffer);
++      buffer.fill("b");
++      setTimeout(() => buffer.fill("c"), 0);
++      return;
++    }
++    case "late-error":
++      res.json({ é: text });
++      await null;
++      throw new Error("failed after its response");
++    default:
++      return res.status(Number(req.query.kind)).json({ é: text });
++  }
++}
+diff --git a/tests/fully-buffered-response.test.ts b/tests/fully-buffered-response.test.ts
+new file mode 100644
+index 0000000..75d5821
+--- /dev/null
++++ b/tests/fully-buffered-response.test.ts
+@@ -0,0 +1,169 @@
++import http from "node:http";
++import type { AddressInfo } from "node:net";
++import zlib from "node:zlib";
++import { afterEach, describe, expect, it } from "vite-plus/test";
++import {
++  isFullyBufferedBody,
++  keepFullyBufferedBodyData,
++  markFullyBufferedBody,
++  preserveFullyBufferedBodyMetadata,
++  takeFullyBufferedBodyData,
++} from "../packages/vinext/src/server/fully-buffered-response.js";
++import { sendWebResponse } from "../packages/vinext/src/server/prod-server.js";
++import { traceResponseStart } from "../packages/vinext/src/server/response-start-tracing.js";
++
++const BODY_DATA_KEY = Symbol.for("vinext.fullyBufferedBodyData");
++
++/** Send a response through a real Node server, and read what is on the wire. */
++async function send(
++  response: Response,
++  encoding = "identity",
++): Promise<{ status: number; headers: http.IncomingHttpHeaders; body: Buffer }> {
++  const server = http.createServer((req, res) => {
++    sendWebResponse(response, req, res, true).catch((error: unknown) => {
++      res.writeHead(res.headersSent ? res.statusCode : 500);
++      res.end(String(error));
++    });
++  });
++  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
++  try {
++    const { port } = server.address() as AddressInfo;
++    return await new Promise((resolve, reject) => {
++      http
++        .get({ port, agent: false, headers: { "accept-encoding": encoding } }, (res) => {
++          const chunks: Buffer[] = [];
++          res.on("data", (chunk: Buffer) => chunks.push(chunk));
++          res.on("error", reject);
++          res.on("end", () =>
++            resolve({
++              status: res.statusCode ?? 0,
++              headers: res.headers,
++              body: Buffer.concat(chunks),
++            }),
++          );
++        })
++        .on("error", reject);
++    });
++  } finally {
++    await new Promise((resolve) => server.close(resolve));
++  }
++}
++
++afterEach(() => {
++  Reflect.deleteProperty(globalThis, BODY_DATA_KEY);
++});
++
++describe("the data of a fully buffered body", () => {
++  it("is kept only where a server asked for it", () => {
++    const before = markFullyBufferedBody(new Response("text"), "text");
++    expect(takeFullyBufferedBodyData(before)).toBeUndefined();
++
++    keepFullyBufferedBodyData();
++    keepFullyBufferedBodyData();
++    const after = markFullyBufferedBody(new Response("text"), "text");
++    expect(takeFullyBufferedBodyData(after)).toBe("text");
++  });
++
++  it("follows the body to a rebuilt response, but not to another body", async () => {
++    keepFullyBufferedBodyData();
++    const original = markFullyBufferedBody(new Response("text"), "text");
++    const rebuilt = preserveFullyBufferedBodyMetadata(
++      original,
++      new Response(original.body, { status: 201 }),
++    );
++    expect(isFullyBufferedBody(rebuilt)).toBe(true);
++
++    // A wrapped body is still complete, but reading it has effects of its own.
++    const traced = traceResponseStart(rebuilt);
++    expect(isFullyBufferedBody(traced)).toBe(true);
++    expect(takeFullyBufferedBodyData(traced)).toBeUndefined();
++    await expect(traced.text()).resolves.toBe("text");
++
++    const replaced = preserveFullyBufferedBodyMetadata(rebuilt, new Response("other"));
++    expect(takeFullyBufferedBodyData(replaced)).toBeUndefined();
++    const cloned = markFullyBufferedBody(new Response("text"), "text");
++    cloned.clone();
++    expect(takeFullyBufferedBodyData(cloned)).toBeUndefined();
++  });
++
++  it("uses the body up, and is not taken from one in use", async () => {
++    keepFullyBufferedBodyData();
++    const taken = markFullyBufferedBody(new Response("text"), "text");
++    expect(takeFullyBufferedBodyData(taken)).toBe("text");
++    expect(taken.bodyUsed).toBe(true);
++    expect(takeFullyBufferedBodyData(taken)).toBeUndefined();
++    await expect(taken.text()).rejects.toThrow(TypeError);
++
++    const read = markFullyBufferedBody(new Response("text"), "text");
++    await read.text();
++    expect(takeFullyBufferedBodyData(read)).toBeUndefined();
++
++    const locked = markFullyBufferedBody(new Response("text"), "text");
++    locked.body?.getReader();
++    expect(takeFullyBufferedBodyData(locked)).toBeUndefined();
++  });
++});
++
++describe.each([true, false])("sendWebResponse with a complete body (data kept: %s)", (kept) => {
++  // A lone surrogate is encoded as U+FFFD, in three bytes.
++  const large = `é \u{1f600} \ud800 ${"x".repeat(2000)}`;
++
++  function complete(
++    body: string | Uint8Array<ArrayBuffer>,
++    init: ResponseInit = { headers: { "content-type": "text/plain" } },
++  ): Response {
++    if (kept) keepFullyBufferedBodyData();
++    return markFullyBufferedBody(new Response(body, init), body);
++  }
++
++  it.each([
++    ["a string", large],
++    ["bytes", new TextEncoder().encode(large)],
++    ["part of a larger buffer", new TextEncoder().encode(`..${large}..`).subarray(2, -2)],
++  ])("sends %s with its length", async (_name, body) => {
++    const expected = Buffer.from(large);
++    const identity = await send(complete(body));
++    expect(identity.headers["content-length"]).toBe(String(expected.length));
++    expect(identity.headers["transfer-encoding"]).toBeUndefined();
++    expect(identity.body).toEqual(expected);
++
++    const gzip = await send(complete(body), "gzip");
++    expect(gzip.headers["content-encoding"]).toBe("gzip");
++    expect(gzip.headers["content-length"]).toBeUndefined();
++    expect(zlib.gunzipSync(gzip.body)).toEqual(expected);
++
++    const br = await send(complete(body), "br");
++    expect(br.headers["content-encoding"]).toBe("br");
++    expect(zlib.brotliDecompressSync(br.body)).toEqual(expected);
++  });
++
++  it("replaces framing headers that don't fit the body", async () => {
++    const response = await send(
++      complete("body", {
++        headers: [
++          ["content-length", "3"],
++          ["transfer-encoding", "chunked"],
++          ["set-cookie", "b=2"],
++          ["set-cookie", "a=1"],
++        ],
++        status: 203,
++        statusText: "Partly",
++      }),
++    );
++    expect(response.status).toBe(203);
++    expect(response.headers["content-length"]).toBe("4");
++    expect(response.headers["transfer-encoding"]).toBeUndefined();
++    expect(response.headers["set-cookie"]).toEqual(["b=2", "a=1"]);
++    expect(response.body.toString()).toBe("body");
++  });
++
++  it("fails before it sends headers when the body was already used", async () => {
++    const response = complete("body");
++    await response.text();
++    expect((await send(response)).status).toBe(500);
++
++    const twice = complete("body");
++    expect((await send(twice)).status).toBe(200);
++    expect((await send(twice)).status).toBe(500);
++  });
++});
+diff --git a/tests/next-response.test.ts b/tests/next-response.test.ts
+index a0986da..778663c 100644
+--- a/tests/next-response.test.ts
++++ b/tests/next-response.test.ts
+@@ -1,4 +1,6 @@
+ import { describe, expect, it } from "vite-plus/test";
++import { isFullyBufferedBody } from "../packages/vinext/src/server/fully-buffered-response.js";
++import { NextResponse } from "../packages/vinext/src/shims/server.js";
+ 
+ describe("NextResponse", () => {
+   // Next.js delegates JSON serialization to Response.json(), including its
+@@ -13,4 +15,92 @@ describe("NextResponse", () => {
+ 
+     expect(() => NextResponse.json(value)).toThrow(TypeError);
+   });
++
++  // The body is built from the serialized text itself, so everything else must
++  // still be what Response.json() gives.
++  it.each<[string, () => ResponseInit | undefined]>([
++    ["no init", () => undefined],
++    ["a status", () => ({ status: 201, statusText: "Made" })],
++    ["a header record", () => ({ headers: { "X-A": "1", "Cache-Control": "no-store" } })],
++    ["its own content type", () => ({ headers: { "Content-Type": "application/problem+json" } })],
++    ["an empty content type", () => ({ headers: { "content-type": "" } })],
++    [
++      "repeated Set-Cookie pairs",
++      () => ({
++        headers: [
++          ["set-cookie", "b=2; Path=/"],
++          ["set-cookie", "a=1; Path=/"],
++        ],
++      }),
++    ],
++    ["a Headers object", () => ({ headers: new Headers({ "content-type": "text/x-json" }) })],
++    [
++      "one-shot header entries",
++      () => ({
++        // Fetch takes any iterable of pairs. TypeScript's `HeadersInit` doesn't.
++        headers: new Headers({
++          "content-type": "application/vnd.api+json",
++          "x-a": "1",
++        }).entries() as unknown as [string, string][],
++      }),
++    ],
++    ["a Response as init", () => new Response("other", { status: 202, headers: { "x-b": "2" } })],
++  ])("builds the response of Response.json() from %s", async (_name, init) => {
++    const value = { text: "é \u{1f600} \ud800", list: [1, null, undefined] };
++    const actual = NextResponse.json(value, init());
++    const expected = Response.json(value, init());
++
++    expect(actual).toBeInstanceOf(NextResponse);
++    expect([...actual.headers]).toEqual([...expected.headers]);
++    expect(actual.status).toBe(expected.status);
++    expect(actual.statusText).toBe(expected.statusText);
++    expect(new Uint8Array(await actual.arrayBuffer())).toEqual(
++      new Uint8Array(await expected.arrayBuffer()),
++    );
++  });
++
++  it("rejects a JSON body for a status without one, as Response.json() does", () => {
++    expect(() => Response.json({}, { status: 204 })).toThrow(TypeError);
++    expect(() => NextResponse.json({}, { status: 204 })).toThrow(TypeError);
++  });
++
++  it("marks a body that is complete in memory as fully buffered", () => {
++    const bytes = new Uint8Array([104, 105]);
++    for (const response of [
++      NextResponse.json({ ok: true }),
++      new NextResponse("text"),
++      new NextResponse(bytes),
++      new NextResponse(bytes.buffer),
++      new NextResponse(new DataView(bytes.buffer)),
++    ]) {
++      expect(isFullyBufferedBody(response)).toBe(true);
++    }
++  });
++
++  it("marks neither a stream nor a body that starts no response", () => {
++    const stream = () => new Response("streamed").body;
++    for (const response of [
++      new NextResponse(stream()),
++      new NextResponse(new Blob(["blob"])),
++      new NextResponse(null),
++      new NextResponse(),
++      new NextResponse(""),
++      new NextResponse(new Uint8Array(0)),
++      NextResponse.redirect("https://example.com/"),
++      NextResponse.next(),
++      // A copy that user code builds may pass the body through a stream of its own.
++      new NextResponse(NextResponse.json({}).body?.pipeThrough(new TransformStream())),
++      NextResponse.json({}).clone(),
++    ]) {
++      expect(isFullyBufferedBody(response)).toBe(false);
++    }
++  });
++
++  it("keeps the bytes a handler gave it when the array changes later", async () => {
++    const bytes = new TextEncoder().encode("before");
++    const response = new NextResponse(bytes);
++    bytes.set(new TextEncoder().encode("after!"));
++
++    await expect(response.text()).resolves.toBe("before");
++  });
+ });
+diff --git a/tests/pages-node-compat.test.ts b/tests/pages-node-compat.test.ts
+index c55632d..a46b67c 100644
+--- a/tests/pages-node-compat.test.ts
++++ b/tests/pages-node-compat.test.ts
+@@ -1,9 +1,11 @@
+-import { describe, expect, it } from "vite-plus/test";
++import { describe, expect, it, vi } from "vite-plus/test";
+ import { once } from "node:events";
+ import {
+   createPagesApiReqRes,
+   createPagesReqRes,
+ } from "../packages/vinext/src/server/pages-node-compat.js";
++import { isFullyBufferedBody } from "../packages/vinext/src/server/fully-buffered-response.js";
++import type { PagesReqResResponse } from "../packages/vinext/src/server/pages-node-compat.js";
+ import type { NextApiHandler, NextApiRequest, NextApiResponse, PreviewData } from "next";
+ 
+ declare module "next" {
+@@ -103,6 +105,199 @@ describe("Pages Node compat response", () => {
+     },
+   );
+ 
++  describe("a body written with a single end()", () => {
++    async function answer(write: (res: PagesReqResResponse) => void): Promise<Response> {
++      const { res, responsePromise } = createPagesReqRes({
++        body: undefined,
++        query: {},
++        request: new Request("https://example.test/api/whole"),
++        url: "/api/whole",
++      });
++      write(res);
++      return responsePromise;
++    }
++
++    it.each<[string, (res: PagesReqResResponse) => void, string, string | null]>([
++      ["res.json()", (res) => res.json({ a: "é" }), '{"a":"é"}', "application/json; charset=utf-8"],
++      ["res.send() of a string", (res) => res.send("text"), "text", "text/plain"],
++      [
++        "res.send() of an object",
++        (res) => res.send({ a: 1 }),
++        '{"a":1}',
++        "application/json; charset=utf-8",
++      ],
++      [
++        "res.send() of a Buffer",
++        (res) => res.send(Buffer.from("bytes")),
++        "bytes",
++        "application/octet-stream",
++      ],
++      // Fetch would type a string body as text/plain. Node sets no type.
++      ["res.end() of a string", (res) => res.end("raw"), "raw", null],
++      ["res.end() of bytes", (res) => res.end(new Uint8Array([104, 105])), "hi", null],
++      ["res.end() with an encoding", (res) => res.end("é", "utf8"), "é", null],
++      ["res.end() of a lone surrogate", (res) => res.end("\ud800"), "\ufffd", null],
++    ])("answers %s with the data itself", async (_name, write, body, contentType) => {
++      const response = await answer((res) => {
++        res.setHeader("Set-Cookie", ["b=2; Path=/", "a=1; Path=/"]);
++        res.appendHeader("Set-Cookie", "c=3; Path=/");
++        res.setHeader("Transfer-Encoding", "chunked");
++        write(res);
++      });
++
++      expect(isFullyBufferedBody(response)).toBe(true);
++      expect(response.headers.get("content-type")).toBe(contentType);
++      expect(response.headers.get("content-length")).toBe(
++        String(new TextEncoder().encode(body).byteLength),
++      );
++      expect(response.headers.has("transfer-encoding")).toBe(false);
++      expect(response.headers.getSetCookie()).toEqual([
++        "b=2; Path=/",
++        "a=1; Path=/",
++        "c=3; Path=/",
++      ]);
++      await expect(response.text()).resolves.toBe(body);
++    });
++
++    it.each<[string, (res: PagesReqResResponse) => void, string]>([
++      [
++        "write() before end()",
++        (res) => {
++          res.write("one ");
++          res.end("two");
++        },
++        "one two",
++      ],
++      [
++        "a corked write() before end()",
++        (res) => {
++          res.cork();
++          res.write("one ");
++          res.end("two");
++        },
++        "one two",
++      ],
++      ["another encoding", (res) => res.end("aGk=", "base64"), "hi"],
++      ["an empty end()", (res) => res.end(), ""],
++      ["an empty string", (res) => res.end(""), ""],
++      ["redirect()", (res) => void res.redirect("/next"), "/next"],
++    ])("keeps the stream for %s", async (_name, write, body) => {
++      const response = await answer(write);
++      expect(isFullyBufferedBody(response)).toBe(false);
++      await expect(response.text()).resolves.toBe(body);
++    });
++
++    it("keeps the bytes of end() when the handler reuses its Buffer", async () => {
++      const buffer = Buffer.from("before");
++      const response = await answer((res) => {
++        res.send(buffer);
++        buffer.write("after!");
++      });
++      buffer.fill(0);
++      await expect(response.text()).resolves.toBe("before");
++    });
++
++    // Fetch takes a view of shared memory, such as a threaded WebAssembly
++    // module's, for an object to convert to text, or rejects it. Node 22's also
++    // rejects a resizable buffer.
++    it.each<[string, () => Uint8Array]>([
++      ["shared", () => new Uint8Array(new SharedArrayBuffer(16), 4, 8)],
++      [
++        "resizable",
++        () => new Uint8Array(Reflect.construct(ArrayBuffer, [16, { maxByteLength: 32 }]), 4, 8),
++      ],
++    ])("sends bytes in %s memory", async (_name, allocate) => {
++      const png = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0xff];
++      const bytes = allocate();
++      bytes.set(png);
++      const buffer = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
++      for (const write of [
++        (res: PagesReqResResponse) => res.end(bytes),
++        (res: PagesReqResResponse) => res.send(buffer),
++      ]) {
++        const response = await answer(write);
++        expect(response.headers.get("content-length")).toBe("8");
++        expect([...new Uint8Array(await response.arrayBuffer())]).toEqual(png);
++      }
++    });
++
++    it.each<[string, (res: PagesReqResResponse, done: () => void) => void]>([
++      ["end(data, callback)", (res, done) => res.end("data", done)],
++      ["end(data, encoding, callback)", (res, done) => res.end("data", "utf-8", done)],
++      ["finish", (res, done) => void res.once("finish", done).end("data")],
++      ["close", (res, done) => void res.once("close", done).end("data")],
++    ])("reports %s without waiting for a reader, as Node does", async (_name, write) => {
++      let done!: () => void;
++      const reported = new Promise<void>((resolve) => {
++        done = resolve;
++      });
++      const response = await answer((res) => {
++        write(res, done);
++        expect(res.headersSent).toBe(true);
++        expect(res.writableEnded).toBe(true);
++      });
++      await reported;
++      expect(response.bodyUsed).toBe(false);
++      await expect(response.text()).resolves.toBe("data");
++    });
++
++    it("reports a second end() as Node does, and keeps the first body", async () => {
++      const errors: unknown[] = [];
++      const response = await answer((res) => {
++        res.on("error", (error) => errors.push(error));
++        res.end("first");
++        res.end("second");
++      });
++      await expect(response.text()).resolves.toBe("first");
++      await vi.waitFor(() => expect(errors).toHaveLength(1));
++      expect(errors).toMatchObject([{ code: "ERR_STREAM_WRITE_AFTER_END" }]);
++    });
++
++    it("throws from end() for a status that Fetch rejects", () => {
++      void answer((res) => {
++        res.statusCode = 99;
++        expect(() => res.end("data")).toThrow(RangeError);
++      });
++      expect.assertions(1);
++    });
++  });
++
++  it("closes a streamed body once, and still fails it when the response fails late", async () => {
++    const close = vi.spyOn(ReadableStreamDefaultController.prototype, "close");
++    try {
++      const start = () =>
++        createPagesReqRes({
++          body: undefined,
++          query: {},
++          request: new Request("https://example.test/api/stream"),
++          url: "/api/stream",
++        });
++      const { res, responsePromise } = start();
++      const closed = once(res, "close");
++      res.write("one ");
++      res.end("two");
++      await expect((await responsePromise).text()).resolves.toBe("one two");
++      await closed;
++      expect(close).toHaveBeenCalledTimes(1);
++
++      close.mockClear();
++      const destroyed = start();
++      destroyed.res.destroy();
++      await expect((await destroyed.responsePromise).text()).resolves.toBe("");
++      expect(close).toHaveBeenCalledTimes(1);
++
++      const late = start();
++      late.res.on("error", () => {});
++      late.res.write("one ");
++      late.res.end("two");
++      const response = await late.responsePromise;
++      late.res.destroy(new Error("late failure"));
++      await expect(response.text()).rejects.toThrow("late failure");
++    } finally {
++      close.mockRestore();
++    }
++  });
++
+   // Next.js only attaches res.revalidate() in apiResolver:
+   // packages/next/src/server/api-utils/node/api-resolver.ts
+   it("only exposes revalidate() on API route responses", () => {

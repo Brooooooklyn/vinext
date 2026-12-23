@@ -1,0 +1,1370 @@
+diff --git a/packages/vinext/src/build/client-build-config.ts b/packages/vinext/src/build/client-build-config.ts
+index 9e0b8e1..e9ce563 100644
+--- a/packages/vinext/src/build/client-build-config.ts
++++ b/packages/vinext/src/build/client-build-config.ts
+@@ -16,7 +16,12 @@ const ROUTE_OWNED_CLIENT_SHIMS = new Set([
+   "compat-router",
+   "dynamic",
+   "dynamic-preload-chunks",
++  // Pages Router pages and components that import them. The App Router's own
++  // error UI is default-global-error, and next/router loads next/error lazily.
++  "error",
+   "form",
++  "head",
++  "head-state",
+   "image",
+   // Only image-props imports it. A group also takes in its modules'
+   // dependencies, so in "vinext" it would load ipaddr.js on every page.
+@@ -54,35 +59,51 @@ const PAGE_OWNED_CLIENT_SHIMS = new Set([
+   "error",
+ ]);
+ 
+-// The App Router navigation runtime: the prefetch cache, history writes and
+-// navigation. Only the App Router browser entry imports it statically; next/link
+-// loads it lazily and next/form imports it. Builds with Pages Router pages give
+-// it a chunk of its own. In "vinext" it, and its server/ dependencies, would
+-// load on every Pages Router page; left to graph-based chunking, Link's lazy App
+-// Router imports would split it into many small chunks. App-only builds keep it
+-// in "vinext": every page loads it, so its own chunk would be an extra request.
++// The App Router runtime: the prefetch cache, history writes and navigation,
++// and the components that render a route's tree (slots, error boundaries, the
++// default error page, streamed metadata). Only the App Router browser entry and
++// Flight rows need it; next/link loads the navigation part lazily and next/form
++// imports it. Builds with Pages Router pages give it a chunk of its own. In
++// "vinext" it, and its server/ dependencies, would load on every Pages Router
++// page; left to graph-based chunking, Link's lazy App Router imports would split
++// it into many small chunks. App-only builds keep it in "vinext": every page
++// loads it, so its own chunk would be an extra request.
+ const APP_ROUTER_RUNTIME_SHIMS = new Set([
+   "app-router-navigation",
++  "app-router-scroll",
+   "app-router-scroll-state",
++  "caught-not-found-boundaries",
++  "client-page-root",
++  "default-global-error",
++  "error-boundary",
++  "error-boundary-navigation",
+   "internal/app-prefetch-rsc-request",
++  "internal/client-reference-loader",
++  "internal/link-app-runtime",
++  "metadata-html",
++  "route-fonts",
++  "slot",
++  "streamed-icons",
+ ]);
+ 
+-// Modules the App Router navigation runtime shares with next/link, next/router
+-// and the config matchers. A group also takes in its modules' dependencies, so
+-// these would otherwise join "vinext-app-router" and every page using those
+-// shims would load the runtime.
++// Modules the App Router runtime shares with next/link, next/router and the
++// config matchers. A group also takes in its modules' dependencies, so these
++// would otherwise join "vinext-app-router" and every page using those shims
++// would load the runtime. tests/client-bundle-boundaries.test.ts fails when a
++// new shared module is missing here.
+ const APP_ROUTER_RUNTIME_SHARED_MODULES = new Set([
+   "client/navigation-runtime",
++  "client/window-next",
+   "server/headers",
+   "utils/external-url",
+   "utils/html-limited-bots",
+ ]);
+ 
+-// The next/navigation hooks and the client navigation state they read. A
+-// Pages-only build gives them a chunk of their own, which loads only with the
+-// pages that import next/navigation or next/error. They can't join the App
+-// Router runtime's chunk, which imports them: those pages would load the
+-// runtime too.
++// The next/navigation hooks and the client navigation state they read. Builds
++// with Pages Router pages give them a chunk of their own, which on that router
++// loads only with the pages that import next/navigation or next/error. They
++// can't join the App Router runtime's chunk, which imports them: those pages
++// would load the runtime too.
+ const PAGES_NAVIGATION_SHIMS = new Set([
+   "internal/navigation-untracked",
+   "internal/pages-router-accessor",
+@@ -157,9 +178,10 @@ function getPackageName(id: string): string | null {
+ 
+ /**
+  * The App Router client build module that registers the client references
+- * whose modules are in the "vinext" chunk (see
+- * plugins/rsc-client-reference-loaders.ts). It joins that chunk, so it loads
+- * with the browser entry without adding to the entry's own chunk.
++ * whose modules are in the chunks every App Router page loads (see
++ * plugins/rsc-client-reference-loaders.ts). It joins the App Router runtime's
++ * chunk, so it loads with the browser entry without adding to the entry's own
++ * chunk, and Pages Router pages load neither.
+  */
+ export const RESOLVED_EAGER_CLIENT_REFERENCES_ID = "\0virtual:vinext-client-reference-eager";
+ 
+@@ -169,9 +191,10 @@ export const RESOLVED_EAGER_CLIENT_REFERENCES_ID = "\0virtual:vinext-client-refe
+  * Splits the client bundle into:
+  * - "framework" — React, ReactDOM, and scheduler (loaded on every page)
+  * - "vinext"    — shared vinext runtime shims
+- * - "vinext-navigation" — the next/navigation hooks, in Pages Router builds
+- * - "vinext-app-router" — the App Router navigation runtime, in builds with
+- *   Pages Router pages
++ * - "vinext-navigation" — the next/navigation hooks, in builds with Pages
++ *   Router pages
++ * - "vinext-app-router" — the App Router runtime, in builds with Pages Router
++ *   pages
+  *
+  * Route-owned (App Router) or page-owned (Pages Router) client shims and all
+  * other vendor code are left to the bundler's graph-based chunking so they
+@@ -210,7 +233,9 @@ export function createClientManualChunks(
+     //
+     // `shimsDir` is slash-normalized with a trailing slash; the bundler-provided
+     // id can carry native backslashes on Windows, so slash it before matching.
+-    if (id === RESOLVED_EAGER_CLIENT_REFERENCES_ID) return "vinext";
++    if (id === RESOLVED_EAGER_CLIENT_REFERENCES_ID) {
++      return splitAppRouterRuntime ? "vinext-app-router" : "vinext";
++    }
+     const slashedId = toSlash(id);
+     if (slashedId.startsWith(shimsDir)) {
+       const relativeId = slashedId.slice(shimsDir.length).split("?", 1)[0] ?? "";
+@@ -223,7 +248,7 @@ export function createClientManualChunks(
+       if (splitAppRouterRuntime && APP_ROUTER_RUNTIME_SHIMS.has(shimName)) {
+         return "vinext-app-router";
+       }
+-      if (!preserveRouteBoundaries && PAGES_NAVIGATION_SHIMS.has(shimName)) {
++      if (splitAppRouterRuntime && PAGES_NAVIGATION_SHIMS.has(shimName)) {
+         return "vinext-navigation";
+       }
+       return "vinext";
+diff --git a/packages/vinext/src/build/ssr-manifest.ts b/packages/vinext/src/build/ssr-manifest.ts
+index 3a333a4..ba6c85c 100644
+--- a/packages/vinext/src/build/ssr-manifest.ts
++++ b/packages/vinext/src/build/ssr-manifest.ts
+@@ -4,6 +4,7 @@ import {
+   collapseDuplicateBase,
+   isSharedClientChunkName,
+   manifestFileWithBase,
++  SSR_MANIFEST_ERROR_PAGE_KEY,
+   SSR_MANIFEST_SHARED_CHUNKS_KEY,
+ } from "../utils/manifest-paths.js";
+ 
+@@ -115,6 +116,7 @@ export function augmentSsrManifestFromBundle(
+   bundle: Record<string, BundleBackfillChunk | { type: string }>,
+   root: string,
+   base = "/",
++  errorPageModuleId?: string,
+ ): Record<string, string[]> {
+   const nextManifest = {} as Record<string, Set<string>>;
+   const sharedChunkFiles = new Set<string>();
+@@ -177,6 +179,9 @@ export function augmentSsrManifestFromBundle(
+     }
+ 
+     for (const moduleId of Object.keys(chunk.modules ?? {})) {
++      if (errorPageModuleId !== undefined && toSlash(moduleId) === errorPageModuleId) {
++        nextManifest[SSR_MANIFEST_ERROR_PAGE_KEY] = files;
++      }
+       const key = normalizeManifestModuleId(moduleId, root);
+       if (key.startsWith("node_modules/") || key.includes("/node_modules/")) continue;
+       if (key.startsWith("\0")) continue;
+diff --git a/packages/vinext/src/client/client-redirect-matcher.ts b/packages/vinext/src/client/client-redirect-matcher.ts
+index 0517a81..e047ee4 100644
+--- a/packages/vinext/src/client/client-redirect-matcher.ts
++++ b/packages/vinext/src/client/client-redirect-matcher.ts
+@@ -7,6 +7,14 @@ import {
+ import type { NextRedirect } from "../config/next-config.js";
+ import type { ClientRedirect } from "./client-redirects.js";
+ 
++// next/router builds the redirect's location with these. It loads them from
++// here, not from config-matchers.js itself: a dynamic import of that module
++// can keep all its exports, and most of them only run on the server.
++export {
++  encodeRedirectLocation,
++  preserveRedirectDestinationQuery,
++} from "../config/config-matchers.js";
++
+ // Keyed by the published rule so matchRedirect's per-array index stays cached
+ // across navigations.
+ const matcherRules = new WeakMap<ClientRedirect, NextRedirect[]>();
+diff --git a/packages/vinext/src/entries/pages-server-entry.ts b/packages/vinext/src/entries/pages-server-entry.ts
+index dbfe423..fdb8a29 100644
+--- a/packages/vinext/src/entries/pages-server-entry.ts
++++ b/packages/vinext/src/entries/pages-server-entry.ts
+@@ -17,6 +17,7 @@ import { isProxyFile } from "../server/middleware.js";
+ import { findRouteFileWithExts } from "./pages-entry-helpers.js";
+ import { BUILD_ID_REFERENCE, PRERENDER_SECRET_REFERENCE } from "../build/build-values-module.js";
+ import { hasExportedName } from "../build/report.js";
++import { SSR_MANIFEST_ERROR_PAGE_KEY } from "../utils/manifest-paths.js";
+ import {
+   DEV_PAGES_FONT_OWNERS_ID,
+   PAGES_FONT_OWNER_MANIFEST_ID,
+@@ -401,7 +402,7 @@ export async function generateServerEntry(
+         : `import { default as DocumentComponent } from ${JSON.stringify(docFilePath)};`
+       : `const DocumentComponent = null;`;
+ 
+-  const errorAssetPathJson = errorFilePath !== null ? JSON.stringify(errorFilePath) : "null";
++  const errorAssetPathJson = JSON.stringify(errorFilePath ?? SSR_MANIFEST_ERROR_PAGE_KEY);
+   const errorImportCode =
+     errorFilePath !== null
+       ? instrumentationPath
+diff --git a/packages/vinext/src/index.ts b/packages/vinext/src/index.ts
+index e3f40c8..c78416b 100644
+--- a/packages/vinext/src/index.ts
++++ b/packages/vinext/src/index.ts
+@@ -10446,6 +10446,7 @@ export const loadServerActionClient = ${
+               bundle as Record<string, BundleBackfillChunk | { type: string }>,
+               buildRoot,
+               buildBase,
++              resolveShimModulePath(_shimsDir, "error"),
+             );
+             fs.writeFileSync(ssrManifestPath, JSON.stringify(augmentedManifest, null, 2));
+           } catch (err) {
+@@ -11047,11 +11048,12 @@ export const loadServerActionClient = ${
+           : {
+               isAlwaysLoadedClientModule(id) {
+                 const chunkName = appClientManualChunks(id);
+-                // The App Router browser entry imports the navigation runtime
+-                // chunk, so every App Router page loads it too.
++                // The App Router browser entry imports the runtime and the
++                // next/navigation chunks, so every App Router page loads them.
+                 return (
+                   chunkName === "framework" ||
+                   chunkName === "vinext" ||
++                  chunkName === "vinext-navigation" ||
+                   chunkName === "vinext-app-router"
+                 );
+               },
+diff --git a/packages/vinext/src/server/fetch-forbidden-method.ts b/packages/vinext/src/server/fetch-forbidden-method.ts
+index 1ce1aae..624da19 100644
+--- a/packages/vinext/src/server/fetch-forbidden-method.ts
++++ b/packages/vinext/src/server/fetch-forbidden-method.ts
+@@ -16,8 +16,10 @@ const FETCH_FORBIDDEN_STAND_INS = new Map([
+   ["TRACK", "VINEXT-FORBIDDEN-TRACK"],
+   ["CONNECT", "VINEXT-FORBIDDEN-CONNECT"],
+ ]);
+-const FETCH_FORBIDDEN_ORIGINALS = new Map(
+-  [...FETCH_FORBIDDEN_STAND_INS].map(([method, standIn]) => [standIn, method]),
++// Marked pure so the browser, which bundles config-matchers.ts and through it
++// this module, drops it.
++const FETCH_FORBIDDEN_ORIGINALS = /* @__PURE__ */ new Map(
++  /* @__PURE__ */ Array.from(FETCH_FORBIDDEN_STAND_INS, ([method, standIn]) => [standIn, method]),
+ );
+ 
+ export function isFetchForbiddenMethod(method: string | undefined): boolean {
+diff --git a/packages/vinext/src/server/request-pipeline.ts b/packages/vinext/src/server/request-pipeline.ts
+index 05a7e7d..1be1424 100644
+--- a/packages/vinext/src/server/request-pipeline.ts
++++ b/packages/vinext/src/server/request-pipeline.ts
+@@ -22,7 +22,9 @@ export {
+ } from "./open-redirect.js";
+ export { createStaticFileSignal };
+ 
+-const PATHNAME_CANONICALIZATION_BASE = new URL("http://vinext.invalid/");
++// The browser bundles config-matchers.ts, which imports this module for the
++// server. Module-level values are marked pure so none of them stays there.
++const PATHNAME_CANONICALIZATION_BASE = /* @__PURE__ */ new URL("http://vinext.invalid/");
+ 
+ /**
+  * Apply the URL Standard's pathname canonicalization plus RFC 3986
+@@ -536,7 +538,10 @@ export function processMiddlewareHeaders(headers: Headers): void {
+  */
+ export { INTERNAL_HEADERS, VINEXT_INTERNAL_HEADERS } from "./headers.js";
+ 
+-const STRIPPED_INTERNAL_HEADERS = new Set([...INTERNAL_HEADERS, ...VINEXT_INTERNAL_HEADERS]);
++// `concat`, not a spread: a bundler can't drop the iteration a spread runs.
++const STRIPPED_INTERNAL_HEADERS = /* @__PURE__ */ new Set(
++  /* @__PURE__ */ INTERNAL_HEADERS.concat(VINEXT_INTERNAL_HEADERS),
++);
+ 
+ type RequestInitWithCf = RequestInit & { cf?: unknown };
+ 
+diff --git a/packages/vinext/src/shims/internal/app-route-detection.ts b/packages/vinext/src/shims/internal/app-route-detection.ts
+index 4cb63f1..e7cb463 100644
+--- a/packages/vinext/src/shims/internal/app-route-detection.ts
++++ b/packages/vinext/src/shims/internal/app-route-detection.ts
+@@ -37,8 +37,12 @@
+ import type { VinextLinkPrefetchRoute } from "../../client/vinext-next-data.js";
+ import { stripBasePath, removeTrailingSlash } from "../../utils/base-path.js";
+ import { getLocalePathPrefix } from "../../utils/domain-locale.js";
++import { canonicalizeHrefPathname } from "../url-utils.js";
++import { resolveDirectHybridClientRouteOwner } from "./hybrid-client-route-owner-direct.js";
+ import { getPagesRouterComponentsMap } from "./pages-router-components.js";
+ 
++const HAS_CLIENT_REWRITES = process.env.__VINEXT_HAS_CLIENT_REWRITES !== "false";
++
+ declare global {
+   // oxlint-disable-next-line typescript-eslint/consistent-type-definitions
+   interface Window {
+@@ -89,8 +93,12 @@ export async function markAppRouteDetectedOnPrefetch(
+ ): Promise<void> {
+   if (typeof window === "undefined") return;
+   if (!window.__VINEXT_LINK_PREFETCH_ROUTES__?.length) return;
+-  const { resolveHybridClientRouteOwner } = await import("./hybrid-client-route-owner.js");
+-  if (resolveHybridClientRouteOwner(href, basePath) !== "app") return;
++  // Without config rewrites the route manifests alone decide, so the
++  // rewrite-aware module would load the config matchers for nothing.
++  const owner = HAS_CLIENT_REWRITES
++    ? (await import("./hybrid-client-route-owner.js")).resolveHybridClientRouteOwner(href, basePath)
++    : resolveDirectHybridClientRouteOwner(canonicalizeHrefPathname(href), basePath);
++  if (owner !== "app") return;
+ 
+   const rawPathname = resolveSameOriginPathname(href, basePath);
+   if (rawPathname === null) return;
+diff --git a/packages/vinext/src/shims/internal/link-app-runtime.ts b/packages/vinext/src/shims/internal/link-app-runtime.ts
+new file mode 100644
+index 0000000..4589880
+--- /dev/null
++++ b/packages/vinext/src/shims/internal/link-app-runtime.ts
+@@ -0,0 +1,45 @@
++/**
++ * The App Router runtime next/link loads on demand, limited to what it uses.
++ *
++ * Link keeps the module it loads in a variable, and a bundler that sees a
++ * module's namespace escape keeps every export of it. Importing the modules
++ * below directly therefore put their server halves in the browser, such as
++ * `_rsc` request validation and the prerender header names. Through these
++ * re-exports only the listed names stay.
++ */
++export { AppElementsWire } from "../../server/app-elements.js";
++export {
++  createRscRequestUrl,
++  parseRscRequestPath,
++  stripRscCacheBustingSearchParam,
++} from "../../server/app-rsc-cache-busting.js";
++export {
++  APP_RSC_RENDER_MODE_PREFETCH_DYNAMIC_SHELL,
++  APP_RSC_RENDER_MODE_PREFETCH_LOADING_SHELL,
++} from "../../server/app-rsc-render-mode.js";
++export {
++  NEXT_ROUTER_PREFETCH_HEADER,
++  NEXT_ROUTER_SEGMENT_PREFETCH_HEADER,
++  VINEXT_MOUNTED_SLOTS_HEADER,
++} from "../../server/headers.js";
++export {
++  createAppPrefetchRequestHeaders,
++  discardLearningOnlyPrefetchCacheEntry,
++  DYNAMIC_NAVIGATION_CACHE_TTL,
++  fetchRouteTreeGatedPrefetch,
++  getMountedSlotsHeader,
++  getPrefetchCache,
++  getPrefetchedUrls,
++  getPrefetchInterceptionContext,
++  hasFreshLearningOnlyPrefetchCacheEntry,
++  hasNavigationFreshVisitedResponse,
++  hasPrefetchCacheEntryForNavigation,
++  hasSearchAgnosticPrefetchShellForRoute,
++  navigateClientSide,
++  PREFETCH_CACHE_TTL,
++  prefetchRscResponse,
++  prepareNavigationPrefetchSnapshot,
++  promotePrefetchCacheEntryForNavigation,
++  seedFullPrefetchFromVisitedResponse,
++} from "../app-router-navigation.js";
++export { resolveAppPrefetchRscRequest } from "./app-prefetch-rsc-request.js";
+diff --git a/packages/vinext/src/shims/link.tsx b/packages/vinext/src/shims/link.tsx
+index 772c13a..8e7834c 100644
+--- a/packages/vinext/src/shims/link.tsx
++++ b/packages/vinext/src/shims/link.tsx
+@@ -65,6 +65,10 @@ import {
+   resolveAutoAppRoutePrefetch,
+   resolveFullAppRoutePrefetch,
+ } from "./internal/app-route-prefetch-policy.js";
++import {
++  resolveDirectHybridClientRouteOwner,
++  type HybridClientOwner,
++} from "./internal/hybrid-client-route-owner-direct.js";
+ import { RouterContext } from "./internal/router-context.js";
+ import { getCurrentBrowserLocale } from "./client-locale.js";
+ import {
+@@ -101,18 +105,21 @@ const HAS_PAGES_ROUTER = process.env.__VINEXT_HAS_PAGES_ROUTER !== "false";
+ const isServer = typeof window === "undefined";
+ const HAS_CLIENT_REWRITES = process.env.__VINEXT_HAS_CLIENT_REWRITES !== "false";
+ 
+-type NavigationModule = typeof import("./app-router-navigation.js");
++type AppRuntimeModule = typeof import("./internal/link-app-runtime.js");
+ type PrefetchCacheEntry = import("./app-router-navigation.js").PrefetchCacheEntry;
+ type HybridClientRouteOwnerModule = typeof import("./internal/hybrid-client-route-owner.js");
+ 
+-let loadedNavigationModule: NavigationModule | null = null;
+-let navigationModulePromise: Promise<NavigationModule> | null = null;
++let loadedAppRuntime: AppRuntimeModule | null = null;
++let appRuntimePromise: Promise<AppRuntimeModule> | null = null;
+ let loadedHybridClientRouteOwnerModule: HybridClientRouteOwnerModule | null = null;
+ let hybridClientRouteOwnerModulePromise: Promise<HybridClientRouteOwnerModule> | null = null;
+ 
+-function loadNavigationModule(): Promise<NavigationModule> {
+-  return (navigationModulePromise ??= import("./app-router-navigation.js").then((module) => {
+-    loadedNavigationModule = module;
++// Production builds wrap each dynamic import() in Vite's preload helper, which
++// queries the document for a CSP nonce on every call. Cache the promises so
++// each Link prefetch reuses them instead of paying that DOM scan again.
++function loadAppRuntime(): Promise<AppRuntimeModule> {
++  return (appRuntimePromise ??= import("./internal/link-app-runtime.js").then((module) => {
++    loadedAppRuntime = module;
+     return module;
+   }));
+ }
+@@ -125,39 +132,18 @@ function loadHybridClientRouteOwnerModule(): Promise<HybridClientRouteOwnerModul
+     }));
+ }
+ 
+-type AppElementsModule = typeof import("../server/app-elements.js");
+-type AppRscCacheBustingModule = typeof import("../server/app-rsc-cache-busting.js");
+-type AppPrefetchModules = [
+-  AppElementsModule,
+-  AppRscCacheBustingModule,
+-  typeof import("./internal/app-prefetch-rsc-request.js"),
+-  typeof import("../server/app-rsc-render-mode.js"),
+-  typeof import("../server/headers.js"),
+-];
+-
+-let appElementsModulePromise: Promise<AppElementsModule> | null = null;
+-let appRscCacheBustingModulePromise: Promise<AppRscCacheBustingModule> | null = null;
+-let appPrefetchModulesPromise: Promise<AppPrefetchModules> | null = null;
+-
+-// Production builds wrap each dynamic import() in Vite's preload helper, which
+-// queries the document for a CSP nonce on every call. Cache the promises so
+-// each Link prefetch reuses them instead of paying that DOM scan again.
+-function loadAppElementsModule(): Promise<AppElementsModule> {
+-  return (appElementsModulePromise ??= import("../server/app-elements.js"));
+-}
+-
+-function loadAppRscCacheBustingModule(): Promise<AppRscCacheBustingModule> {
+-  return (appRscCacheBustingModulePromise ??= import("../server/app-rsc-cache-busting.js"));
+-}
+-
+-function loadAppPrefetchModules(): Promise<AppPrefetchModules> {
+-  return (appPrefetchModulesPromise ??= Promise.all([
+-    loadAppElementsModule(),
+-    loadAppRscCacheBustingModule(),
+-    import("./internal/app-prefetch-rsc-request.js"),
+-    import("../server/app-rsc-render-mode.js"),
+-    import("../server/headers.js"),
+-  ]));
++/**
++ * The router that owns `href`. `rewriteOwner` is null in an app without config
++ * rewrites, where the route manifests alone decide: the rewrite-aware module
++ * would load the config matchers for nothing.
++ */
++function resolveLinkRouteOwner(
++  href: string,
++  rewriteOwner: HybridClientRouteOwnerModule | null,
++): HybridClientOwner | null {
++  return rewriteOwner === null
++    ? resolveDirectHybridClientRouteOwner(canonicalizeHrefPathname(href), __basePath)
++    : rewriteOwner.resolveHybridClientRouteOwner(href, __basePath);
+ }
+ 
+ export type LinkProps<_RouteInferType = unknown> = {
+@@ -450,24 +436,9 @@ function prefetchUrl(
+         const setup = beginPrefetchSetup(destination);
+         appPrefetchSetup = setup;
+ 
+-        const [
+-          navigation,
+-          [
+-            { AppElementsWire },
+-            rscCacheBusting,
+-            { resolveAppPrefetchRscRequest },
+-            {
+-              APP_RSC_RENDER_MODE_PREFETCH_DYNAMIC_SHELL,
+-              APP_RSC_RENDER_MODE_PREFETCH_LOADING_SHELL,
+-            },
+-            headersModule,
+-          ],
+-          hybridRouteOwner,
+-          routeManifestLoaded,
+-        ] = await Promise.all([
+-          loadNavigationModule(),
+-          loadAppPrefetchModules(),
+-          HAS_PAGES_ROUTER || HAS_CLIENT_REWRITES ? loadHybridClientRouteOwnerModule() : null,
++        const [appRuntime, rewriteOwner, routeManifestLoaded] = await Promise.all([
++          loadAppRuntime(),
++          HAS_CLIENT_REWRITES ? loadHybridClientRouteOwnerModule() : null,
+           // getPrefetchInterceptionContext below reads the RouteManifest.
+           // Without it the prefetch would miss its interception context.
+           loadNavigationRuntimeRouteManifest(),
+@@ -480,30 +451,32 @@ function prefetchUrl(
+         // cancels it too, so it cannot repopulate the pre-refresh generation.
+         if (setup.cancelled) return;
+         const {
+-          getPrefetchInterceptionContext,
+-          getPrefetchCache,
+-          getPrefetchedUrls,
+-          getMountedSlotsHeader,
++          APP_RSC_RENDER_MODE_PREFETCH_DYNAMIC_SHELL,
++          APP_RSC_RENDER_MODE_PREFETCH_LOADING_SHELL,
++          AppElementsWire,
+           createAppPrefetchRequestHeaders,
++          createRscRequestUrl,
+           discardLearningOnlyPrefetchCacheEntry,
++          DYNAMIC_NAVIGATION_CACHE_TTL,
+           fetchRouteTreeGatedPrefetch,
++          getMountedSlotsHeader,
++          getPrefetchCache,
++          getPrefetchedUrls,
++          getPrefetchInterceptionContext,
+           hasFreshLearningOnlyPrefetchCacheEntry,
+-          hasSearchAgnosticPrefetchShellForRoute,
++          hasNavigationFreshVisitedResponse,
+           hasPrefetchCacheEntryForNavigation,
++          hasSearchAgnosticPrefetchShellForRoute,
++          NEXT_ROUTER_PREFETCH_HEADER,
++          NEXT_ROUTER_SEGMENT_PREFETCH_HEADER,
++          PREFETCH_CACHE_TTL,
+           prefetchRscResponse,
+           prepareNavigationPrefetchSnapshot,
+           promotePrefetchCacheEntryForNavigation,
++          resolveAppPrefetchRscRequest,
+           seedFullPrefetchFromVisitedResponse,
+-          hasNavigationFreshVisitedResponse,
+-          DYNAMIC_NAVIGATION_CACHE_TTL,
+-          PREFETCH_CACHE_TTL,
+-        } = navigation;
+-        const { createRscRequestUrl } = rscCacheBusting;
+-        const {
+-          NEXT_ROUTER_PREFETCH_HEADER,
+-          NEXT_ROUTER_SEGMENT_PREFETCH_HEADER,
+           VINEXT_MOUNTED_SLOTS_HEADER,
+-        } = headersModule;
++        } = appRuntime;
+         // Hybrid ownership: skip the App RSC prefetch when Pages owns the
+         // URL. The App's `__VINEXT_LINK_PREFETCH_ROUTES__` may include an
+         // App catch-all that also matches the same path, so a naive
+@@ -512,14 +485,13 @@ function prefetchUrl(
+         // Pages) and would also race the request the browser will issue on
+         // the actual navigation.
+         const hybridOwner = HAS_PAGES_ROUTER
+-          ? hybridRouteOwner!.resolveHybridClientRouteOwner(prefetchHref, __basePath)
++          ? resolveLinkRouteOwner(prefetchHref, rewriteOwner)
+           : null;
+         if (hybridOwner === "pages" || hybridOwner === "document") {
+           return;
+         }
+-        const rewrittenPrefetchHref = HAS_CLIENT_REWRITES
+-          ? hybridRouteOwner!.resolveHybridClientRewriteHref(fullHref, __basePath)
+-          : null;
++        const rewrittenPrefetchHref =
++          rewriteOwner?.resolveHybridClientRewriteHref(fullHref, __basePath) ?? null;
+         const prefetchPolicyHref = rewrittenPrefetchHref ?? prefetchHref;
+         const interceptionContext = getPrefetchInterceptionContext(fullHref);
+         const mountedSlotsHeader = getMountedSlotsHeader();
+@@ -883,20 +855,15 @@ function prefetchUrl(
+ async function promotePrefetchEntriesForNavigation(href: string): Promise<void> {
+   if (typeof window === "undefined") return;
+   if (!hasLinkAppNavigationRuntime()) return;
+-  const [
+-    {
+-      getMountedSlotsHeader,
+-      getPrefetchCache,
+-      getPrefetchInterceptionContext,
+-      promotePrefetchCacheEntryForNavigation,
+-    },
+-    { parseRscRequestPath, stripRscCacheBustingSearchParam },
+-    { AppElementsWire },
+-  ] = await Promise.all([
+-    loadNavigationModule(),
+-    loadAppRscCacheBustingModule(),
+-    loadAppElementsModule(),
+-  ]);
++  const {
++    AppElementsWire,
++    getMountedSlotsHeader,
++    getPrefetchCache,
++    getPrefetchInterceptionContext,
++    parseRscRequestPath,
++    promotePrefetchCacheEntryForNavigation,
++    stripRscCacheBustingSearchParam,
++  } = await loadAppRuntime();
+ 
+   let target: URL;
+   const fullHref = toCanonicalBrowserNavigationHref(
+@@ -1713,28 +1680,27 @@ const Link = forwardRef<HTMLAnchorElement, LinkProps>(function Link(
+     // is no RSC stream to suspend on, so the soft-navigation bookkeeping
+     // (`setPending`, `setLinkForCurrentNavigation`) would be a no-op at best
+     // and a stale `useLinkStatus` indicator at worst.
+-    const hybridOwnerModule =
+-      HAS_PAGES_ROUTER && hasAppNavigationRuntime
+-        ? (loadedHybridClientRouteOwnerModule ?? (await loadHybridClientRouteOwnerModule()))
+-        : null;
+-    const hybridOwner = hybridOwnerModule?.resolveHybridClientRouteOwner(navigateHref, __basePath);
+-    if (
+-      HAS_PAGES_ROUTER &&
+-      hasAppNavigationRuntime &&
+-      ["pages", "document"].includes(hybridOwner ?? "")
+-    ) {
+-      if (replace) {
+-        window.location.replace(absoluteFullHref);
+-      } else {
+-        window.location.assign(absoluteFullHref);
++    if (HAS_PAGES_ROUTER && hasAppNavigationRuntime) {
++      const hybridOwner = resolveLinkRouteOwner(
++        navigateHref,
++        HAS_CLIENT_REWRITES
++          ? (loadedHybridClientRouteOwnerModule ?? (await loadHybridClientRouteOwnerModule()))
++          : null,
++      );
++      if (hybridOwner === "pages" || hybridOwner === "document") {
++        if (replace) {
++          window.location.replace(absoluteFullHref);
++        } else {
++          window.location.assign(absoluteFullHref);
++        }
++        return;
+       }
+-      return;
+     }
+ 
+     // App Router: delegate to navigateClientSide which handles scroll save,
+     // hash-only changes, RSC fetch, and two-phase URL commit.
+     if (hasAppNavigationRuntime) {
+-      const { navigateClientSide } = loadedNavigationModule ?? (await loadNavigationModule());
++      const { navigateClientSide } = loadedAppRuntime ?? (await loadAppRuntime());
+       const setter = setPendingRef.current;
+       // Register this link as the one driving the current navigation. This
+       // resets any previously-pending link (e.g. a different link clicked
+diff --git a/packages/vinext/src/shims/router.ts b/packages/vinext/src/shims/router.ts
+index c9d4637..326c172 100644
+--- a/packages/vinext/src/shims/router.ts
++++ b/packages/vinext/src/shims/router.ts
+@@ -1963,11 +1963,8 @@ async function resolveClientConfigRedirect(
+   const redirects = window.__VINEXT_CLIENT_REDIRECTS__;
+   if (!redirects || redirects.length === 0) return null;
+ 
+-  const [{ matchClientRedirect }, { encodeRedirectLocation, preserveRedirectDestinationQuery }] =
+-    await Promise.all([
+-      import("../client/client-redirect-matcher.js"),
+-      import("../config/config-matchers.js"),
+-    ]);
++  const { encodeRedirectLocation, matchClientRedirect, preserveRedirectDestinationQuery } =
++    await import("../client/client-redirect-matcher.js");
+   const redirect = matchClientRedirect(
+     routeContext.pathname,
+     redirects,
+diff --git a/packages/vinext/src/utils/manifest-paths.ts b/packages/vinext/src/utils/manifest-paths.ts
+index ba2c177..744573c 100644
+--- a/packages/vinext/src/utils/manifest-paths.ts
++++ b/packages/vinext/src/utils/manifest-paths.ts
+@@ -126,3 +126,12 @@ export function isSharedClientChunkName(name: string | undefined): boolean {
+  * matching any module id.
+  */
+ export const SSR_MANIFEST_SHARED_CHUNKS_KEY = "\0vinext:shared-chunks";
++
++/**
++ * Reserved `ssr-manifest.json` key listing the chunks of the built-in error
++ * page, `next/error`. The Pages server entry uses it as that page's file path,
++ * so its documents name their chunks like those of any other page. The module's
++ * own path can't be the key: an installed vinext is in `node_modules`, whose
++ * modules the manifest leaves out.
++ */
++export const SSR_MANIFEST_ERROR_PAGE_KEY = "\0vinext:error-page";
+diff --git a/tests/build-optimization.test.ts b/tests/build-optimization.test.ts
+index e8b8fdf..18bae17 100644
+--- a/tests/build-optimization.test.ts
++++ b/tests/build-optimization.test.ts
+@@ -45,6 +45,7 @@ import { setPagesClientAssets } from "../packages/vinext/src/server/pages-client
+ import { computeClientRuntimeMetadata } from "../packages/vinext/src/utils/client-runtime-metadata.js";
+ import {
+   manifestFileWithBase,
++  SSR_MANIFEST_ERROR_PAGE_KEY,
+   SSR_MANIFEST_SHARED_CHUNKS_KEY,
+ } from "../packages/vinext/src/utils/manifest-paths.js";
+ import { asyncHooksStubPlugin as _asyncHooksStubPlugin } from "../packages/vinext/src/plugins/async-hooks-stub.js";
+@@ -182,7 +183,8 @@ describe("clientManualChunks", () => {
+ 
+   it("keeps shared vinext shims in the runtime chunk", () => {
+     expect(clientManualChunks("/vinext/shims/link.js")).toBe("vinext");
+-    expect(appClientManualChunks("/vinext/shims/navigation.js")).toBe("vinext");
++    expect(appClientManualChunks("/vinext/shims/internal/router-context.js")).toBe("vinext");
++    expect(appOnlyClientManualChunks("/vinext/shims/navigation.js")).toBe("vinext");
+   });
+ 
+   it("leaves Pages Router page-owned client shims to the pages that import them", () => {
+@@ -201,11 +203,23 @@ describe("clientManualChunks", () => {
+     expect(clientManualChunks("/vinext/shims/head.ts")).toBe("vinext");
+   });
+ 
+-  it("gives the App Router navigation runtime its own chunk when there are Pages Router pages", () => {
++  it("gives the App Router runtime its own chunk when there are Pages Router pages", () => {
+     for (const shim of [
+       "app-router-navigation.ts",
++      "app-router-scroll.tsx",
+       "app-router-scroll-state.ts",
++      "caught-not-found-boundaries.ts",
++      "client-page-root.tsx",
++      "default-global-error.tsx",
++      "error-boundary.tsx",
++      "error-boundary-navigation.ts",
+       "internal/app-prefetch-rsc-request.ts",
++      "internal/client-reference-loader.ts",
++      "internal/link-app-runtime.ts",
++      "metadata-html.ts",
++      "route-fonts.tsx",
++      "slot.tsx",
++      "streamed-icons.tsx",
+     ]) {
+       expect(clientManualChunks(`/vinext/shims/${shim}`)).toBe("vinext-app-router");
+       expect(appClientManualChunks(`/vinext/shims/${shim}`)).toBe("vinext-app-router");
+@@ -216,6 +230,7 @@ describe("clientManualChunks", () => {
+     // they stay out of the runtime chunk.
+     for (const id of [
+       "client/navigation-runtime.js",
++      "client/window-next.js",
+       "server/headers.js",
+       "utils/external-url.js",
+       "utils/html-limited-bots.js",
+@@ -226,7 +241,7 @@ describe("clientManualChunks", () => {
+     expect(appClientManualChunks("/vinext/server/navigation-planner.js")).toBeUndefined();
+   });
+ 
+-  it("gives the next/navigation hooks their own chunk in Pages Router builds", () => {
++  it("gives the next/navigation hooks their own chunk when there are Pages Router pages", () => {
+     for (const shim of [
+       "internal/navigation-untracked.ts",
+       "internal/pages-router-accessor.ts",
+@@ -238,7 +253,9 @@ describe("clientManualChunks", () => {
+       "unrecognized-action-error.ts",
+     ]) {
+       expect(clientManualChunks(`/vinext/shims/${shim}`)).toBe("vinext-navigation");
+-      expect(appClientManualChunks(`/vinext/shims/${shim}`)).toBe("vinext");
++      expect(appClientManualChunks(`/vinext/shims/${shim}`)).toBe("vinext-navigation");
++      // Every App-only page loads the hooks, so they stay in "vinext".
++      expect(appOnlyClientManualChunks(`/vinext/shims/${shim}`)).toBe("vinext");
+     }
+     // next/error imports next/navigation, so it loads only with the pages that use it.
+     expect(clientManualChunks("/vinext/shims/error.tsx")).toBeUndefined();
+@@ -260,6 +277,9 @@ describe("clientManualChunks", () => {
+     expect(appClientManualChunks("/vinext/shims/app-router-tree-context.js")).toBeUndefined();
+     expect(appClientManualChunks("/vinext/shims/compat-router.js")).toBeUndefined();
+     expect(appClientManualChunks("/vinext/shims/dynamic.js")).toBeUndefined();
++    expect(appClientManualChunks("/vinext/shims/error.tsx")).toBeUndefined();
++    expect(appClientManualChunks("/vinext/shims/head.ts")).toBeUndefined();
++    expect(appClientManualChunks("/vinext/shims/head-state.ts")).toBeUndefined();
+     expect(appClientManualChunks("/vinext/shims/link.js")).toBeUndefined();
+     expect(appClientManualChunks("/vinext/shims/router.ts")).toBeUndefined();
+     expect(appClientManualChunks("/vinext/shims/image.tsx?client")).toBeUndefined();
+@@ -314,11 +334,14 @@ describe("createClientManualChunks (installed layout)", () => {
+   // copy's shims were swallowed by the node_modules early return.
+   const installedShimsDir = "/app/node_modules/vinext/dist/shims/";
+ 
+-  it("groups shims under node_modules into the vinext chunk", () => {
++  it("groups shims under node_modules into the vinext chunks", () => {
+     const chunks = createClientManualChunks(installedShimsDir);
+-    expect(chunks("/app/node_modules/vinext/dist/shims/slot.js")).toBe("vinext");
++    expect(chunks("/app/node_modules/vinext/dist/shims/slot.js")).toBe("vinext-app-router");
+     expect(chunks("/app/node_modules/vinext/dist/shims/internal/router-context.js")).toBe("vinext");
+-    expect(chunks("/app/node_modules/vinext/dist/shims/slot.js?v=abc")).toBe("vinext");
++    expect(chunks("/app/node_modules/vinext/dist/shims/slot.js?v=abc")).toBe("vinext-app-router");
++    const appOnlyChunks = createClientManualChunks(installedShimsDir, true, false);
++    expect(appOnlyChunks("/app/node_modules/vinext/dist/shims/slot.js")).toBe("vinext");
++    expect(appOnlyChunks("/app/node_modules/vinext/dist/shims/slot.js?v=abc")).toBe("vinext");
+   });
+ 
+   it("still excludes route-owned shims when preserving route boundaries", () => {
+@@ -327,7 +350,7 @@ describe("createClientManualChunks (installed layout)", () => {
+     expect(
+       chunks("/app/node_modules/vinext/dist/shims/internal/hybrid-client-route-owner.js"),
+     ).toBeUndefined();
+-    expect(chunks("/app/node_modules/vinext/dist/shims/slot.js")).toBe("vinext");
++    expect(chunks("/app/node_modules/vinext/dist/shims/slot.js")).toBe("vinext-app-router");
+   });
+ 
+   it("leaves framework and vendor grouping untouched", () => {
+@@ -3908,6 +3931,40 @@ describe("augmentSsrManifestFromBundle", () => {
+     expect(augmented).not.toHaveProperty([SSR_MANIFEST_SHARED_CHUNKS_KEY]);
+   });
+ 
++  it("records the chunks of the built-in error page of an installed vinext", () => {
++    const errorPage = "/app/node_modules/vinext/dist/shims/error.js";
++    const bundle = {
++      "assets/error.js": {
++        type: "chunk" as const,
++        fileName: "assets/error.js",
++        imports: ["assets/head.js"],
++        modules: { [errorPage]: {} },
++      },
++      "assets/head.js": {
++        type: "chunk" as const,
++        fileName: "assets/head.js",
++        imports: ["assets/framework.js"],
++        modules: { "/app/node_modules/vinext/dist/shims/head.js": {} },
++      },
++      // An App Router error boundary with the same file name.
++      "assets/boundary.js": {
++        type: "chunk" as const,
++        fileName: "assets/boundary.js",
++        modules: { "/app/app/shims/error.js": {} },
++      },
++    };
++
++    const augmented = _augmentSsrManifestFromBundle({}, bundle, "/app", "/docs/", errorPage);
++
++    expect(augmented[SSR_MANIFEST_ERROR_PAGE_KEY]).toEqual([
++      "docs/assets/error.js",
++      "docs/assets/head.js",
++      "docs/assets/framework.js",
++    ]);
++    // A build whose client never loads the page.
++    expect(_augmentSsrManifestFromBundle({}, {}, "/app", "/", errorPage)).toEqual({});
++  });
++
+   it("adds CSS and asset metadata from the containing chunk", () => {
+     const bundle = {
+       "assets/about.js": {
+diff --git a/tests/client-bundle-boundaries.test.ts b/tests/client-bundle-boundaries.test.ts
+new file mode 100644
+index 0000000..d032805
+--- /dev/null
++++ b/tests/client-bundle-boundaries.test.ts
+@@ -0,0 +1,378 @@
++/**
++ * What the browser downloads on a first visit to an app with both routers.
++ *
++ * The client bundle imports modules the server uses too, so one new import, or
++ * one shim missing from the chunk lists in build/client-build-config.ts, can add
++ * server code or the other router's runtime to every page. Nothing breaks when
++ * that happens, so these tests read the chunk graph.
++ */
++import fs from "node:fs/promises";
++import type { Server } from "node:http";
++import os from "node:os";
++import path from "node:path";
++import { createBuilder, type Rolldown } from "vite";
++import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
++import vinext from "../packages/vinext/src/index.js";
++import type { NextConfig } from "../packages/vinext/src/config/next-config.js";
++import { startProdServer } from "../packages/vinext/src/server/prod-server.js";
++
++const ROOT_NODE_MODULES = path.resolve(import.meta.dirname, "../node_modules");
++const VINEXT_SRC = `${path.resolve(import.meta.dirname, "../packages/vinext/src")}${path.sep}`;
++
++const FIXTURE_FILES = {
++  "package.json": '{"private":true,"type":"module"}',
++  "app/layout.tsx": `import Link from "next/link";
++export default function Layout({ children }: { children: React.ReactNode }) {
++  return <html><body><nav><Link href="/about">About</Link><Link href="/legacy">Legacy</Link></nav>{children}</body></html>;
++}`,
++  "app/page.tsx": `import Image from "next/image";
++import { Counter } from "./counter";
++export default function Page() {
++  return <main><Image src="/logo.png" alt="" width={10} height={10} /><Counter /></main>;
++}`,
++  "app/counter.tsx": `"use client";
++import { useState } from "react";
++import { usePathname, useRouter } from "next/navigation";
++export function Counter() {
++  const [count, setCount] = useState(0);
++  const pathname = usePathname();
++  const router = useRouter();
++  return <button onClick={() => { setCount(count + 1); router.refresh(); }}>{pathname}{count}</button>;
++}`,
++  "app/about/page.tsx": `export default function About() { return <p>about</p>; }`,
++  "app/about/error.tsx": `"use client";
++export default function AboutError() { return <p>error</p>; }`,
++  "app/not-found.tsx": `export default function NotFound() { return <p>not found</p>; }`,
++  "pages/_app.tsx": `export default function App({ Component, pageProps }: any) { return <Component {...pageProps} />; }`,
++  "pages/legacy.tsx": `import Head from "next/head";
++import Image from "next/image";
++import Link from "next/link";
++import { useRouter } from "next/router";
++export default function Legacy() {
++  const router = useRouter();
++  return <main><Head><title>Legacy</title></Head><Image src="/logo.png" alt="" width={10} height={10} />
++    <Link href="/about">About</Link><button onClick={() => router.push("/hooks")}>{router.pathname}</button></main>;
++}`,
++  "pages/hooks.tsx": `import { usePathname } from "next/navigation";
++export default function Hooks() { return <p>{usePathname()}</p>; }`,
++  "pages/failed.tsx": `import NextError from "next/error";
++export default function Failed() { return <NextError statusCode={500} />; }`,
++  "pages/product.tsx": `export function getServerSideProps({ query }: any) {
++  if (query.fail) throw new Error("no database");
++  return query.gone ? { notFound: true } : { props: {} };
++}
++export default function Product() { return <p>product</p>; }`,
++};
++
++/** The rendered part of one vinext module, keyed by its path in packages/vinext/src. */
++type VinextModule = { module: string; exports: string[] };
++
++class ClientBundle {
++  readonly #chunks: Map<string, Rolldown.OutputChunk>;
++
++  constructor(chunks: Rolldown.OutputChunk[]) {
++    this.#chunks = new Map(chunks.map((chunk) => [chunk.fileName, chunk]));
++  }
++
++  #vinextModules(chunk: Rolldown.OutputChunk): VinextModule[] {
++    return Object.entries(chunk.modules).flatMap(([id, { renderedLength, renderedExports }]) =>
++      id.startsWith(VINEXT_SRC) && renderedLength > 0
++        ? [
++            {
++              module: id
++                .slice(VINEXT_SRC.length)
++                .split(path.sep)
++                .join("/")
++                .replace(/\?.*$/, "")
++                .replace(/\.tsx?$/, ""),
++              exports: renderedExports,
++            },
++          ]
++        : [],
++    );
++  }
++
++  /** Every vinext module the build puts in a client chunk, loaded or not. */
++  all(): VinextModule[] {
++    return [...this.#chunks.values()].flatMap((chunk) => this.#vinextModules(chunk));
++  }
++
++  /** The chunk a module ends up in. */
++  chunkOf(matches: string | RegExp): Rolldown.OutputChunk {
++    const chunks = [...this.#chunks.values()].filter((chunk) =>
++      typeof matches === "string"
++        ? this.#vinextModules(chunk).some(({ module }) => module === matches)
++        : chunk.moduleIds.some((id) => matches.test(id.split(path.sep).join("/"))),
++    );
++    expect(chunks, `client chunks with ${matches}`).toHaveLength(1);
++    return chunks[0]!;
++  }
++
++  #withStaticImports(entries: Rolldown.OutputChunk[]): Rolldown.OutputChunk[] {
++    const reached = new Set<Rolldown.OutputChunk>();
++    const visit = (chunk: Rolldown.OutputChunk | undefined) => {
++      if (!chunk || reached.has(chunk)) return;
++      reached.add(chunk);
++      for (const file of chunk.imports) visit(this.#chunks.get(file));
++    };
++    for (const entry of entries) visit(entry);
++    return [...reached];
++  }
++
++  /** The files the browser needs to run these chunks. */
++  filesLoadedWith(...entries: Rolldown.OutputChunk[]): string[] {
++    return this.#withStaticImports(entries).map((chunk) => chunk.fileName);
++  }
++
++  /** The vinext modules that load with these chunks, through static imports. */
++  loadedWith(...entries: Rolldown.OutputChunk[]): string[] {
++    return this.#withStaticImports(entries).flatMap((chunk) =>
++      this.#vinextModules(chunk).map(({ module }) => module),
++    );
++  }
++
++  /** The vinext modules that load when this chunk's own import() calls run. */
++  loadedOnDemandBy(chunk: Rolldown.OutputChunk): string[] {
++    return this.loadedWith(...chunk.dynamicImports.map((file) => this.#chunks.get(file)!));
++  }
++}
++
++async function createFixture(files: Record<string, string>): Promise<string> {
++  const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "vinext-client-bundle-")));
++  await fs.symlink(ROOT_NODE_MODULES, path.join(root, "node_modules"), "junction");
++  for (const [file, source] of Object.entries(files)) {
++    await fs.mkdir(path.dirname(path.join(root, file)), { recursive: true });
++    await fs.writeFile(path.join(root, file), source, "utf8");
++  }
++  return root;
++}
++
++async function buildClient(root: string, nextConfig: NextConfig): Promise<ClientBundle> {
++  let chunks: Rolldown.OutputChunk[] = [];
++  const builder = await createBuilder({
++    root,
++    configFile: false,
++    logLevel: "silent",
++    plugins: [
++      vinext({ appDir: root, nextConfig }),
++      {
++        name: "test:collect-client-chunks",
++        applyToEnvironment: (environment) => environment.name === "client",
++        generateBundle(_options, bundle) {
++          chunks = Object.values(bundle).filter((output) => output.type === "chunk");
++        },
++      },
++    ],
++  });
++  await builder.buildApp();
++  return new ClientBundle(chunks);
++}
++
++/** Config and request code that shares a file with code the browser runs. */
++const SERVER_ONLY_EXPORTS: Record<string, string[]> = {
++  "config/config-matchers": [
++    "applyLocaleToRoutes",
++    "applyMiddlewareRequestHeaders",
++    "matchHeaders",
++    "proxyExternalRequest",
++  ],
++  "server/app-rsc-cache-busting": [
++    "applyRscCompatibilityIdHeader",
++    "applyRscDeploymentIdHeader",
++    "createCanonicalRscRequestUrl",
++    "createRscRedirectLocation",
++    "keepOnlyValidatedRscCacheBustingSearchParam",
++    "resolveInvalidRscCacheBustingRequest",
++  ],
++  "server/headers": [
++    "INTERNAL_HEADERS",
++    "VINEXT_CACHE_HEADER",
++    "VINEXT_INTERNAL_HEADERS",
++    "VINEXT_PRERENDER_SECRET_HEADER",
++    "VINEXT_REVALIDATE_HEADER",
++    "VINEXT_TIMING_HEADER",
++  ],
++};
++
++/** Modules that only run on the server, though modules the browser loads import them. */
++const SERVER_ONLY_MODULES = [
++  "config/header-params",
++  "server/fetch-forbidden-method",
++  "server/request-pipeline",
++  "utils/middleware-request-headers",
++];
++
++/** The App Router runtime: what it takes to render and navigate a Flight tree. */
++const APP_ROUTER_RUNTIME = [
++  "server/app-elements-wire",
++  "server/app-rsc-cache-busting",
++  "server/navigation-planner",
++  "shims/app-router-navigation",
++  "shims/default-global-error",
++  "shims/error-boundary",
++  "shims/slot",
++];
++
++/** Resolves which router owns a URL after config rewrites. */
++const REWRITE_AWARE_OWNER = "shims/internal/hybrid-client-route-owner";
++
++const CONFIG_RULES: NextConfig = {
++  redirects: async () => [{ source: "/old", destination: "/about", permanent: false }],
++  rewrites: async () => ({
++    beforeFiles: [{ source: "/before/:slug", destination: "/about" }],
++    afterFiles: [],
++    fallback: [{ source: "/fallback/:slug", destination: "/legacy" }],
++  }),
++};
++
++describe.each([
++  { name: "without config rewrites", nextConfig: {}, hasRewrites: false },
++  { name: "with config rewrites and redirects", nextConfig: CONFIG_RULES, hasRewrites: true },
++])("client bundle of an App and Pages Router app $name", ({ nextConfig, hasRewrites }) => {
++  let root = "";
++  let bundle: ClientBundle;
++
++  beforeAll(async () => {
++    root = await createFixture(FIXTURE_FILES);
++    bundle = await buildClient(root, nextConfig);
++  }, 120_000);
++
++  afterAll(async () => {
++    await fs.rm(root, { recursive: true, force: true, maxRetries: 3 });
++  });
++
++  const appEntry = () => bundle.chunkOf("server/app-browser-entry");
++  const pagesEntry = () => bundle.chunkOf(/virtual:vinext-client-entry$/);
++  const page = (name: string) => bundle.chunkOf(new RegExp(`/pages/${name}\\.tsx$`));
++
++  it("has no server-only code in any client chunk", () => {
++    const modules = bundle.all();
++    // The browser does use these files, so an empty result isn't a renamed one.
++    for (const [module, serverOnly] of Object.entries(SERVER_ONLY_EXPORTS)) {
++      const rendered = modules.filter((entry) => entry.module === module);
++      expect(rendered, module).toHaveLength(1);
++      expect(
++        rendered[0]!.exports.filter((name) => serverOnly.includes(name)),
++        module,
++      ).toEqual([]);
++    }
++    expect(modules.filter(({ module }) => SERVER_ONLY_MODULES.includes(module))).toEqual([]);
++  });
++
++  it("loads the App Router runtime with the App Router entry only", () => {
++    expect(bundle.loadedWith(appEntry())).toEqual(expect.arrayContaining(APP_ROUTER_RUNTIME));
++    for (const name of ["_app", "legacy", "hooks", "failed"]) {
++      const loaded = bundle.loadedWith(pagesEntry(), page(name));
++      expect(
++        loaded.filter((module) => APP_ROUTER_RUNTIME.includes(module)),
++        `pages/${name}`,
++      ).toEqual([]);
++    }
++  });
++
++  it("loads the next/navigation hooks only on the Pages Router pages that use them", () => {
++    expect(bundle.loadedWith(appEntry())).toContain("shims/navigation");
++    expect(bundle.loadedWith(pagesEntry(), page("legacy"))).not.toContain("shims/navigation");
++    expect(bundle.loadedWith(pagesEntry(), page("hooks"))).toContain("shims/navigation");
++  });
++
++  it("loads no Pages Router shims with the App Router entry and next/link", () => {
++    const loaded = bundle.loadedWith(appEntry(), bundle.chunkOf("shims/link"));
++    expect(
++      loaded.filter((module) =>
++        ["shims/error", "shims/head", "shims/head-state", "shims/router"].includes(module),
++      ),
++    ).toEqual([]);
++  });
++
++  it("gives next/link the App Router runtime the entry has already loaded", () => {
++    // A click right after hydration must not wait for another request.
++    const loaded = bundle.loadedWith(appEntry());
++    expect(loaded).toContain("shims/internal/link-app-runtime");
++    const link = bundle.chunkOf("shims/link");
++    expect(link.dynamicImports).toContain(
++      bundle.chunkOf("shims/internal/link-app-runtime").fileName,
++    );
++  });
++
++  it("loads the config matchers only for config rewrites, and never with a page", () => {
++    const initial = [
++      ...bundle.loadedWith(appEntry(), bundle.chunkOf("shims/link")),
++      ...bundle.loadedWith(pagesEntry(), page("legacy")),
++    ];
++    expect(initial).not.toContain("config/config-matchers");
++    expect(initial).not.toContain(REWRITE_AWARE_OWNER);
++
++    // Link prefetches and App Router navigation, so nearly every first visit.
++    for (const module of ["shims/link", "shims/app-router-navigation"]) {
++      const onDemand = bundle.loadedOnDemandBy(bundle.chunkOf(module));
++      expect(onDemand.includes(REWRITE_AWARE_OWNER), module).toBe(hasRewrites);
++      expect(onDemand.includes("config/config-matchers"), module).toBe(hasRewrites);
++    }
++    if (hasRewrites) {
++      const owner = bundle.loadedWith(bundle.chunkOf(REWRITE_AWARE_OWNER));
++      expect(owner).toContain("config/config-matchers");
++      expect(owner).not.toContain("shims/router");
++    }
++  });
++});
++
++describe.each([
++  { name: "an App and Pages Router app", files: FIXTURE_FILES, extraUrls: [] },
++  {
++    // No _app either, so the error page is the only module its documents name.
++    name: "a Pages Router app",
++    files: Object.fromEntries(
++      Object.entries(FIXTURE_FILES).filter(
++        ([file]) => !file.startsWith("app/") && file !== "pages/_app.tsx",
++      ),
++    ),
++    extraUrls: ["/no-such-page"],
++  },
++])("built-in error page of $name", ({ files, extraUrls }) => {
++  let root = "";
++  let bundle: ClientBundle;
++  let server: Server | undefined;
++  let origin = "";
++
++  beforeAll(async () => {
++    root = await createFixture(files);
++    bundle = await buildClient(root, {});
++    const started = await startProdServer({
++      port: 0,
++      host: "127.0.0.1",
++      outDir: path.join(root, "dist"),
++      noCompression: true,
++    });
++    server = started.server;
++    origin = `http://127.0.0.1:${started.port}`;
++  }, 120_000);
++
++  afterAll(async () => {
++    await new Promise<void>((resolve) => (server ? server.close(() => resolve()) : resolve()));
++    await fs.rm(root, { recursive: true, force: true, maxRetries: 3 });
++  });
++
++  it("names every chunk it hydrates with in the HTML, and no other", async () => {
++    const chunks = [
++      bundle.chunkOf(/virtual:vinext-client-entry$/),
++      bundle.chunkOf("shims/error"),
++      ...("pages/_app.tsx" in files ? [bundle.chunkOf(/\/pages\/_app\.tsx$/)] : []),
++    ];
++    // Otherwise the browser finds the page's chunks only once the client entry
++    // has run and imports the page: one more round trip before hydration.
++    const expected = bundle.filesLoadedWith(...chunks).sort();
++
++    for (const url of ["/product?gone=1", "/product?fail=1", ...extraUrls]) {
++      const response = await fetch(origin + url);
++      const html = await response.text();
++      expect(response.status, url).toBe(url === "/product?fail=1" ? 500 : 404);
++      expect(html, url).toContain("next-error-h1");
++      const preloaded = Array.from(
++        html.matchAll(/<link rel="modulepreload" href="\/([^"]+)"/g),
++        (match) => match[1],
++      );
++      expect(preloaded.sort(), url).toEqual(expected);
++    }
++  });
++});
+diff --git a/tests/hybrid-client-route-owner.test.ts b/tests/hybrid-client-route-owner.test.ts
+index e665d1e..dff047e 100644
+--- a/tests/hybrid-client-route-owner.test.ts
++++ b/tests/hybrid-client-route-owner.test.ts
+@@ -31,6 +31,8 @@ import {
+   resolveHybridClientRewriteHref,
+   resolveHybridClientRouteOwner,
+ } from "../packages/vinext/src/shims/internal/hybrid-client-route-owner.js";
++import { resolveDirectHybridClientRouteOwner } from "../packages/vinext/src/shims/internal/hybrid-client-route-owner-direct.js";
++import { canonicalizeHrefPathname } from "../packages/vinext/src/shims/url-utils.js";
+ 
+ const APP_BASE = "http://localhost/";
+ 
+@@ -122,6 +124,38 @@ describe("resolveHybridClientRouteOwner", () => {
+     expect(resolveHybridClientRouteOwner("/%61bout?q=1", "")).toBe("app");
+   });
+ 
++  it("agrees with the direct resolver that builds without rewrites use", () => {
++    // next/link and the Pages prefetch marker skip this module when the app has
++    // no config rewrites.
++    installWindow({
++      app: [appRoute(["about"], false), appRoute(["shop", ":id"]), appRoute(["fr", "news"], false)],
++      handlers: [routeHandler(["feed"], false)],
++      locales: ["en", "fr"],
++      pages: [pagesRoute([":slug"]), pagesRoute(["shop", "sale"], false)],
++    });
++    const owners = {
++      "/docs/about": "app",
++      "/docs/%61bout?q=%61#top": "app",
++      "http://localhost/docs/%61bout": "app",
++      "/docs/shop/1": "app",
++      "/docs/shop/sale": "pages",
++      "/docs/fr/news": "app",
++      "/docs/fr/other": "pages",
++      "/docs/feed": "document",
++      "/docs/api/users": "document",
++      "/docs/a/b/c": null,
++      "https://example.com/docs/about": null,
++      "http://[": null,
++    };
++    for (const [href, owner] of Object.entries(owners)) {
++      expect(resolveHybridClientRouteOwner(href, "/docs"), href).toBe(owner);
++      expect(
++        resolveDirectHybridClientRouteOwner(canonicalizeHrefPathname(href), "/docs"),
++        href,
++      ).toBe(owner);
++    }
++  });
++
+   it("applies a client rewrite to an unreserved escape of its source", () => {
+     // The server matches config rewrites against the canonical pathname.
+     installWindow({
+diff --git a/tests/link-navigation.test.ts b/tests/link-navigation.test.ts
+index e1e4f40..3ffec10 100644
+--- a/tests/link-navigation.test.ts
++++ b/tests/link-navigation.test.ts
+@@ -4530,6 +4530,78 @@ describe("Link prefetch scheduling", () => {
+     }
+   });
+ 
++  it.each([
++    { href: "/reports/latest", owner: "pages" },
++    { href: "/reports/2026", owner: "app" },
++  ])(
++    "hands $href to the $owner router without the rewrite-aware module when there are no rewrites",
++    async ({ href, owner }) => {
++      vi.stubEnv("__VINEXT_HAS_PAGES_ROUTER", "true");
++      vi.stubEnv("__VINEXT_HAS_CLIENT_REWRITES", "false");
++      const loadRewriteAwareOwner = vi.fn(() => ({}));
++      const ownerModule =
++        "../packages/vinext/src/shims/internal/hybrid-client-route-owner.js" as const;
++      vi.doMock(ownerModule, loadRewriteAwareOwner);
++      const assign = vi.fn();
++      const observer = stubIntersectionObserver();
++      const result = await renderIsolatedLink({
++        href,
++        nodeEnv: "production",
++        // The stubbed document has no element to scroll.
++        props: { scroll: false },
++        windowOverrides: {
++          location: {
++            assign,
++            href: "https://example.com/current",
++            origin: "https://example.com",
++            pathname: "/current",
++            search: "",
++          },
++          __VINEXT_LINK_PREFETCH_ROUTES__: [
++            {
++              canPrefetchLoadingShell: false,
++              isDynamic: true,
++              patternParts: ["reports", ":id"],
++            },
++          ],
++          __VINEXT_PAGES_LINK_PREFETCH_ROUTES__: [
++            {
++              canPrefetchLoadingShell: false,
++              isDynamic: false,
++              patternParts: ["reports", "latest"],
++            },
++          ],
++        },
++      });
++
++      try {
++        observer.dispatchIntersectingEntry(result.anchor);
++        await flushPrefetchTasks();
++        await result.capturedAnchorProps.onClick?.({
++          button: 0,
++          currentTarget: { hasAttribute: () => false, target: "" },
++          defaultPrevented: false,
++          preventDefault() {
++            this.defaultPrevented = true;
++          },
++        });
++
++        if (owner === "pages") {
++          expect(assign).toHaveBeenCalledExactlyOnceWith(href);
++          expect(result.navigate).not.toHaveBeenCalled();
++          expect(result.fetch).not.toHaveBeenCalled();
++        } else {
++          expect(assign).not.toHaveBeenCalled();
++          expect(result.navigate).toHaveBeenCalledOnce();
++        }
++        expect(loadRewriteAwareOwner).not.toHaveBeenCalled();
++      } finally {
++        vi.doUnmock(ownerModule);
++        result.restoreNodeEnv();
++      }
++    },
++  );
++
+   it("prefetches an App link by a safe as when its hidden href is dangerous", async () => {
+     vi.stubEnv("__VINEXT_HAS_PAGES_ROUTER", "true");
+     const observer = stubIntersectionObserver();
+diff --git a/tests/pages-router-app-prefetch-detection.test.ts b/tests/pages-router-app-prefetch-detection.test.ts
+index 633e754..a6a4606 100644
+--- a/tests/pages-router-app-prefetch-detection.test.ts
++++ b/tests/pages-router-app-prefetch-detection.test.ts
+@@ -131,6 +131,39 @@ describe("Pages Router records app routes as detected on prefetch", () => {
+     expect(Router.components["/dashboard"]).toEqual({ __appRouter: true });
+   });
+ 
++  it("marks App Router targets without the rewrite-aware module when there are no rewrites", async () => {
++    vi.stubEnv("__VINEXT_HAS_CLIENT_REWRITES", "false");
++    const loadRewriteAwareOwner = vi.fn(() => ({}));
++    vi.doMock(
++      "../packages/vinext/src/shims/internal/hybrid-client-route-owner.js",
++      loadRewriteAwareOwner,
++    );
++    try {
++      const fakeWindow = installFakeBrowserGlobals([
++        { canPrefetchLoadingShell: false, patternParts: ["dashboard"], isDynamic: false },
++        { canPrefetchLoadingShell: false, patternParts: ["docs", ":slug"], isDynamic: true },
++      ]);
++      fakeWindow.__VINEXT_PAGES_LINK_PREFETCH_ROUTES__ = [
++        { canPrefetchLoadingShell: false, patternParts: ["docs", "legacy"], isDynamic: false },
++      ];
++
++      const routerModule = await import("../packages/vinext/src/shims/router.js");
++      const Router = routerModule.default;
++
++      await Router.prefetch("/%64ashboard");
++      await Router.prefetch("/docs/new");
++      await Router.prefetch("/docs/legacy");
++
++      expect(Router.components["/dashboard"]).toEqual({ __appRouter: true });
++      expect(Router.components["/docs/new"]).toEqual({ __appRouter: true });
++      expect(Router.components["/docs/legacy"]).toBeUndefined();
++      expect(loadRewriteAwareOwner).not.toHaveBeenCalled();
++    } finally {
++      vi.doUnmock("../packages/vinext/src/shims/internal/hybrid-client-route-owner.js");
++      vi.unstubAllEnvs();
++    }
++  });
++
+   it("does not mark unrelated routes that are not in the App Router manifest", async () => {
+     installFakeBrowserGlobals([
+       { canPrefetchLoadingShell: false, patternParts: ["dashboard"], isDynamic: false },

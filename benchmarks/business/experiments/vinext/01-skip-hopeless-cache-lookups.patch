@@ -1,0 +1,1605 @@
+diff --git a/docs/caching.mdx b/docs/caching.mdx
+index 64c78f5..8fb8615 100644
+--- a/docs/caching.mdx
++++ b/docs/caching.mdx
+@@ -36,6 +36,8 @@ export const dynamic = "force-dynamic";
+ 
+ This matches Next.js behavior and lets vinext identify the route at build time, before a configured Response Store or Workers Cache lookup. Use it for an unconditional opt-out instead of relying on request APIs such as `cookies()` or `headers()` to make the route dynamic during rendering. A matching public cache policy from `next.config` still takes precedence when one is deliberately configured.
+ 
++vinext also skips the lookup for a page whose segment config already rules out static generation: `revalidate = 0`, or a dynamic segment without `generateStaticParams`.
++
+ For Pages Router, use `getServerSideProps()` for per-request rendering. Its responses are not shared by default; avoid setting a public cache policy if the response must remain request-specific. Pages Router does not use the App Router's `dynamic` route segment export.
+ 
+ ## Options
+diff --git a/packages/cloudflare/src/cache/cdn-adapter.worker.ts b/packages/cloudflare/src/cache/cdn-adapter.worker.ts
+index 13b3f3d..f840e1e 100644
+--- a/packages/cloudflare/src/cache/cdn-adapter.worker.ts
++++ b/packages/cloudflare/src/cache/cdn-adapter.worker.ts
+@@ -949,8 +949,13 @@ export default {
+       options: VinextResponseStageDispatchOptions,
+     ): CloudflareResponseStageInvocation => {
+       const expectedResponseStageBuildIdentity = getVinextCdnBuildIdentity();
+-      // The identity is the key's, not the render's, and holds a Request.
+-      const { cacheIdentity: _cacheIdentity, ...stageOptions } = options;
++      // The identity is the key's, not the render's, and holds a Request. The
++      // route pattern selects no response, so it must not key one.
++      const {
++        cacheIdentity: _cacheIdentity,
++        storedByPolicyOnlyRoute: _storedByPolicyOnlyRoute,
++        ...stageOptions
++      } = options;
+       return {
+         ...(expectedResponseStageBuildIdentity === null
+           ? {}
+diff --git a/packages/cloudflare/src/cache/response-store-adapter.worker.ts b/packages/cloudflare/src/cache/response-store-adapter.worker.ts
+index b1ff064..3aa630e 100644
+--- a/packages/cloudflare/src/cache/response-store-adapter.worker.ts
++++ b/packages/cloudflare/src/cache/response-store-adapter.worker.ts
+@@ -742,8 +742,82 @@ function publicResponse(
+ 
+ let responseStore: WorkersResponseStore;
+ 
++/** How long a key or route whose response was refused is rendered without a lookup. */
++const REFUSED_TTL_MS = 60_000;
++const MAX_REFUSED_KEYS = 1_000;
++
++// What this isolate has seen of lookups that miss. They only decide whether to
++// look up: a render without one is still admitted and stored as ever, so a
++// wrong guess costs renders, until a stored response or the time limit corrects
++// it. The limit matters where another isolate stored the entry.
++/**
++ * Until when each refused `storedByPolicyOnlyRoute` skips its lookups. 0 for a
++ * route with a stored response, which no refusal stops from being looked up.
++ */
++const policyOnlyRoutes = new Map<string, number>();
++/** Until when each refused key skips its lookup, oldest refusal first. */
++const refusedKeys = new Map<string, number>();
++
++function isLookupExpectedToMiss(key: string, policyOnlyRoute: string | undefined): boolean {
++  const refusedUntil =
++    policyOnlyRoute === undefined ? refusedKeys.get(key) : policyOnlyRoutes.get(policyOnlyRoute);
++  return refusedUntil !== undefined && Date.now() < refusedUntil;
++}
++
++function rememberStored(key: string, policyOnlyRoute: string | undefined): void {
++  if (policyOnlyRoute === undefined) refusedKeys.delete(key);
++  // Other paths of the route may be stored too, so it is looked up from now on.
++  else policyOnlyRoutes.set(policyOnlyRoute, 0);
++}
++
++/** Whether the dispatch renders a page, not a handler, API or metadata route. */
++function isPageDispatch(responseStageProps: unknown): boolean {
++  if (responseStageProps === null || typeof responseStageProps !== "object") return false;
++  const kind = Reflect.get(responseStageProps, "kind");
++  return (
++    kind === "app-page" ||
++    kind === "app-not-found" ||
++    kind === "pages-page" ||
++    (kind === "hybrid-pages" && Reflect.get(responseStageProps, "resourceKind") === "page")
++  );
++}
++
++function rememberRefused(
++  key: string,
++  policyOnlyRoute: string | undefined,
++  response: Response,
++  request: Request,
++  responseStageProps: unknown,
++): void {
++  // An error, a 206 and a 304 answer one request. They don't tell whether the
++  // next response is stored.
++  if (response.status >= 400 || response.status === 206 || response.status === 304) return;
++  // Admission refuses an endpoint's response to a request with credentials
++  // whatever policy it declares. Such a request can still be served the entry
++  // another one stored, so its refusal must not stop the lookups.
++  if (!isPageDispatch(responseStageProps) && hasSharedCacheCredentials(request.headers)) return;
++  // A refusal that followed a skipped lookup doesn't extend the skipping, or a
++  // busy key or route would never be looked up again.
++  if (isLookupExpectedToMiss(key, policyOnlyRoute)) return;
++  const refusedUntil = Date.now() + REFUSED_TTL_MS;
++  if (policyOnlyRoute !== undefined) {
++    if (policyOnlyRoutes.get(policyOnlyRoute) !== 0) {
++      policyOnlyRoutes.set(policyOnlyRoute, refusedUntil);
++    }
++    return;
++  }
++  refusedKeys.delete(key);
++  if (refusedKeys.size >= MAX_REFUSED_KEYS) {
++    const [oldest] = refusedKeys.keys();
++    if (oldest !== undefined) refusedKeys.delete(oldest);
++  }
++  refusedKeys.set(key, refusedUntil);
++}
++
+ export function createVinextResponseStoreHandler(store: WorkersResponseStore) {
+   responseStore = store;
++  policyOnlyRoutes.clear();
++  refusedKeys.clear();
+   setResponseStore(store);
+   return handler;
+ }
+@@ -794,8 +868,14 @@ const handler = {
+           : undefined;
+       const invocation = prepareInvocation(identityRequest, identityProps);
+       const key = await cacheRequest(invocation);
+-      const stored = await readStoredResponse(key);
++      const policyOnlyRoute = options.storedByPolicyOnlyRoute;
++      // A warm-up has to know what is stored.
++      const stored =
++        !isWarmup && isLookupExpectedToMiss(key.url, policyOnlyRoute)
++          ? null
++          : await readStoredResponse(key);
+       if (stored) {
++        rememberStored(key.url, policyOnlyRoute);
+         if (!rscKey) {
+           return publicResponse(
+             storedForRequest(stored, stageRequest, props),
+@@ -860,10 +940,12 @@ const handler = {
+           capture.admittedResponse
+             .then(async (admitted) => {
+               if (!isCacheable(admitted, stageRequest)) {
++                rememberRefused(key.url, policyOnlyRoute, admitted, stageRequest, props);
+                 await admitted.body?.cancel().catch(() => {});
+                 void capture.rscData?.catch(() => {});
+                 return;
+               }
++              rememberStored(key.url, policyOnlyRoute);
+               const stored = withoutRequestScopedHeaders(admitted, props);
+               try {
+                 await putOtherPagePart(otherPart, capture, stored);
+@@ -901,9 +983,11 @@ const handler = {
+           : publicResponse(notModified, "MISS", props, true);
+       }
+       if (!isCacheable(rendered, stageRequest)) {
++        rememberRefused(key.url, policyOnlyRoute, rendered, stageRequest, props);
+         void capture.rscData?.catch(() => {});
+         return publicResponse(foreground(rendered), "BYPASS", props);
+       }
++      rememberStored(key.url, policyOnlyRoute);
+       if (rscKey && !capture.rscData) {
+         await rendered.body?.cancel();
+         throw new Error("Vinext response-store warmup did not capture the App page RSC payload");
+diff --git a/packages/cloudflare/tests/response-store-data.test.ts b/packages/cloudflare/tests/response-store-data.test.ts
+index ce09cb6..ec5a88d 100644
+--- a/packages/cloudflare/tests/response-store-data.test.ts
++++ b/packages/cloudflare/tests/response-store-data.test.ts
+@@ -465,6 +465,47 @@ test("does not resolve soft-tag expiration when the data entry misses", async ()
+   expect(store.tagExpirationCalls).toHaveLength(0);
+ });
+ 
++test("reads no expiration for an entry without soft tags", async () => {
++  const store = new TestStore();
++  const handler = new WorkersResponseStoreCacheHandler(store);
++  await handler.set("key", null);
++
++  await expect(handler.get("key")).resolves.not.toBeNull();
++  expect(store.tagExpirationCalls).toHaveLength(0);
++});
++
++// A page rendered with a stale entry is stored as fresh, so a read that misses
++// an invalidation costs more than one response.
++test("sees a soft-tag invalidation that completes after a data miss", async () => {
++  const store = new TestStore();
++  const handler = new WorkersResponseStoreCacheHandler(store);
++
++  await runWithRequestContext(createRequestContext(), async () => {
++    await expect(handler.get("missing", { softTags: ["path"] })).resolves.toBeNull();
++
++    store.tagExpiration = 2_000;
++    store.response = new Response(JSON.stringify({ lastModified: 1_000, value: null }), {
++      headers: { "X-Workers-Response-Store": "BLOB-FRESH" },
++    });
++    await expect(handler.get("key", { softTags: ["path"] })).resolves.toBeNull();
++  });
++});
++
++test("sees a soft-tag invalidation that completes while the data entry is read", async () => {
++  const store = new TestStore();
++  store.fetch = async () => {
++    // Lets an expiration read that has already started get its answer first.
++    await new Promise((resolve) => setTimeout(resolve, 0));
++    store.tagExpiration = 2_000;
++    return new Response(JSON.stringify({ lastModified: 1_000, value: null }), {
++      headers: { "X-Workers-Response-Store": "BLOB-FRESH" },
++    });
++  };
++
++  const handler = new WorkersResponseStoreCacheHandler(store);
++  await expect(handler.get("key", { softTags: ["path"] })).resolves.toBeNull();
++});
++
+ test("treats an eager soft-tag failure as a miss after finishing the response body", async () => {
+   vi.spyOn(console, "error").mockImplementation(() => {});
+   let releaseBody!: () => void;
+diff --git a/packages/vinext/src/build/app-page-static-eligibility.ts b/packages/vinext/src/build/app-page-static-eligibility.ts
+index 4636ada..8422914 100644
+--- a/packages/vinext/src/build/app-page-static-eligibility.ts
++++ b/packages/vinext/src/build/app-page-static-eligibility.ts
+@@ -16,14 +16,18 @@ import {
+   extractExportConstNumber,
+   extractExportConstString,
+   hasRuntimeExportedName,
++  isClientModule,
++  mayExportRuntimeName,
+ } from "./report.js";
+ 
+ /**
+  * Read the segment config exports of App layout and page sources. A source MDX
+- * without the MDX parser leaves the reader "unreadable".
++ * without the MDX parser leaves the reader "unreadable". A source whose built
++ * module may hold config the reader can't see leaves it "incomplete".
+  */
+ function createSegmentConfigReader(readMdxEsm: ((source: string) => string) | null) {
+   let unreadable = false;
++  let incomplete = false;
+   const read = (filePath: string | null | undefined) => {
+     if (!filePath) return null;
+     let code = fs.readFileSync(filePath, "utf8");
+@@ -41,17 +45,31 @@ function createSegmentConfigReader(readMdxEsm: ((source: string) => string) | nu
+     const dynamicParams = extractExportConstBoolean(code, "dynamicParams");
+     const revalidate = extractExportConstNumber(code, "revalidate");
+     const runtime = extractExportConstString(code, "runtime");
++    const generateStaticParams = hasRuntimeExportedName(code, "generateStaticParams")
++      ? () => {}
++      : null;
++    // The runtime sees client references instead of a client module's values,
++    // so it ignores the config read here.
++    const isClient = isClientModule(code);
++    incomplete ||= mayExportRuntimeName(
++      code,
++      Object.entries({
++        dynamic,
++        dynamicParams,
++        generateStaticParams,
++        revalidate,
++        runtime,
++      }).flatMap(([name, value]) => (value === null || isClient ? [name] : [])),
++    );
+     return {
+       ...(dynamic === null ? {} : { dynamic }),
+       ...(dynamicParams === null ? {} : { dynamicParams }),
+-      ...(hasRuntimeExportedName(code, "generateStaticParams")
+-        ? { generateStaticParams() {} }
+-        : {}),
++      ...(generateStaticParams === null ? {} : { generateStaticParams }),
+       ...(revalidate === null ? {} : { revalidate }),
+       ...(runtime === null ? {} : { runtime }),
+     };
+   };
+-  return { isUnreadable: () => unreadable, read };
++  return { isIncomplete: () => incomplete, isUnreadable: () => unreadable, read };
+ }
+ 
+ /**
+@@ -75,8 +93,9 @@ function createSegmentConfigReader(readMdxEsm: ((source: string) => string) | nu
+ export function classifyAppPageRouteStaticEligibility(
+   route: AppRoute,
+   readMdxEsm: ((source: string) => string) | null,
++  reader = createSegmentConfigReader(readMdxEsm),
+ ): "eligible" | "every-param" | "ineligible" | "unreadable" {
+-  const { isUnreadable, read: readSegmentConfig } = createSegmentConfigReader(readMdxEsm);
++  const { isUnreadable, read: readSegmentConfig } = reader;
+   const layouts = route.layouts.map(readSegmentConfig);
+   const page = readSegmentConfig(route.pagePath);
+   const parallelBranches = route.parallelSlots.map((slot) => ({
+@@ -147,6 +166,27 @@ export function isAppPageRouteRenderedDynamically(
+   }
+ }
+ 
++/**
++ * Whether the runtime never stores the route's page, whatever its render does,
++ * so a request for it has no stored response to look up. False for an
++ * "every-param" route, which the runtime can store, and for any source whose
++ * config the built module may see differently.
++ */
++export function isAppPageRouteNeverStored(
++  route: AppRoute,
++  readMdxEsm: ((source: string) => string) | null,
++): boolean {
++  try {
++    const reader = createSegmentConfigReader(readMdxEsm);
++    return (
++      classifyAppPageRouteStaticEligibility(route, readMdxEsm, reader) === "ineligible" &&
++      !reader.isIncomplete()
++    );
++  } catch {
++    return false;
++  }
++}
++
+ type AppRouteIntercept = AppRoute["siblingIntercepts"][number];
+ 
+ const INTERCEPTION_MARKER_RE = /^(?:\(\.\.\.\)|\(\.\.\)\(\.\.\)|\(\.\.\)|\(\.\))/;
+diff --git a/packages/vinext/src/build/report.ts b/packages/vinext/src/build/report.ts
+index 4dedebe..15cd837 100644
+--- a/packages/vinext/src/build/report.ts
++++ b/packages/vinext/src/build/report.ts
+@@ -25,6 +25,8 @@ import { parseSync } from "vite";
+ import type { ESTree } from "vite";
+ import type { Route } from "../routing/pages-router.js";
+ import type { AppRoute } from "../routing/app-router.js";
++import { hasUseClientDirective } from "../plugins/app-segment-config-validation.js";
++import { collectBindingNames } from "../plugins/ast-utils.js";
+ import { findDir } from "../utils/project.js";
+ import type { PrerenderResult } from "./prerender.js";
+ 
+@@ -170,6 +172,33 @@ export function hasRuntimeExportedName(code: string, name: string): boolean {
+   return program !== null && hasRuntimeExportedNameInProgram(program, name);
+ }
+ 
++/**
++ * Whether the built module may export one of `names`: it does by name, or a
++ * value-bearing `export *` or a source that can't be parsed hides what it
++ * exports.
++ */
++export function mayExportRuntimeName(code: string, names: readonly string[]): boolean {
++  const program = parseRouteModule(code);
++  if (program === null || hasRuntimeExportAllInProgram(program)) return true;
++  // `export const { GET, revalidate } = config` binds names the by-name check
++  // doesn't see.
++  const bindings = new Set<string>();
++  for (const node of program.body) {
++    if (node.type !== "ExportNamedDeclaration") continue;
++    if (node.declaration?.type !== "VariableDeclaration") continue;
++    for (const declarator of node.declaration.declarations) {
++      collectBindingNames(declarator.id, bindings);
++    }
++  }
++  return names.some((name) => bindings.has(name) || hasRuntimeExportedNameInProgram(program, name));
++}
++
++/** Whether the source is a `"use client"` module, which is built into client references. */
++export function isClientModule(code: string): boolean {
++  const program = parseRouteModule(code);
++  return program !== null && hasUseClientDirective(program);
++}
++
+ function hasNamedExportInProgram(program: Program, name: string): boolean {
+   for (const node of program.body) {
+     if (node.type !== "ExportNamedDeclaration") continue;
+@@ -802,6 +831,20 @@ export function classifyAppRouteHandler(filePath: string): {
+   };
+ }
+ 
++/**
++ * Whether vinext itself never stores a Route Handler's responses, so only an
++ * explicit provider policy such as `CDN-Cache-Control` can: its source has no
++ * config that opts into static generation. False when that can't be read.
++ */
++export function isAppRouteHandlerStoredByPolicyOnly(code: string): boolean {
++  const dynamicValue = extractExportConstString(code, "dynamic");
++  return !mayExportRuntimeName(code, [
++    "generateStaticParams",
++    ...(dynamicValue === "auto" ? [] : ["dynamic"]),
++    ...(extractExportConstNumber(code, "revalidate") === 0 ? [] : ["revalidate"]),
++  ]);
++}
++
+ // ─── Row building ─────────────────────────────────────────────────────────────
+ 
+ /**
+diff --git a/packages/vinext/src/entries/app-rsc-entry.ts b/packages/vinext/src/entries/app-rsc-entry.ts
+index b207b46..3016d6f 100644
+--- a/packages/vinext/src/entries/app-rsc-entry.ts
++++ b/packages/vinext/src/entries/app-rsc-entry.ts
+@@ -12,12 +12,19 @@ import { buildAppRscManifestCode } from "./app-rsc-manifest.js";
+ import { resolveEntryPath } from "./runtime-entry-module.js";
+ import { VIRTUAL_USE_CACHE_MEMORY_SIZE } from "./use-cache-memory-size-module.js";
+ import { toSlash } from "pathslash";
+-import { classifyAppPageRouteStaticEligibility } from "../build/app-page-static-eligibility.js";
++import {
++  classifyAppPageRouteStaticEligibility,
++  isAppPageRouteNeverStored,
++} from "../build/app-page-static-eligibility.js";
+ import {
+   DRAFT_MODE_SECRET_REFERENCE,
+   PRERENDER_SECRET_REFERENCE,
+ } from "../build/build-values-module.js";
+-import { extractExportConstString, getAppRouteRenderEntryPath } from "../build/report.js";
++import {
++  extractExportConstString,
++  getAppRouteRenderEntryPath,
++  isAppRouteHandlerStoredByPolicyOnly,
++} from "../build/report.js";
+ import type {
+   NextHeader,
+   NextI18nConfig,
+@@ -417,7 +424,10 @@ function layoutTreeForcesDynamic(route: AppRoute, forcesDynamic: ForcesDynamic):
+   ].some(forcesDynamic);
+ }
+ 
+-function buildAppRequestRouteMetadata(routes: AppRoute[]): unknown[] {
++function buildAppRequestRouteMetadata(
++  routes: AppRoute[],
++  config: AppRouterConfig | undefined,
++): unknown[] {
+   const readSource = createSegmentSourceReader();
+   const forcesDynamic = createForcesDynamicReader(readSource);
+   // The request stage never loads a Route Handler module. Next.js reads its
+@@ -428,6 +438,13 @@ function buildAppRequestRouteMetadata(routes: AppRoute[]): unknown[] {
+     const runtime = source === null ? null : extractExportConstString(source, "runtime");
+     return runtime ? { runtime } : true;
+   };
++  // A cacheComponents build can store any route.
++  const isNeverStored = (route: AppRoute): boolean => {
++    if (config?.cacheComponents) return false;
++    if (!route.routePath) return isAppPageRouteNeverStored(route, config?.readMdxEsm ?? null);
++    const source = readSource(route.routePath);
++    return source !== null && isAppRouteHandlerStoredByPolicyOnly(source);
++  };
+ 
+   return routes.map((route) => ({
+     canUseCanonicalLoadingShell: appRouteHasMainTreeLoadingBoundary(route),
+@@ -440,6 +457,7 @@ function buildAppRequestRouteMetadata(routes: AppRoute[]): unknown[] {
+     // renders from the concrete source route, under that route's layouts and
+     // slots.
+     layoutTreeForceDynamic: layoutTreeForcesDynamic(route, forcesDynamic),
++    neverStored: isNeverStored(route),
+     ids: route.ids ?? null,
+     pattern: route.pattern,
+     patternParts: route.patternParts,
+@@ -567,7 +585,7 @@ export function generateAppRequestRscEntry(
+   const bp = basePath ?? "";
+   const ts = trailingSlash ?? false;
+   const hasPagesDir = config?.hasPagesDir ?? false;
+-  const requestRoutes = buildAppRequestRouteMetadata(routes);
++  const requestRoutes = buildAppRequestRouteMetadata(routes, config);
+   const metadataRouteMatchers = (metadataRoutes ?? []).map((route) => ({
+     isDynamic: route.isDynamic,
+     patternParts:
+@@ -790,11 +808,14 @@ const __requestHandler = createAppRscRequestHandler({
+           }
+           return {
+             ...__pagesRequestEntry,
+-            handleApiRoute(stageRequest) { return dispatchPagesResponseStage(stageRequest, "api"); },
++            handleApiRoute(stageRequest, pagesUrl) {
++              const route = __pagesRequestEntry.matchApiRoute?.(pagesUrl, stageRequest)?.route;
++              return dispatchPagesResponseStage(stageRequest, "api", undefined, undefined, undefined, undefined, route?.pattern);
++            },
+             renderPage(stageRequest, pagesUrl, _query, _ctx, _middlewareHeaders, renderOptions) {
+               const excluded = renderOptions?.noFallbackRoutes?.length ? new Set(renderOptions.noFallbackRoutes) : undefined;
+               const route = __pagesRequestEntry.matchPageRoute?.(pagesUrl, stageRequest, excluded)?.route;
+-              return dispatchPagesResponseStage(stageRequest, "page", route?.dataKind, __pagesRequestEntry.hasRequestAwareDocument, route?.runsInitialProps === true, renderOptions?.reportNoFallback ? { routes: renderOptions.noFallbackRoutes ?? [] } : undefined);
++              return dispatchPagesResponseStage(stageRequest, "page", route?.dataKind, __pagesRequestEntry.hasRequestAwareDocument, route?.runsInitialProps === true, renderOptions?.reportNoFallback ? { routes: renderOptions.noFallbackRoutes ?? [] } : undefined, route?.pattern);
+             },
+           };
+         },
+@@ -2352,8 +2373,9 @@ ${responseStageOnly ? "const __responseStageOptions = {" : "const __appRscHandle
+             ...__pagesEntry,
+             ...(typeof __pagesEntry.handleApiRoute === "function"
+               ? {
+-                  handleApiRoute(stageRequest) {
+-                    return dispatchPagesResponseStage(stageRequest, "api");
++                  handleApiRoute(stageRequest, pagesUrl) {
++                    const route = __pagesEntry.matchApiRoute?.(pagesUrl, stageRequest)?.route;
++                    return dispatchPagesResponseStage(stageRequest, "api", undefined, undefined, undefined, undefined, route?.pattern);
+                   },
+                 }
+               : {}),
+@@ -2362,7 +2384,7 @@ ${responseStageOnly ? "const __responseStageOptions = {" : "const __appRscHandle
+                   renderPage(stageRequest, pagesUrl, _query, _ctx, _middlewareHeaders, renderOptions) {
+                     const excluded = renderOptions?.noFallbackRoutes?.length ? new Set(renderOptions.noFallbackRoutes) : undefined;
+                     const route = __pagesEntry.matchPageRoute?.(pagesUrl, stageRequest, excluded)?.route;
+-                    return dispatchPagesResponseStage(stageRequest, "page", route?.dataKind, __pagesEntry.hasRequestAwareDocument, route?.runsInitialProps === true, renderOptions?.reportNoFallback ? { routes: renderOptions.noFallbackRoutes ?? [] } : undefined);
++                    return dispatchPagesResponseStage(stageRequest, "page", route?.dataKind, __pagesEntry.hasRequestAwareDocument, route?.runsInitialProps === true, renderOptions?.reportNoFallback ? { routes: renderOptions.noFallbackRoutes ?? [] } : undefined, route?.pattern);
+                   },
+                 }
+               : {}),
+diff --git a/packages/vinext/src/plugins/app-segment-config-validation.ts b/packages/vinext/src/plugins/app-segment-config-validation.ts
+index 88b6b86..bcfb1d0 100644
+--- a/packages/vinext/src/plugins/app-segment-config-validation.ts
++++ b/packages/vinext/src/plugins/app-segment-config-validation.ts
+@@ -154,7 +154,7 @@ function staticLiteral(node: ESTree.Node | null | undefined): StaticLiteral | nu
+  * entries count: the parser sets `directive` on those, and not on a string
+  * wrapped in parentheses, which is an ordinary expression statement.
+  */
+-function hasUseClientDirective(program: ESTree.Program): boolean {
++export function hasUseClientDirective(program: ESTree.Program): boolean {
+   for (const statement of program.body) {
+     if (statement.type !== "ExpressionStatement" || typeof statement.directive !== "string") {
+       return false;
+diff --git a/packages/vinext/src/server/app-rsc-handler.ts b/packages/vinext/src/server/app-rsc-handler.ts
+index eb41a0f..dfc8f8d 100644
+--- a/packages/vinext/src/server/app-rsc-handler.ts
++++ b/packages/vinext/src/server/app-rsc-handler.ts
+@@ -118,7 +118,7 @@ import {
+   markStreamedActionRedirectResponse,
+ } from "./app-rsc-response-finalizer.js";
+ import type { RouteHandlerRuntime } from "./config-headers.js";
+-import { withRequestStageBypassCacheState } from "./cache-headers.js";
++import { withDispatchBypassCacheState, withRequestStageBypassCacheState } from "./cache-headers.js";
+ import { normalizeRscRequest } from "./app-rsc-request-normalization.js";
+ import { isAppRouteHandlerRoute } from "./app-rsc-route-matching.js";
+ import {
+@@ -413,6 +413,12 @@ export type AppRscHandlerRoute = {
+   isDynamic: boolean;
+   layouts?: readonly unknown[];
+   layoutTreePositions?: readonly number[];
++  /**
++   * The build found that vinext itself never stores this route: an App page
++   * whatever its render does, a Route Handler unless its response declares an
++   * explicit provider policy.
++   */
++  neverStored?: boolean;
+   params?: readonly string[];
+   page?: unknown;
+   pattern: string;
+@@ -427,6 +433,13 @@ export type AppRscHandlerRoute = {
+   > | null;
+ };
+ 
++type TransportedAppWorkerResponseStage = (
++  request: Request,
++  props: AppWorkerResponseStageProps,
++  /** The matched route's `neverStored`, for the tree this request renders. */
++  neverStored?: boolean,
++) => Promise<Response>;
++
+ type PagesRouteMatchResult =
+   | { route: { isDynamic: boolean; pattern: string } }
+   | "indeterminate"
+@@ -780,6 +793,7 @@ type RenderPagesFallbackOptions = {
+     hasRequestAwareDocument?: boolean,
+     runsInitialProps?: boolean,
+     noFallback?: { routes: readonly string[] },
++    routePattern?: string,
+   ) => Promise<Response>;
+   isDataRequest?: boolean;
+   isRscRequest: boolean;
+@@ -1676,9 +1690,9 @@ async function handleAppRscRequest<TRoute extends AppRscHandlerRoute>(
+   const isOnDemandRevalidate = isOnDemandRevalidateRequest(
+     request.headers.get(PRERENDER_REVALIDATE_HEADER),
+   );
+-  const transportedResponseStage: RenderAppWorkerResponseStageLocally | undefined =
++  const transportedResponseStage: TransportedAppWorkerResponseStage | undefined =
+     dispatchResponseStage
+-      ? async (stageRequest, props) => {
++      ? async (stageRequest, props, neverStored) => {
+           const responseStagePolicy = await loadResponseStagePolicy();
+           const cache =
+             responseStageProbeMode ||
+@@ -1788,6 +1802,18 @@ async function handleAppRscRequest<TRoute extends AppRscHandlerRoute>(
+               new URL(rscPath, dispatchRequest.url).toString(),
+             );
+           }
++          // A page or a 404 that is never stored has no entry to look up, so
++          // the render a shared dispatch would do goes past the cache. A
++          // next.config public policy can store the page, and only a shared
++          // dispatch takes an outer provider policy off the response. The 404
++          // of a rejected `fallback: false` page is that page's own.
++          const hasNoStoredEntry =
++            cache === "shared" &&
++            responseStagePolicy === null &&
++            (stageProps.kind === "app-page"
++              ? neverStored === true
++              : stageProps.kind === "app-not-found" && stageProps.noFallbackOwner === undefined) &&
++            !(await hasOuterProviderPolicy());
+           // Shared dispatches are GET/HEAD only. Every host shares one entry,
+           // as in Next.js. A next.config public policy is admitted whatever
+           // the render read of the query, so a page keeps the query in its
+@@ -1799,6 +1825,7 @@ async function handleAppRscRequest<TRoute extends AppRscHandlerRoute>(
+           // A host-free identity keeps the query of every dispatch.
+           const cacheIdentity =
+             cache !== "shared" ||
++            hasNoStoredEntry ||
+             stageProps.kind === "app-full-request" ||
+             stageProps.kind === "hybrid-pages" ||
+             !adapterUsesSharedCacheIdentity()
+@@ -1816,11 +1843,17 @@ async function handleAppRscRequest<TRoute extends AppRscHandlerRoute>(
+                         stageProps.matchKind !== "interception")
+                     ? createSharedAppRouteCacheIdentity(dispatchRequest, stageProps)
+                     : createSharedAppCacheIdentity(dispatchRequest, stageProps);
+-          let response = await dispatchResponseStage(
+-            dispatchRequest,
+-            stageProps,
+-            cacheIdentity ? { cache, cacheIdentity } : { cache },
+-          );
++          let response = await dispatchResponseStage(dispatchRequest, stageProps, {
++            cache: hasNoStoredEntry ? "bypass" : cache,
++            ...(cacheIdentity ? { cacheIdentity } : {}),
++            ...(cache === "shared" &&
++            responseStagePolicy === null &&
++            stageProps.kind === "app-route-handler" &&
++            neverStored === true
++              ? { storedByPolicyOnlyRoute: stageProps.routePattern }
++              : {}),
++          });
++          if (hasNoStoredEntry) response = withDispatchBypassCacheState(response);
+           if (stageRequest.method.toUpperCase() === "HEAD" && response.body) {
+             await response.body.cancel();
+             response = new Response(null, {
+@@ -1921,6 +1954,12 @@ async function handleAppRscRequest<TRoute extends AppRscHandlerRoute>(
+       mergeMiddlewareResponseHeaders(headers, middlewareContext.headers);
+       return headers;
+     })());
++  // `Cache-Tag` counts too: adapters take the tags off a shared response only.
++  const hasOuterProviderPolicy = async (): Promise<boolean> =>
++    [...(await loadPreHandlerResponseHeaders()).keys()].some(
++      (name) =>
++        name === "cache-tag" || (name !== "cache-control" && isCdnResponsePolicyHeader(name)),
++    );
+   let outerResponsePolicyPromise: Promise<Headers> | undefined;
+   const loadOuterResponsePolicy = () =>
+     (outerResponsePolicyPromise ??= Promise.all([
+@@ -2845,6 +2884,7 @@ async function handleAppRscRequest<TRoute extends AppRscHandlerRoute>(
+           hasRequestAwareDocument?: boolean,
+           runsInitialProps?: boolean,
+           noFallback?: { routes: readonly string[] },
++          routePattern?: string,
+         ) => {
+           const pagesOnDemandRevalidate =
+             resourceKind === "page" &&
+@@ -2915,7 +2955,15 @@ async function handleAppRscRequest<TRoute extends AppRscHandlerRoute>(
+                     pagesCacheIdentityOrigin(request.url, options.i18nConfig),
+                   ),
+                 }
+-              : { cache },
++              : {
++                  cache,
++                  ...(routePattern !== undefined &&
++                  cache === "shared" &&
++                  (resourceKind === "api" || dataKind === "server") &&
++                  hybridProps.cacheability.policyHeaders === null
++                    ? { storedByPolicyOnlyRoute: routePattern }
++                    : {}),
++                },
+           );
+           // A `fallback: false` rejection goes back to the bridge, which
+           // routes on; the response that answers gets the policy and headers.
+@@ -3565,7 +3613,16 @@ async function handleAppRscRequest<TRoute extends AppRscHandlerRoute>(
+       : cleanPathnameIsRequestPathname
+         ? requestPathname || "/"
+         : cleanPathname || "/";
+-    const matchedResponseStage = transportedResponseStage ?? options.renderResponseStageLocally;
++    // An intercepted request renders the intercepting route's tree, whose own
++    // config decides whether it is stored. A Route Handler renders no intercept.
++    const isMatchNeverStored =
++      route.neverStored === true &&
++      (isAppRouteHandlerRoute(route) ||
++        (!isInterceptionMatch && interceptionSourceContext === null));
++    const matchedResponseStage: RenderAppWorkerResponseStageLocally | undefined =
++      transportedResponseStage
++        ? (stageRequest, props) => transportedResponseStage(stageRequest, props, isMatchNeverStored)
++        : options.renderResponseStageLocally;
+     // The response stage rematches the route, skipping the routes that already
+     // rejected the path, as matching here did.
+     const responseStageExcludedRoutes =
+diff --git a/packages/vinext/src/server/cache-headers.ts b/packages/vinext/src/server/cache-headers.ts
+index 5bab0c4..f0aa8d9 100644
+--- a/packages/vinext/src/server/cache-headers.ts
++++ b/packages/vinext/src/server/cache-headers.ts
+@@ -47,6 +47,28 @@ export function withRequestStageBypassCacheState(response: Response): Response {
+   return applyCdnResponseBuildIdentityHeaders(labelled);
+ }
+ 
++/**
++ * Label the response of a dispatch that core sent past the shared cache because
++ * its route is never stored. No cache reports a status for it, and deploy
++ * warming takes a private response without one for a failed fill. A status the
++ * adapter reported stays.
++ */
++export function withDispatchBypassCacheState(response: Response): Response {
++  if (isWebSocketUpgradeResponse(response) || response.headers.has(VINEXT_CACHE_HEADER)) {
++    return response;
++  }
++  let labelled = response;
++  try {
++    labelled.headers.set(VINEXT_CACHE_HEADER, "BYPASS");
++  } catch {
++    // A transport can return immutable headers, as above.
++    labelled = new Response(response.body, response as ResponseInit);
++    labelled.headers.set(VINEXT_CACHE_HEADER, "BYPASS");
++  }
++  labelled.headers.set(NEXTJS_CACHE_HEADER, "BYPASS");
++  return labelled;
++}
++
+ function labelRequestStageBypass(headers: Headers): void {
+   headers.set(VINEXT_CACHE_HEADER, "BYPASS");
+   headers.delete("CF-Cache-Status");
+diff --git a/packages/vinext/src/server/multi-stage.ts b/packages/vinext/src/server/multi-stage.ts
+index 6f563d3..9eec0cd 100644
+--- a/packages/vinext/src/server/multi-stage.ts
++++ b/packages/vinext/src/server/multi-stage.ts
+@@ -70,6 +70,16 @@ export type VinextResponseStageDispatchOptions = {
+    * by it.
+    */
+   regeneratesStoredEntry?: boolean;
++  /**
++   * Pattern of a route whose responses vinext itself never stores: a Pages API
++   * route, a getServerSideProps page, or a Route Handler without static
++   * config. Only an explicit provider policy its response declares can have
++   * one stored, which most such routes never do, so an adapter may skip a
++   * lookup it has reason to believe misses. It must still admit and store the
++   * response as for any shared dispatch. It is not a cache selector: a
++   * transport must not partition its lookup or stored entry by it.
++   */
++  storedByPolicyOnlyRoute?: string;
+   /**
+    * Shared cache identity of an App Router GET/HEAD dispatch, or of a Pages
+    * page the build found static (getStaticProps or none), supplied only to
+diff --git a/packages/vinext/src/server/pages-request-stage-entry.ts b/packages/vinext/src/server/pages-request-stage-entry.ts
+index f00f341..a9f41ba 100644
+--- a/packages/vinext/src/server/pages-request-stage-entry.ts
++++ b/packages/vinext/src/server/pages-request-stage-entry.ts
+@@ -710,7 +710,14 @@ async function handleRequestImpl(
+                   pagesCacheIdentityOrigin(stageRequest.url, i18nConfig),
+                 ),
+               }
+-            : { cache },
++            : {
++                cache,
++                ...(cache === "shared" &&
++                matchedPage?.route.dataKind === "server" &&
++                responseStagePolicyHeaders === null
++                  ? { storedByPolicyOnlyRoute: matchedPage.route.pattern }
++                  : {}),
++              },
+           env,
+           ctx,
+         );
+@@ -802,10 +809,19 @@ async function handleRequestImpl(
+                 ),
+                 stagedHeaders,
+               });
++        const matchedApi =
++          cache === "shared" &&
++          responseStagePolicyHeaders === null &&
++          typeof matchApiRoute === "function"
++            ? matchApiRoute(apiUrl, req)
++            : null;
+         const dispatched = trackedDispatchResponseStage(
+           req,
+           responseStageProps(),
+-          { cache },
++          {
++            cache,
++            ...(matchedApi ? { storedByPolicyOnlyRoute: matchedApi.route.pattern } : {}),
++          },
+           env,
+           ctx,
+         );
+diff --git a/tests/app-rsc-handler.test.ts b/tests/app-rsc-handler.test.ts
+index fbff4c0..bbbc68f 100644
+--- a/tests/app-rsc-handler.test.ts
++++ b/tests/app-rsc-handler.test.ts
+@@ -154,6 +154,7 @@ type TestRoute = {
+   isDynamic: boolean;
+   layouts?: readonly unknown[];
+   layoutTreePositions?: readonly number[];
++  neverStored?: boolean;
+   params?: readonly string[];
+   page?: { default?: unknown } | null;
+   pattern: string;
+@@ -2958,6 +2959,241 @@ describe("createAppRscHandler", () => {
+     expect(dispatchResponseStage.mock.calls[0]?.[2]).toEqual({ cache: "bypass" });
+   });
+ 
++  describe("routes the build found never stored", () => {
++    const dispatchAbout = async (
++      overrides: Partial<TestHandlerOptions> = {},
++      { headers, path = "/docs/about" }: { headers?: Headers; path?: string } = {},
++    ) => {
++      const route = createPageRoute({ neverStored: true });
++      const matchRoute = (pathname: string) =>
++        pathname === "/about" ? { params: {}, route } : null;
++      const dispatchResponseStage = vi.fn<DispatchAppWorkerResponseStage>(
++        async () => new Response("stage"),
++      );
++      await createHandler({
++        configHeaders: [],
++        matchRequestRoute: matchRoute,
++        matchRoute,
++        ...overrides,
++      })(
++        new Request(`https://example.test${path}`, { headers }),
++        null,
++        false,
++        dispatchResponseStage,
++      );
++      expect(dispatchResponseStage).toHaveBeenCalledOnce();
++      return dispatchResponseStage.mock.calls[0]!;
++    };
++
++    it("dispatches a page past the cache", async () => {
++      const [, props, options] = await dispatchAbout();
++
++      expect(options).toEqual({ cache: "bypass" });
++      // Only the lookup is skipped: the render keeps its own fetch defaults.
++      expect(props).toMatchObject({ kind: "app-page", forceDynamic: false });
++      expect(props).not.toHaveProperty("neverStored");
++
++      const headers = createRscRequestHeaders();
++      const [, rscProps, rscOptions] = await dispatchAbout(
++        {},
++        { headers, path: await createRscRequestUrl("/docs/about", headers) },
++      );
++      expect(rscProps).toMatchObject({ kind: "app-page", isRscRequest: true });
++      expect(rscOptions).toEqual({ cache: "bypass" });
++    });
++
++    // Deploy warming skips a response labelled BYPASS, and takes a private one
++    // without any cache status for a failed fill.
++    it.each(["/docs/about", "/docs/missing"])("labels the response of %s BYPASS", async (path) => {
++      const respond = async (stageResponse: Response, neverStored = true) => {
++        const route = createPageRoute({ neverStored });
++        const matchRoute = (pathname: string) =>
++          pathname === "/about" ? { params: {}, route } : null;
++        const response = await createHandler({
++          configHeaders: [],
++          matchRequestRoute: matchRoute,
++          matchRoute,
++        })(
++          new Request(`https://example.test${path}`),
++          null,
++          false,
++          vi.fn<DispatchAppWorkerResponseStage>(async () => stageResponse),
++        );
++        return [response.headers.get("X-Vinext-Cache"), response.headers.get("X-Nextjs-Cache")];
++      };
++
++      expect(await respond(new Response("stage"))).toEqual(["BYPASS", "BYPASS"]);
++      // A transport can return a response with immutable headers.
++      expect(await respond(Response.redirect("https://example.test/login"))).toEqual([
++        "BYPASS",
++        "BYPASS",
++      ]);
++      // The status an adapter reports itself stays.
++      expect(
++        await respond(new Response("stage", { headers: { "X-Vinext-Cache": "DYNAMIC" } })),
++      ).toEqual(["DYNAMIC", null]);
++      if (path === "/docs/about") {
++        expect(await respond(new Response("stage"), false)).toEqual([null, null]);
++      }
++    });
++
++    it("keeps a page shared under a next.config public policy", async () => {
++      const [, , options] = await dispatchAbout({
++        configHeaders: [
++          { source: "/about", headers: [{ key: "Cache-Control", value: "public, s-maxage=60" }] },
++        ],
++      });
++
++      expect(options).toEqual({ cache: "shared" });
++    });
++
++    // Only a shared dispatch takes a provider policy or cache tags off the
++    // public response.
++    it.each(["/docs/about", "/docs/missing"])(
++      "keeps %s shared when middleware sets a provider policy or tags",
++      async (path) => {
++        useSplitPolicyAdapter();
++        const middleware = (name: string) => ({
++          default: () =>
++            new Response(null, { headers: { "x-middleware-next": "1", [name]: "max-age=60" } }),
++        });
++
++        const [, , provider] = await dispatchAbout(
++          { middlewareModule: middleware("CDN-Cache-Control") },
++          { path },
++        );
++        const [, , tagged] = await dispatchAbout(
++          { middlewareModule: middleware("Cache-Tag") },
++          { path },
++        );
++        const [, , browser] = await dispatchAbout(
++          { middlewareModule: middleware("Cache-Control") },
++          { path },
++        );
++
++        expect(provider).toEqual({ cache: "shared" });
++        expect(tagged).toEqual({ cache: "shared" });
++        expect(browser).toEqual({ cache: "bypass" });
++      },
++    );
++
++    it("keeps an intercepted render shared, whose tree isn't the matched route's", async () => {
++      const feedRoute = createPageRoute({
++        neverStored: true,
++        pattern: "/feed",
++        routeSegments: ["feed"],
++      });
++      const headers = createRscRequestHeaders({ interceptionContext: "/feed" });
++      const matchInterceptRoute: TestHandlerOptions["matchInterceptRoute"] = (target, source) =>
++        (target === "/about" || target === "/photos/1") && source === "/feed"
++          ? {
++              interceptionForceDynamic: false,
++              interceptionSourceIsConcrete: true,
++              params: {},
++              route: feedRoute,
++            }
++          : null;
++      const matchRoute = (pathname: string) => {
++        if (pathname === "/about") {
++          return { params: {}, route: createPageRoute({ neverStored: true }) };
++        }
++        return pathname === "/feed" ? { params: {}, route: feedRoute } : null;
++      };
++
++      // A target with its own route, and one that matches only as an interception.
++      for (const target of ["/docs/about", "/docs/photos/1"]) {
++        const [, , options] = await dispatchAbout(
++          {
++            matchInterceptRoute,
++            matchRequestRoute: (pathname) => (pathname === "/about" ? matchRoute(pathname) : null),
++            matchRoute,
++          },
++          { headers, path: await createRscRequestUrl(target, headers) },
++        );
++        expect(options).toEqual({ cache: "shared" });
++      }
++    });
++
++    it("dispatches an unmatched URL's 404 past the cache", async () => {
++      const [, props, options] = await dispatchAbout({}, { path: "/docs/missing" });
++
++      expect(props).toMatchObject({ kind: "app-not-found" });
++      expect(options).toEqual({ cache: "bypass" });
++    });
++
++    // An explicit provider policy can store a Route Handler's response, so its
++    // dispatch only names the route the adapter may skip a lookup for.
++    it("names a Route Handler only an explicit policy can store", async () => {
++      const route = createPageRoute({
++        __loadPage: undefined,
++        isDynamic: true,
++        neverStored: true,
++        page: null,
++        params: ["id"],
++        pattern: "/api/items/:id",
++        routeHandler: { GET: () => new Response("route") },
++        routeSegments: ["api", "items", "[id]"],
++      });
++      const matchRoute = () => ({ params: { id: "1" }, route });
++      const path = "/docs/api/items/1";
++
++      const [, props, options] = await dispatchAbout(
++        { matchRequestRoute: matchRoute, matchRoute },
++        { path },
++      );
++      expect(props).toMatchObject({ kind: "app-route-handler" });
++      expect(props).not.toHaveProperty("storedByPolicyOnlyRoute");
++      expect(options).toEqual({ cache: "shared", storedByPolicyOnlyRoute: "/api/items/:id" });
++
++      const [, , configured] = await dispatchAbout(
++        {
++          configHeaders: [
++            {
++              source: "/api/items/:id",
++              headers: [{ key: "Cache-Control", value: "public, s-maxage=60" }],
++            },
++          ],
++          matchRequestRoute: matchRoute,
++          matchRoute,
++        },
++        { path },
++      );
++      expect(configured).toEqual({ cache: "shared" });
++    });
++
++    it.each([
++      ["api", undefined, "/api/items/:id"],
++      ["page", "server", "/api/items/:id"],
++      ["page", "none", undefined],
++      ["page", "static", undefined],
++    ] as const)(
++      "names a hybrid Pages %s route with %s data only when it renders per request",
++      async (resourceKind, dataKind, expected) => {
++        const [, props, options] = await dispatchAbout(
++          {
++            renderPagesFallback: async (fallbackOptions) =>
++              fallbackOptions.dispatchPagesResponseStage?.(
++                fallbackOptions.request,
++                resourceKind,
++                dataKind,
++                false,
++                false,
++                undefined,
++                "/api/items/:id",
++              ) ?? null,
++          },
++          { path: "/docs/api/items/1" },
++        );
++
++        expect(props).toMatchObject({ kind: "hybrid-pages" });
++        expect(options).toEqual({
++          cache: "shared",
++          ...(expected === undefined ? {} : { storedByPolicyOnlyRoute: expected }),
++        });
++      },
++    );
++  });
++
+   // Next.js rewrites an intercepted request to the intercepting route's own app
+   // path (generateInterceptionRoutesRewrites), so an interceptor's
+   // `force-dynamic` makes only the intercepted render dynamic.
+diff --git a/tests/build-report.test.ts b/tests/build-report.test.ts
+index 4b8805e..b73eb09 100644
+--- a/tests/build-report.test.ts
++++ b/tests/build-report.test.ts
+@@ -19,6 +19,7 @@ import {
+   classifyPagesRoute,
+   classifyAppRoute,
+   classifyAppRouteHandler,
++  isAppRouteHandlerStoredByPolicyOnly,
+   buildReportRows,
+   formatBuildReport,
+   printBuildReport,
+@@ -590,6 +591,33 @@ describe("classifyAppRouteHandler", () => {
+   });
+ });
+ 
++describe("isAppRouteHandlerStoredByPolicyOnly", () => {
++  const get = 'export function GET() { return new Response("get"); }';
++
++  it.each([
++    ["", true],
++    ['export const dynamic = "auto";', true],
++    ["export const revalidate = 0;", true],
++    ['export type * from "./types";', true],
++    // A force-dynamic handler already bypasses the shared cache.
++    ['export const dynamic = "force-dynamic";', false],
++    ['export const dynamic = "force-static";', false],
++    ['export const dynamic = "error";', false],
++    ["export const revalidate = 60;", false],
++    ["export const revalidate = false;", false],
++    ["export function generateStaticParams() { return []; }", false],
++    // The built module may hold config this source doesn't show.
++    ["export const revalidate = seconds;", false],
++    ['export { dynamic } from "./config";', false],
++    ['export * from "./config";', false],
++    ["export const { revalidate } = config;", false],
++    ["export const { POST, ...rest } = handlers;", true],
++    ["export const = ;", false],
++  ])("reads %j as %s", (config, expected) => {
++    expect(isAppRouteHandlerStoredByPolicyOnly(`${config}\n${get}`)).toBe(expected);
++  });
++});
++
+ // ─── buildReportRows ──────────────────────────────────────────────────────────
+ 
+ describe("buildReportRows", () => {
+diff --git a/tests/cloudflare-cdn-worker.test.ts b/tests/cloudflare-cdn-worker.test.ts
+index 438b755..6ff401a 100644
+--- a/tests/cloudflare-cdn-worker.test.ts
++++ b/tests/cloudflare-cdn-worker.test.ts
+@@ -1248,6 +1248,38 @@ describe("Cloudflare CDN multi-stage Worker facade", () => {
+     );
+   });
+ 
++  // Workers Cache keys ctx.props, so the pattern would give the entry two keys.
++  it("keeps a dispatch's route pattern out of its cache key", async () => {
++    const entrypointProps: unknown[] = [];
++    const cacheFacingUrls: string[] = [];
++    const binding = vi.fn(({ props }: { props: unknown }) => {
++      entrypointProps.push(props);
++      return {
++        fetch(request: Request) {
++          cacheFacingUrls.push(request.url);
++          return createEntrypoint(props).fetch(request);
++        },
++      };
++    });
++    stages.response.mockImplementation(() => new Response("rendered"));
++
++    for (const options of [{}, { storedByPolicyOnlyRoute: "/api/orders/[id]" }]) {
++      stages.request.mockImplementation((request: Request, _env, _ctx, dispatch) =>
++        dispatch(request, { kind: "pages-api" }, { cache: "shared", ...options }),
++      );
++      await worker.fetch(
++        new Request("https://example.com/api/orders/1"),
++        {},
++        { exports: { VinextCachedResponse: binding } },
++      );
++    }
++
++    expect(entrypointProps).toHaveLength(2);
++    expect(entrypointProps[1]).toEqual(entrypointProps[0]);
++    expect(entrypointProps[0]).toMatchObject({ options: { cache: "shared" } });
++    expect(cacheFacingUrls[1]).toBe(cacheFacingUrls[0]);
++  });
++
+   it("refuses a host-free invocation whose dispatch restore is missing or names another page", async () => {
+     const invocation = {
+       ...responseStageInvocation(
+diff --git a/tests/cloudflare-response-store-worker.test.ts b/tests/cloudflare-response-store-worker.test.ts
+index 3d03373..6436900 100644
+--- a/tests/cloudflare-response-store-worker.test.ts
++++ b/tests/cloudflare-response-store-worker.test.ts
+@@ -1155,4 +1155,249 @@ describe("Cloudflare Response Store Worker query-free cache identity", () => {
+     expect(regenerated.status).toBe(403);
+     expect(await regenerated.text()).toBe("regenerated");
+   });
++
++  describe("lookups that are expected to miss", () => {
++    afterEach(() => vi.useRealTimers());
++
++    // Reports a response's cache status and whether the store was read for it.
++    function createVisitor(
++      storedByPolicyOnly: boolean,
++      dispatchProps?: Record<string, unknown>,
++      { store } = createMemoryStore(),
++    ) {
++      stages.request.mockImplementation((request: Request, _env, _ctx, dispatchResponseStage) => {
++        const { pathname } = new URL(request.url);
++        return dispatchResponseStage(
++          request,
++          { apiUrl: pathname, kind: "pages-api", ...dispatchProps },
++          {
++            cache: "shared",
++            ...(storedByPolicyOnly
++              ? { storedByPolicyOnlyRoute: `/${pathname.split("/")[1]}/[id]` }
++              : {}),
++          },
++        );
++      });
++      const handler = createVinextResponseStoreHandler(store);
++      return async (path: string, headers?: Record<string, string>) => {
++        store.fetch.mockClear();
++        const ctx = context();
++        const response = await handler.fetch(
++          new Request(`https://example.com${path}`, { headers }),
++          {} as never,
++          ctx,
++        );
++        const body = await response.text();
++        await Promise.all(ctx.waitUntil.mock.calls.map(([promise]) => promise));
++        return {
++          body,
++          looksUp: store.fetch.mock.calls.length > 0,
++          status: response.headers.get("X-Vinext-Cache"),
++        };
++      };
++    }
++
++    const refused = () =>
++      new Response("private", { headers: { "Cache-Control": "private, no-store" } });
++    const stored = () =>
++      new Response("shared", {
++        headers: { "Cache-Control": "private, no-store", "CDN-Cache-Control": "max-age=60" },
++      });
++
++    it("skips a policy-only route's lookup once its response was refused", async () => {
++      const visit = createVisitor(true);
++      stages.response.mockImplementation(
++        async (request: Request) =>
++          new Response(request.url, { headers: { "Cache-Control": "private, no-store" } }),
++      );
++
++      expect(await visit("/orders/1")).toMatchObject({ looksUp: true, status: "BYPASS" });
++      // Every path of the route skips it, and each request gets its own render.
++      expect(await visit("/orders/1")).toEqual({
++        body: "https://example.com/orders/1",
++        looksUp: false,
++        status: "BYPASS",
++      });
++      expect(await visit("/orders/2")).toEqual({
++        body: "https://example.com/orders/2",
++        looksUp: false,
++        status: "BYPASS",
++      });
++      // Another route is looked up until its own response is refused.
++      expect(await visit("/stock/1")).toMatchObject({ looksUp: true, status: "BYPASS" });
++    });
++
++    it("stores and serves an explicit provider policy after its route was refused", async () => {
++      const visit = createVisitor(true);
++      stages.response.mockImplementation(async (request: Request) =>
++        request.url.endsWith("/shared") ? stored() : refused(),
++      );
++
++      await visit("/orders/1");
++      expect(await visit("/orders/shared")).toMatchObject({ looksUp: false, status: "MISS" });
++      expect(await visit("/orders/shared")).toEqual({
++        body: "shared",
++        looksUp: true,
++        status: "HIT",
++      });
++      // A later refusal doesn't hide the route's stored paths again.
++      expect(await visit("/orders/1")).toMatchObject({ looksUp: true, status: "BYPASS" });
++      expect(await visit("/orders/shared")).toMatchObject({ looksUp: true, status: "HIT" });
++      expect(stages.response).toHaveBeenCalledTimes(3);
++    });
++
++    // Another isolate stored the entry, and this one only sees visitors whose
++    // own responses are never stored, so nothing but a lookup can find it.
++    it("looks up a refused policy-only route again after a minute", async () => {
++      vi.useFakeTimers({ toFake: ["Date"], now: 1_000_000 });
++      const cookie = { cookie: "a=1" };
++      stages.response.mockImplementation(async (request: Request) =>
++        request.url.endsWith("/shared") && !request.headers.has("cookie") ? stored() : refused(),
++      );
++      const memoryStore = createMemoryStore();
++      const visitOtherIsolate = createVisitor(true, undefined, memoryStore);
++      expect(await visitOtherIsolate("/orders/shared")).toMatchObject({ status: "MISS" });
++      // A new handler remembers nothing, as a new isolate doesn't.
++      const visit = createVisitor(true, undefined, memoryStore);
++
++      expect(await visit("/orders/1")).toMatchObject({ looksUp: true, status: "BYPASS" });
++      vi.setSystemTime(1_000_000 + 59_999);
++      expect(await visit("/orders/shared", cookie)).toMatchObject({ looksUp: false });
++      // The refusal above didn't start another minute.
++      vi.setSystemTime(1_000_000 + 60_000);
++      expect(await visit("/orders/shared", cookie)).toMatchObject({ looksUp: true, status: "HIT" });
++
++      // The route has a stored response, so no later refusal stops its lookups.
++      expect(await visit("/orders/1")).toMatchObject({ looksUp: true, status: "BYPASS" });
++      expect(await visit("/orders/shared", cookie)).toMatchObject({ looksUp: true, status: "HIT" });
++    });
++
++    it("skips a route that is still refused for another minute", async () => {
++      vi.useFakeTimers({ toFake: ["Date"], now: 1_000_000 });
++      const visit = createVisitor(true);
++      stages.response.mockImplementation(async () => refused());
++
++      await visit("/orders/1");
++      vi.setSystemTime(1_000_000 + 60_000);
++      expect(await visit("/orders/2")).toMatchObject({ looksUp: true });
++      expect(await visit("/orders/3")).toMatchObject({ looksUp: false });
++    });
++
++    it("keeps looking up a policy-only route whose response was stored", async () => {
++      const visit = createVisitor(true);
++      stages.response.mockImplementation(async () => stored());
++
++      expect(await visit("/orders/1")).toMatchObject({ looksUp: true, status: "MISS" });
++      expect(await visit("/orders/1")).toMatchObject({ looksUp: true, status: "HIT" });
++      expect(await visit("/orders/2")).toMatchObject({ looksUp: true, status: "MISS" });
++      expect(stages.response).toHaveBeenCalledTimes(2);
++    });
++
++    it.each([404, 500, 503, 206, 304])("learns nothing from a %s", async (status) => {
++      const visit = createVisitor(true);
++      stages.response.mockImplementation(
++        async () =>
++          new Response(status === 304 ? null : "answer", {
++            headers: { "Cache-Control": "private, no-store" },
++            status,
++          }),
++      );
++
++      await visit("/orders/1");
++      expect(await visit("/orders/1")).toMatchObject({ looksUp: true });
++    });
++
++    // Admission refuses an endpoint's response to these requests whatever policy
++    // it declares, but they are served the response an anonymous one stored.
++    it.each([
++      [true, "pages-api", undefined],
++      [true, "hybrid-pages", "api"],
++      [true, "app-route-handler", undefined],
++      [false, "app-route-handler", undefined],
++    ])(
++      "learns nothing from an endpoint's refusal of credentials (policy-only: %s, %s %s)",
++      async (policyOnly, kind, resourceKind) => {
++        const visit = createVisitor(policyOnly, { kind, resourceKind });
++        stages.response.mockImplementation(async (request: Request) =>
++          request.headers.has("cookie") ? refused() : stored(),
++        );
++
++        expect(await visit("/orders/1", { cookie: "a=1" })).toMatchObject({
++          looksUp: true,
++          status: "BYPASS",
++        });
++        expect(await visit("/orders/1", { cookie: "a=1" })).toMatchObject({ looksUp: true });
++        expect(await visit("/orders/1")).toMatchObject({ looksUp: true, status: "MISS" });
++        expect(await visit("/orders/1", { cookie: "a=1" })).toEqual({
++          body: "shared",
++          looksUp: true,
++          status: "HIT",
++        });
++      },
++    );
++
++    it.each([
++      ["pages-page", undefined],
++      ["hybrid-pages", "page"],
++    ])("learns from the refusal of a page with cookies (%s %s)", async (kind, resourceKind) => {
++      const visit = createVisitor(true, { kind, resourceKind });
++      stages.response.mockImplementation(async () => refused());
++
++      expect(await visit("/orders/1", { cookie: "a=1" })).toMatchObject({ looksUp: true });
++      expect(await visit("/orders/1", { cookie: "a=1" })).toMatchObject({ looksUp: false });
++    });
++
++    it("skips only the refused key, for a minute, without a policy-only route", async () => {
++      vi.useFakeTimers({ toFake: ["Date"], now: 1_000_000 });
++      const visit = createVisitor(false);
++      stages.response.mockImplementation(async () => refused());
++
++      expect(await visit("/orders/1")).toMatchObject({ looksUp: true });
++      vi.setSystemTime(1_000_000 + 59_999);
++      expect(await visit("/orders/1")).toMatchObject({ looksUp: false, status: "BYPASS" });
++      expect(await visit("/orders/2")).toMatchObject({ looksUp: true });
++
++      // The refusal above didn't start another minute.
++      vi.setSystemTime(1_000_000 + 60_000);
++      expect(await visit("/orders/1")).toMatchObject({ looksUp: true });
++
++      // A render that is stored is looked up at once.
++      stages.response.mockImplementation(async () => stored());
++      expect(await visit("/orders/1")).toMatchObject({ looksUp: false, status: "MISS" });
++      expect(await visit("/orders/1")).toMatchObject({ looksUp: true, status: "HIT" });
++    });
++
++    it("learns from a refused completed response", async () => {
++      const visit = createVisitor(false);
++      stages.response.mockImplementation(async () => {
++        const response = new Response("streamed", {
++          headers: { "Cache-Control": "public, max-age=60" },
++        });
++        return (
++          deferResponseStoreAdmission(response, async (admitted) => {
++            await admitted.arrayBuffer();
++            return refused();
++          }) ?? response
++        );
++      });
++
++      expect(await visit("/orders/1")).toMatchObject({ looksUp: true, status: "MISS" });
++      expect(await visit("/orders/1")).toEqual({
++        body: "streamed",
++        looksUp: false,
++        status: "MISS",
++      });
++    });
++
++    it.each([true, false])("always looks up a warm-up (policy-only: %s)", async (policyOnly) => {
++      const visit = createVisitor(policyOnly);
++      stages.response.mockImplementation(async () => refused());
++
++      await visit("/orders/1");
++      expect(await visit("/orders/1")).toMatchObject({ looksUp: false });
++      expect(
++        await visit("/orders/1", { "user-agent": "vinext-cloudflare-cdn-warm" }),
++      ).toMatchObject({ looksUp: true });
++    });
++  });
+ });
+diff --git a/tests/entry-templates.test.ts b/tests/entry-templates.test.ts
+index 8b5c67f..a5ddd1a 100644
+--- a/tests/entry-templates.test.ts
++++ b/tests/entry-templates.test.ts
+@@ -2302,12 +2302,17 @@ describe("App Router entry templates", () => {
+     );
+     expect(code).toContain("cacheabilityRequestProjection: __cacheabilityRequestProjection,");
+     expect(code).not.toContain("virtual:vinext-cacheability-manifest");
+-    expect(code).toContain('dispatchPagesResponseStage(stageRequest, "api")');
++    expect(code).toContain(
++      "const route = __pagesRequestEntry.matchApiRoute?.(pagesUrl, stageRequest)?.route;",
++    );
++    expect(code).toContain(
++      'dispatchPagesResponseStage(stageRequest, "api", undefined, undefined, undefined, undefined, route?.pattern)',
++    );
+     expect(code).toContain(
+       "const route = __pagesRequestEntry.matchPageRoute?.(pagesUrl, stageRequest, excluded)?.route;",
+     );
+     expect(code).toContain(
+-      'dispatchPagesResponseStage(stageRequest, "page", route?.dataKind, __pagesRequestEntry.hasRequestAwareDocument, route?.runsInitialProps === true, renderOptions?.reportNoFallback ? { routes: renderOptions.noFallbackRoutes ?? [] } : undefined)',
++      'dispatchPagesResponseStage(stageRequest, "page", route?.dataKind, __pagesRequestEntry.hasRequestAwareDocument, route?.runsInitialProps === true, renderOptions?.reportNoFallback ? { routes: renderOptions.noFallbackRoutes ?? [] } : undefined, route?.pattern)',
+     );
+     expect(code).toContain("buildId: process.env.__VINEXT_BUILD_ID ?? null");
+     expect(code).toContain("return __dispatchAppRequestStage(request, ctx, dispatchResponseStage");
+@@ -2444,6 +2449,135 @@ describe("App Router entry templates", () => {
+     }
+   });
+ 
++  it("marks the App routes vinext never stores for the request stage", async () => {
++    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "vinext-never-stored-"));
++    const write = (name: string, source: string) => {
++      const filePath = path.join(tmpDir, name);
++      fs.writeFileSync(filePath, source);
++      return filePath;
++    };
++    const pageSource = "export default function Page() { return null; }";
++    const page = write("page.tsx", pageSource);
++    const pageWith = (name: string, config: string) => write(name, `${config}\n${pageSource}`);
++    const handlerWith = (name: string, config: string) =>
++      write(name, `${config}\nexport function GET() { return new Response(); }`);
++    const layoutWith = (name: string, config: string) =>
++      write(name, `${config}\nexport default function Layout({ children }) { return children; }`);
++    const pageRoute = (pattern: string, overrides: Partial<AppRoute> = {}): AppRoute => ({
++      ...minimalAppRoutes[0],
++      pattern,
++      patternParts: pattern.split("/").filter(Boolean),
++      pagePath: page,
++      layouts: [],
++      ...overrides,
++    });
++    const slugRoute = (pattern: string, overrides: Partial<AppRoute> = {}): AppRoute =>
++      pageRoute(`${pattern}/:slug`, {
++        isDynamic: true,
++        params: ["slug"],
++        routeSegments: [pattern.slice(1), "[slug]"],
++        ...overrides,
++      });
++    const handlerRoute = (pattern: string, config: string): AppRoute =>
++      pageRoute(pattern, {
++        pagePath: null,
++        routePath: handlerWith(`${pattern.slice(1)}-route.ts`, config),
++      });
++    const pageConfig = (pattern: string, config: string) =>
++      pageWith(`${pattern.slice(1)}-page.tsx`, config);
++    const routes: AppRoute[] = [
++      // Next.js renders these per request whatever their render reads.
++      slugRoute("/slug"),
++      slugRoute("/slug-client", { pagePath: pageConfig("/slug-client", '"use client";') }),
++      slugRoute("/slug-isr", {
++        pagePath: pageConfig("/slug-isr", "export const revalidate = 60;"),
++      }),
++      pageRoute("/zero", { pagePath: pageConfig("/zero", "export const revalidate = 0;") }),
++      pageRoute("/zero-layout", {
++        layouts: [layoutWith("zero-layout.tsx", "export const revalidate = 0;")],
++        layoutTreePositions: [0],
++      }),
++      pageRoute("/edge", { pagePath: pageConfig("/edge", 'export const runtime = "edge";') }),
++      // A static route may still turn dynamic, which only its render tells.
++      pageRoute("/static"),
++      slugRoute("/slug-listed", {
++        pagePath: pageConfig(
++          "/slug-listed",
++          "export function generateStaticParams() { return []; }",
++        ),
++      }),
++      slugRoute("/slug-force-static", {
++        pagePath: pageConfig("/slug-force-static", 'export const dynamic = "force-static";'),
++      }),
++      // Its generators can still give every row every param.
++      slugRoute("/slug-closed", {
++        pagePath: pageConfig("/slug-closed", "export const dynamicParams = false;"),
++      }),
++      // The built module may hold config these sources don't show.
++      slugRoute("/slug-export-all", {
++        pagePath: pageConfig("/slug-export-all", 'export * from "./config";'),
++      }),
++      slugRoute("/slug-imported", {
++        pagePath: pageConfig(
++          "/slug-imported",
++          'import { mode } from "./config"; export const dynamic = mode;',
++        ),
++      }),
++      slugRoute("/slug-destructured", {
++        pagePath: pageConfig(
++          "/slug-destructured",
++          'import { config } from "./config"; export const { generateStaticParams } = config;',
++        ),
++      }),
++      slugRoute("/slug-mdx", { pagePath: write("slug-mdx-page.mdx", "# Page\n") }),
++      slugRoute("/slug-missing", { pagePath: path.join(tmpDir, "missing-page.tsx") }),
++      // The config of a client module has no effect, as in Next.js.
++      pageRoute("/client-zero", {
++        pagePath: pageConfig("/client-zero", '"use client";\nexport const revalidate = 0;'),
++      }),
++      // Only an explicit provider policy can store these handlers' responses.
++      handlerRoute("/handler", ""),
++      handlerRoute("/handler-auto", 'export const dynamic = "auto";'),
++      handlerRoute("/handler-zero", "export const revalidate = 0;"),
++      handlerRoute("/handler-isr", "export const revalidate = 60;"),
++      handlerRoute("/handler-force-static", 'export const dynamic = "force-static";'),
++      handlerRoute("/handler-listed", "export function generateStaticParams() { return []; }"),
++      handlerRoute("/handler-export-all", 'export * from "./config";'),
++      handlerRoute("/handler-imported", 'export { revalidate } from "./config";'),
++    ];
++    const neverStored = (config: Parameters<typeof generateAppRequestRscEntry>[7]) => {
++      const code = generateAppRequestRscEntry(tmpDir, routes, null, [], null, "", false, config);
++      const metadata = JSON.parse(code.match(/^const __routes = (.+);$/m)![1]) as Array<{
++        neverStored: boolean;
++        pattern: string;
++      }>;
++      return metadata.filter((route) => route.neverStored).map((route) => route.pattern);
++    };
++
++    try {
++      const pages = [
++        "/slug/:slug",
++        "/slug-client/:slug",
++        "/slug-isr/:slug",
++        "/zero",
++        "/zero-layout",
++        "/edge",
++      ];
++      const handlers = ["/handler", "/handler-auto", "/handler-zero"];
++      expect(neverStored({})).toEqual([...pages, ...handlers]);
++      // The MDX reader shows the page has no config.
++      expect(neverStored({ readMdxEsm: await loadMdxEsmReader(process.cwd()) })).toEqual([
++        ...pages,
++        "/slug-mdx/:slug",
++        ...handlers,
++      ]);
++      // A cacheComponents build can store any route's shell.
++      expect(neverStored({ cacheComponents: true })).toEqual([]);
++    } finally {
++      fs.rmSync(tmpDir, { force: true, recursive: true });
++    }
++  });
++
+   it("serializes a slot's pattern params for the request stage's useParams()", () => {
+     const code = generateAppRequestRscEntry("/tmp/test/app", [
+       {
+diff --git a/tests/pages-request-worker-stage.test.ts b/tests/pages-request-worker-stage.test.ts
+index 2d50ab8..f32b64e 100644
+--- a/tests/pages-request-worker-stage.test.ts
++++ b/tests/pages-request-worker-stage.test.ts
+@@ -415,7 +415,10 @@ describe("Pages Worker request stage", () => {
+         mocks.matchPageRoute.mockImplementation(() => ({ route }));
+         const { props, options } = await dispatchFor(`https://tenant-a.example${route.pattern}`);
+         expect(props).toMatchObject({ sharedAcrossHosts: false });
+-        expect(options).toEqual({ cache: "shared" });
++        expect(options).toEqual({
++          cache: "shared",
++          ...(route.dataKind === "server" ? { storedByPolicyOnlyRoute: "/gssp" } : {}),
++        });
+       }
+     },
+   );
+@@ -903,7 +906,10 @@ describe("Pages Worker request stage", () => {
+         dispatch,
+       );
+ 
+-      expect(dispatch.mock.calls[0]?.[2]).toEqual({ cache: "shared" });
++      expect(dispatch.mock.calls[0]?.[2]).toEqual({
++        cache: "shared",
++        ...(pathname === "/api/hello" ? { storedByPolicyOnlyRoute: "/api/hello" } : {}),
++      });
+       await expect(response.json()).resolves.toEqual({
+         role: "visitor",
+         cookies: ["a=1; Path=/", "b=2; Path=/"],
+@@ -1511,7 +1517,10 @@ describe("Pages Worker request stage", () => {
+       dispatch,
+     );
+ 
+-    expect(dispatch.mock.calls[0]?.[2]).toEqual({ cache: "shared" });
++    expect(dispatch.mock.calls[0]?.[2]).toEqual({
++      cache: "shared",
++      storedByPolicyOnlyRoute: "/gssp",
++    });
+     expect(response.headers.get("Cache-Control")).toBe("public, s-maxage=30");
+   });
+ 
+@@ -1695,10 +1704,45 @@ describe("Pages Worker request stage", () => {
+         requestHost: "example.com",
+         stagedHeaders: [],
+       },
+-      { cache: "shared" },
++      { cache: "shared", storedByPolicyOnlyRoute: "/api/hello" },
+     );
+   });
+ 
++  // vinext never stores a request-time route itself. A next.config public
++  // policy can store it, so it is looked up as a static page is.
++  it.each([
++    ["/gssp", null, "/gssp"],
++    ["/api/hello", null, "/api/hello"],
++    ["/gssp", "public, s-maxage=60", undefined],
++    ["/api/hello", "public, s-maxage=60", undefined],
++    ["/page", null, undefined],
++  ])(
++    "names the route only an explicit policy can store: %s with config policy %s",
++    async (pathname, configPolicy, expected) => {
++      if (configPolicy) {
++        mocks.configHeaders.push({
++          source: "/:path*",
++          headers: [{ key: "Cache-Control", value: configPolicy }],
++        });
++      }
++      const dispatch = vi.fn<DispatchWorkerResponseStage>(async () => new Response("stage"));
++
++      await handleRequestStage(
++        new Request(`https://example.com${pathname}`),
++        undefined,
++        undefined,
++        dispatch,
++      );
++
++      const [, props, options] = dispatch.mock.calls[0]!;
++      expect(options).toEqual({
++        cache: "shared",
++        ...(expected === undefined ? {} : { storedByPolicyOnlyRoute: expected }),
++      });
++      expect(JSON.stringify(props)).not.toContain("storedByPolicyOnlyRoute");
++    },
++  );
++
+   it("bypasses shared dispatch without reconstructing WebSocket responses", async () => {
+     const webSocket = {};
+     const sharedDispatch = vi.fn();

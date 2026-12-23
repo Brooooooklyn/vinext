@@ -1,0 +1,105 @@
+diff --git a/packages/vinext/src/shims/internal/app-route-detection.ts b/packages/vinext/src/shims/internal/app-route-detection.ts
+index e7cb463..f1bbf39 100644
+--- a/packages/vinext/src/shims/internal/app-route-detection.ts
++++ b/packages/vinext/src/shims/internal/app-route-detection.ts
+@@ -86,25 +86,30 @@ function resolveSameOriginPathname(href: string, basePath: string): string | nul
+  * keys agree regardless of whether the caller normalised trailing slashes
+  * first (e.g. `link.tsx` normalises to match `trailingSlash` config before
+  * calling, while `router.prefetch()` passes the raw user-supplied URL).
++ *
++ * Returns whether the href belongs to the App Router. There is nothing to
++ * prefetch then: Next.js stops after the mark, and a document prefetch would
++ * have the server render a page that most visitors never open.
+  */
+ export async function markAppRouteDetectedOnPrefetch(
+   href: string,
+   basePath: string,
+-): Promise<void> {
+-  if (typeof window === "undefined") return;
+-  if (!window.__VINEXT_LINK_PREFETCH_ROUTES__?.length) return;
++): Promise<boolean> {
++  if (typeof window === "undefined") return false;
++  if (!window.__VINEXT_LINK_PREFETCH_ROUTES__?.length) return false;
+   // Without config rewrites the route manifests alone decide, so the
+   // rewrite-aware module would load the config matchers for nothing.
+   const owner = HAS_CLIENT_REWRITES
+     ? (await import("./hybrid-client-route-owner.js")).resolveHybridClientRouteOwner(href, basePath)
+     : resolveDirectHybridClientRouteOwner(canonicalizeHrefPathname(href), basePath);
+-  if (owner !== "app") return;
++  if (owner !== "app") return false;
+ 
+   const rawPathname = resolveSameOriginPathname(href, basePath);
+-  if (rawPathname === null) return;
++  if (rawPathname === null) return false;
+ 
+   // Normalise to stripped form so the key agrees with the read-side lookup in
+   // performNavigation, which also strips trailing slashes before checking.
+   const pathname = removeTrailingSlash(rawPathname);
+   getPagesRouterComponentsMap()[pathname] = { __appRouter: true };
++  return true;
+ }
+diff --git a/packages/vinext/src/shims/link.tsx b/packages/vinext/src/shims/link.tsx
+index 8e7834c..ba56632 100644
+--- a/packages/vinext/src/shims/link.tsx
++++ b/packages/vinext/src/shims/link.tsx
+@@ -822,11 +822,11 @@ function prefetchUrl(
+           // `packages/next/src/shared/lib/router/router.ts:2525`; the Next.js
+           // deploy test reads `window.next.router.components[<path>]` to
+           // assert prefetch detection. See issue #1526.
+-          await markAppRouteDetectedOnPrefetch(fullHref, __basePath);
++          if (await markAppRouteDetectedOnPrefetch(fullHref, __basePath)) return;
+ 
+           // Legacy fallback: hint the browser to preload the HTML document.
+-          // Used in dev (no loader map populated) and for routes not in the
+-          // client loader map.
++          // Used in dev (no loader map populated) and for routes that neither
++          // router knows.
+           const link = document.createElement("link");
+           link.rel = "prefetch";
+           link.href = fullHref;
+diff --git a/packages/vinext/src/shims/router.ts b/packages/vinext/src/shims/router.ts
+index 326c172..019bd9d 100644
+--- a/packages/vinext/src/shims/router.ts
++++ b/packages/vinext/src/shims/router.ts
+@@ -3986,9 +3986,9 @@ async function prefetchUrl(url: string, as?: string): Promise<void> {
+   // marker write at `packages/next/src/shared/lib/router/router.ts:2525`;
+   // the Next.js deploy test reads `window.next.router.components[<path>]` to
+   // assert prefetch detection. See issue #1526.
+-  await markAppRouteDetectedOnPrefetch(displayUrl, __basePath);
++  if (await markAppRouteDetectedOnPrefetch(displayUrl, __basePath)) return;
+ 
+-  // Legacy fallback for routes without a registered loader (e.g. dev).
++  // Legacy fallback for routes that neither router knows (e.g. in dev).
+   // Hints the browser to preload the HTML document so the next click feels
+   // faster, even though we can't resolve the chunk ahead of time.
+   const link = document.createElement("link");
+diff --git a/tests/pages-router-app-prefetch-detection.test.ts b/tests/pages-router-app-prefetch-detection.test.ts
+index a6a4606..bdad216 100644
+--- a/tests/pages-router-app-prefetch-detection.test.ts
++++ b/tests/pages-router-app-prefetch-detection.test.ts
+@@ -131,6 +131,25 @@ describe("Pages Router records app routes as detected on prefetch", () => {
+     expect(Router.components["/dashboard"]).toEqual({ __appRouter: true });
+   });
+ 
++  // Next.js returns right after the mark: packages/next/src/shared/lib/router/router.ts, `prefetch`.
++  it("doesn't have the server render a prefetched App Router target", async () => {
++    installFakeBrowserGlobals([
++      { canPrefetchLoadingShell: false, patternParts: ["dashboard"], isDynamic: false },
++    ]);
++    const appendChild = vi.fn();
++    (globalThis as unknown as { document: { head: unknown } }).document.head = { appendChild };
++
++    const routerModule = await import("../packages/vinext/src/shims/router.js");
++    const Router = routerModule.default;
++
++    await Router.prefetch("/dashboard");
++    expect(appendChild).not.toHaveBeenCalled();
++
++    // A path that neither router knows still gets the document hint.
++    await Router.prefetch("/unknown");
++    expect(appendChild).toHaveBeenCalledTimes(1);
++  });
++
+   it("marks App Router targets without the rewrite-aware module when there are no rewrites", async () => {
+     vi.stubEnv("__VINEXT_HAS_CLIENT_REWRITES", "false");
+     const loadRewriteAwareOwner = vi.fn(() => ({}));

@@ -1,0 +1,1993 @@
+diff --git a/packages/vinext/src/config/request-context.ts b/packages/vinext/src/config/request-context.ts
+index 42cc388..0ec8c00 100644
+--- a/packages/vinext/src/config/request-context.ts
++++ b/packages/vinext/src/config/request-context.ts
+@@ -17,9 +17,14 @@ export function normalizeHost(hostHeader: string | null, fallbackHostname: strin
+   return host.split(":", 1)[0].toLowerCase();
+ }
+ 
+-/** Build a lazily parsed request context from a Web Request. */
+-export function requestContextFromRequest(request: Request): RequestContext {
+-  const url = new URL(request.url);
++/**
++ * Build a lazily parsed request context from a Web Request. `url` is the
++ * request's URL if the caller has already parsed it, and must not change after.
++ */
++export function requestContextFromRequest(
++  request: Request,
++  url = new URL(request.url),
++): RequestContext {
+   let cookies: Record<string, string> | undefined;
+   let query: URLSearchParams | undefined;
+   return {
+diff --git a/packages/vinext/src/entries/app-rsc-entry.ts b/packages/vinext/src/entries/app-rsc-entry.ts
+index 3016d6f..6fd5a3d 100644
+--- a/packages/vinext/src/entries/app-rsc-entry.ts
++++ b/packages/vinext/src/entries/app-rsc-entry.ts
+@@ -128,6 +128,7 @@ const instrumentationRuntimePath = resolveEntryPath(
+   "../server/instrumentation-runtime.js",
+   import.meta.url,
+ );
++const lazyModulePath = resolveEntryPath("../utils/lazy-module.js", import.meta.url);
+ const isolateSharedPromisePath = resolveEntryPath(
+   "../server/isolate-shared-promise.js",
+   import.meta.url,
+@@ -1085,7 +1086,11 @@ ${
+ } from ${JSON.stringify(appRouteHandlerResponsePath)};`
+     : ""
+ }
+-const __loadAppRouteHandlerDispatch = () => import(${JSON.stringify(appRouteHandlerDispatchPath)});
++import { lazyModule as __lazyModule } from ${JSON.stringify(lazyModulePath)};
++const __loadAppRouteHandlerDispatch = __lazyModule(async () => {
++  const { dispatchAppRouteHandler } = await import(${JSON.stringify(appRouteHandlerDispatchPath)});
++  return dispatchAppRouteHandler;
++});
+ ${
+   hasServerActions
+     ? `const __loadAppServerActionExecution = () => import(${JSON.stringify(appServerActionExecutionPath)});
+@@ -1821,6 +1826,9 @@ ${responseStageOnly ? "const __responseStageOptions = {" : "const __appRscHandle
+         );
+       },
+       isrSet: __isrSet,
++      // No __lazyModule here: without the ticks import() takes, the HTML render
++      // starts to read the payload before Flight has written the rows that its
++      // first row refers to, which costs another flush and more work.
+       loadSsrHandler() {
+         return import.meta.viteRsc.loadModule("ssr", "index");
+       },
+@@ -1918,8 +1926,7 @@ ${responseStageOnly ? "const __responseStageOptions = {" : "const __appRscHandle
+     route,
+     searchParams,
+   }) {
+-    const { dispatchAppRouteHandler: __dispatchAppRouteHandler } =
+-      await __loadAppRouteHandlerDispatch();
++    const __dispatchAppRouteHandler = await __loadAppRouteHandlerDispatch();
+     return __dispatchAppRouteHandler({
+       basePath: __basePath,
+       bypassSharedCache: bypassInterceptionContextCache,
+diff --git a/packages/vinext/src/server/app-page-dispatch.ts b/packages/vinext/src/server/app-page-dispatch.ts
+index 406e6ce..1612aff 100644
+--- a/packages/vinext/src/server/app-page-dispatch.ts
++++ b/packages/vinext/src/server/app-page-dispatch.ts
+@@ -155,6 +155,12 @@ import { SIBLING_PAGE_INTERCEPT_SLOT_KEY } from "./app-rsc-route-matching.js";
+ import { isUnknownRecord } from "../utils/record.js";
+ import { isRscErrorReported } from "./app-rsc-errors.js";
+ import { toWholeInterceptingRouteRender } from "./app-page-whole-intercepting-route.js";
++import { lazyModule } from "../utils/lazy-module.js";
++
++const loadReadAppPageCacheResponse = lazyModule(async () => {
++  const { readAppPageCacheResponse } = await import("./app-page-cache.js");
++  return readAppPageCacheResponse;
++});
+ 
+ type AppPageParams = Record<string, string | string[]>;
+ type AppPageElement = ReactNode | Readonly<Record<string, ReactNode>>;
+@@ -1156,7 +1162,7 @@ async function dispatchAppPageInner<TRoute extends AppPageDispatchRoute>(
+       isKnownPrerenderedRoute: options.renderedConcreteUrlPaths !== undefined,
+       isPrerender,
+     });
+-    const { readAppPageCacheResponse } = await import("./app-page-cache.js");
++    const readAppPageCacheResponse = await loadReadAppPageCacheResponse();
+     // Errors a regeneration's SSR or fallback document render already reported.
+     const reportedRevalidationErrors = new Set<unknown>();
+     let revalidationRscErrorTracker: ReturnType<typeof createAppPageRscErrorTracker> | null = null;
+diff --git a/packages/vinext/src/server/app-request-stage-independent-entry.ts b/packages/vinext/src/server/app-request-stage-independent-entry.ts
+index 68a02aa..97e7bb8 100644
+--- a/packages/vinext/src/server/app-request-stage-independent-entry.ts
++++ b/packages/vinext/src/server/app-request-stage-independent-entry.ts
+@@ -29,6 +29,7 @@ import {
+   cloneRequestWithUrl,
+   filterInternalHeaders,
+   guardProtocolRelativeUrl,
++  markInternalHeadersFiltered,
+ } from "./request-pipeline.js";
+ import {
+   VINEXT_CACHEABILITY_PROBE_HEADER,
+@@ -73,7 +74,7 @@ export function handleRequestStage(
+     const url = new URL(request.url);
+     return traceFrameworkRequest({
+       callback: () =>
+-        handleRequest(request, env, ctx, dispatchResponseStage, ctx?.assets).then((response) =>
++        handleRequest(request, env, ctx, dispatchResponseStage, ctx?.assets, url).then((response) =>
+           applyCdnResponseIdentityHeaders(response, originalRequest),
+         ),
+       getStatus: (response) => response?.status,
+@@ -92,6 +93,7 @@ async function handleRequest(
+   platformCtx: ExecutionContextLike | undefined,
+   dispatchResponseStage: DispatchAppWorkerResponseStage,
+   assets: VinextAssetFetcher | undefined,
++  url = new URL(request.url),
+ ): Promise<Response> {
+   let ctx = platformCtx?.trustedRevalidateOrigin
+     ? platformCtx
+@@ -141,6 +143,7 @@ async function handleRequest(
+       const probeUrl = new URL(request.url);
+       probeUrl.searchParams.delete(VINEXT_CACHEABILITY_PROBE_QUERY_PARAM);
+       request = cloneRequestWithUrl(request, probeUrl.href);
++      url = probeUrl;
+     }
+   }
+ 
+@@ -149,7 +152,6 @@ async function handleRequest(
+     if (cdnValidationResponse) return cdnValidationResponse;
+   }
+ 
+-  const url = new URL(request.url);
+   const protocolRelativeGuard = guardProtocolRelativeUrl(url.pathname, url.search);
+   if (protocolRelativeGuard) return protocolRelativeGuard;
+   try {
+@@ -186,6 +188,8 @@ async function handleRequest(
+     }
+   }
+   request = cloneRequestWithHeaders(request, filteredHeaders);
++  // The handler needn't filter again, unless internal headers were kept.
++  if (!ctx.isInternalPagesRevalidation && !readinessResponse) markInternalHeadersFiltered(request);
+ 
+   let responseStageDispatched = false;
+   const trackedDispatchResponseStage: DispatchAppWorkerResponseStage = (
+diff --git a/packages/vinext/src/server/app-router-entry.ts b/packages/vinext/src/server/app-router-entry.ts
+index 458bdf9..21a71c1 100644
+--- a/packages/vinext/src/server/app-router-entry.ts
++++ b/packages/vinext/src/server/app-router-entry.ts
+@@ -50,6 +50,7 @@ import {
+   cloneRequestWithUrl,
+   filterInternalHeaders,
+   guardProtocolRelativeUrl,
++  markInternalHeadersFiltered,
+ } from "./request-pipeline.js";
+ import {
+   NEXT_ACTION_HEADER,
+@@ -115,7 +116,7 @@ export default {
+       const url = new URL(request.url);
+       return traceFrameworkRequest({
+         callback: async () =>
+-          applyCdnResponseIdentityHeaders(await handleRequest(request, env, ctx), request),
++          applyCdnResponseIdentityHeaders(await handleRequest(request, env, ctx, url), request),
+         getStatus: (response) => response?.status,
+         headers: request.headers,
+         isRsc: request.headers.get(RSC_HEADER) === "1",
+@@ -131,6 +132,7 @@ async function handleRequest(
+   request: Request,
+   env: WorkerAssetEnv | undefined,
+   platformCtx: (ExecutionContextLike & VinextRequestStageContext) | undefined,
++  url = new URL(request.url),
+ ): Promise<Response> {
+   // The Node production server calls this Worker-style entry with a
+   // server-owned loopback origin and must retain its HTTP revalidation path.
+@@ -176,6 +178,7 @@ async function handleRequest(
+       if (probeUrl.searchParams.has(VINEXT_CACHEABILITY_PROBE_QUERY_PARAM)) {
+         probeUrl.searchParams.delete(VINEXT_CACHEABILITY_PROBE_QUERY_PARAM);
+         request = cloneRequestWithUrl(request, probeUrl.href);
++        url = probeUrl;
+       }
+     }
+   }
+@@ -209,8 +212,6 @@ async function handleRequest(
+   const cdnValidationResponse = await validateCdnRequest(request);
+   if (cdnValidationResponse) return cdnValidationResponse;
+ 
+-  const url = new URL(request.url);
+-
+   // Redirect repeated slashes / backslashes like Next.js (//evil.com/ →
+   // /evil.com/) and block encoded protocol-relative shapes (/%5Cevil.com/,
+   // /%2F/evil.com/). Check BEFORE decode so both literal and percent-encoded
+@@ -276,6 +277,10 @@ async function handleRequest(
+       filteredHeaders.set(VINEXT_PRERENDER_ROUTE_PARAMS_HEADER, prerenderRouteParamsHeader);
+     }
+     request = cloneRequestWithHeaders(request, filteredHeaders);
++    // The handler needn't filter again, unless internal headers were kept.
++    if (!ctx.isInternalPagesRevalidation && prerenderRouteParamsHeader === null) {
++      markInternalHeadersFiltered(request);
++    }
+   }
+ 
+   // Do NOT decode/normalize the pathname here. The RSC handler
+diff --git a/packages/vinext/src/server/app-rsc-handler.ts b/packages/vinext/src/server/app-rsc-handler.ts
+index dfc8f8d..5df0430 100644
+--- a/packages/vinext/src/server/app-rsc-handler.ts
++++ b/packages/vinext/src/server/app-rsc-handler.ts
+@@ -125,7 +125,11 @@ import {
+   resolveAppPageNavigationParams,
+   type AppPageNavigationParamSlot,
+ } from "./app-page-navigation-params.js";
+-import { buildNextDataNotFoundResponse, normalizePagesDataRequest } from "./pages-data-route.js";
++import {
++  buildNextDataNotFoundResponse,
++  isNextDataPathname,
++  normalizePagesDataRequest,
++} from "./pages-data-route.js";
+ import {
+   isLocaleRedirect,
+   normalizeDefaultLocalePathname,
+@@ -183,6 +187,8 @@ import {
+   normalizeTrailingSlashPathname,
+   resolvePublicFileRoute,
+   canonicalizeRequestUrl,
++  takeInternalHeadersFilteredMark,
++  withRequestUrl,
+ } from "./request-pipeline.js";
+ import {
+   matchPrerenderRouteParamsPayload,
+@@ -245,6 +251,7 @@ import {
+ } from "./request-tracing.js";
+ import { isWebSocketUpgradeResponse } from "./websocket-upgrade-response.js";
+ import { takeAppRouteHandlerOwnCachePolicyMarker } from "./route-handler-cache-policy-marker.js";
++import { lazyModule } from "../utils/lazy-module.js";
+ 
+ type AppPageParams = Record<string, string | string[]>;
+ type RequestContext = ReturnType<typeof requestContextFromRequest>;
+@@ -365,6 +372,11 @@ function requestOptsOutOfWorkerResponseStage(
+   return false;
+ }
+ 
++const loadFetchCache = lazyModule(async () => {
++  const { ensureFetchPatch, setCurrentFetchSoftTags } = await import("vinext/shims/fetch-cache");
++  return { ensureFetchPatch, setCurrentFetchSoftTags };
++});
++
+ let parsedCacheabilityRequestProjection:
+   | { buildId: string; manifest: CacheabilityManifest | null; raw: string }
+   | undefined;
+@@ -1122,6 +1134,7 @@ async function applyConfigHeadersToMiddlewareRedirect(
+ }
+ 
+ function requestWithoutRscCacheBustingSearchParam(request: Request): Request {
++  if (!request.url.includes("?")) return request;
+   const url = new URL(request.url);
+   // `hasRscCacheBustingSearchParam` and `stripRscCacheBustingSearchParam` share
+   // the same encoding-aware matcher (`isRscCacheBustingSearchPair`), so the
+@@ -3758,7 +3771,7 @@ async function handleAppRscRequest<TRoute extends AppRscHandlerRoute>(
+           request.method,
+         );
+       }
+-      const { setCurrentFetchSoftTags } = await import("vinext/shims/fetch-cache");
++      const { setCurrentFetchSoftTags } = await loadFetchCache();
+       setCurrentFetchSoftTags(
+         buildPageCacheTags(cleanPathname, [], [...route.routeSegments], "route"),
+       );
+@@ -3783,7 +3796,7 @@ async function handleAppRscRequest<TRoute extends AppRscHandlerRoute>(
+             setRootParams({});
+             return renderUnmatchedRoute();
+           },
+-          request: cloneRequestWithUrl(routeHandlerRequest, routeHandlerUrl.toString()),
++          request: withRequestUrl(routeHandlerRequest, routeHandlerUrl.toString()),
+           route,
+           resumeRoutingAfterMiss,
+           searchParams: resolvedSearchParams,
+@@ -4053,6 +4066,7 @@ export function createAppRscRequestHandler<TRoute extends AppRscHandlerRoute>(
+     // connection signal only until a clone materializes its native Request,
+     // whose signal merely follows it.
+     const rawRequestSignal = hostRequest.signal;
++    const headersAreFiltered = takeInternalHeadersFilteredMark(hostRequest);
+     // srvx (Nitro, `vite preview`) keeps a `#fragment` sent on the request line,
+     // and `/%61dmin` must reach middleware and config rules as `/admin`.
+     const rawRequest = canonicalizeRequestUrl(hostRequest);
+@@ -4071,24 +4085,28 @@ export function createAppRscRequestHandler<TRoute extends AppRscHandlerRoute>(
+       rawRequest.headers.get(VINEXT_MW_CTX_HEADER),
+       options.devForwardedMiddlewareContextKey,
+     );
+-    const pagesDataUrl = new URL(rawRequest.url);
+-    const pagesDataInScope =
+-      !options.basePath || hasBasePath(pagesDataUrl.pathname, options.basePath);
+-    if (pagesDataInScope) {
+-      pagesDataUrl.pathname = stripBasePath(pagesDataUrl.pathname, options.basePath);
++    // Shared by everything below that only reads the request's URL.
++    const rawUrl = new URL(rawRequest.url);
++    let pagesDataCandidate: Request | null = null;
++    if (
++      options.renderPagesFallback &&
++      (!options.basePath || hasBasePath(rawUrl.pathname, options.basePath))
++    ) {
++      const pagesDataPathname = stripBasePath(rawUrl.pathname, options.basePath);
++      if (isNextDataPathname(pagesDataPathname)) {
++        const pagesDataUrl = new URL(rawUrl);
++        pagesDataUrl.pathname = pagesDataPathname;
++        pagesDataCandidate = cloneRequestWithUrl(rawRequest, pagesDataUrl.toString());
++      }
+     }
+-    const pagesDataCandidate = pagesDataInScope
+-      ? cloneRequestWithUrl(rawRequest, pagesDataUrl.toString())
++    const pagesDataNormalization = pagesDataCandidate
++      ? normalizePagesDataRequest(
++          pagesDataCandidate,
++          options.buildId,
++          "",
++          typeof options.runMiddleware === "function" && options.trailingSlash,
++        )
+       : null;
+-    const pagesDataNormalization =
+-      options.renderPagesFallback && pagesDataCandidate
+-        ? normalizePagesDataRequest(
+-            pagesDataCandidate,
+-            options.buildId,
+-            "",
+-            typeof options.runMiddleware === "function" && options.trailingSlash,
+-          )
+-        : null;
+     if (pagesDataNormalization?.notFoundResponse) {
+       return pagesDataNormalization.notFoundResponse;
+     }
+@@ -4119,35 +4137,42 @@ export function createAppRscRequestHandler<TRoute extends AppRscHandlerRoute>(
+           : null;
+     const prerenderRouteParamsPayload = trustedPrerenderState?.routeParams ?? null;
+     const isTrustedSpeculativePrerender = trustedPrerenderState?.speculative === true;
+-    const filteredHeaders = executionContext?.isInternalPagesRevalidation
+-      ? new Headers(rawRequest.headers)
+-      : filterInternalHeaders(rawRequest.headers);
+-    filteredHeaders.delete(VINEXT_REVALIDATE_HOST_HEADER);
++    const trustedHeaders: [name: string, value: string][] = [];
+     if (isForwardedActionContext(ctx)) {
+-      filteredHeaders.set("x-action-forwarded", "1");
++      trustedHeaders.push(["x-action-forwarded", "1"]);
+     }
+     if (mwCtx !== null) {
+-      filteredHeaders.set(VINEXT_MW_CTX_HEADER, mwCtx);
++      trustedHeaders.push([VINEXT_MW_CTX_HEADER, mwCtx]);
+     }
+     const prerenderRouteParamsHeader = serializePrerenderRouteParamsHeader(
+       prerenderRouteParamsPayload,
+     );
+     if (prerenderRouteParamsHeader !== null) {
+-      filteredHeaders.set(VINEXT_PRERENDER_ROUTE_PARAMS_HEADER, prerenderRouteParamsHeader);
++      trustedHeaders.push([VINEXT_PRERENDER_ROUTE_PARAMS_HEADER, prerenderRouteParamsHeader]);
+     }
+     if (isTrustedSpeculativePrerender) {
+-      filteredHeaders.set(VINEXT_PRERENDER_SPECULATIVE_HEADER, "1");
++      trustedHeaders.push([VINEXT_PRERENDER_SPECULATIVE_HEADER, "1"]);
+     }
+-    let appRequest = rawRequest;
+-    if (pagesDataNormalization?.isDataReq) {
+-      const appRequestUrl = new URL(pagesDataNormalization.request.url);
+-      appRequestUrl.pathname = restoreBasePath(appRequestUrl.pathname, options.basePath);
+-      appRequest = cloneRequestWithUrl(pagesDataCandidate!, appRequestUrl.toString());
++    let request = rawRequest;
++    let pagesDataRequest: Request | null = null;
++    // A Worker entry's request is already the one to route, unless its URL or
++    // headers still change here.
++    if (!headersAreFiltered || trustedHeaders.length > 0 || isPagesDataRequest) {
++      const filteredHeaders = executionContext?.isInternalPagesRevalidation
++        ? new Headers(rawRequest.headers)
++        : filterInternalHeaders(rawRequest.headers);
++      filteredHeaders.delete(VINEXT_REVALIDATE_HOST_HEADER);
++      for (const [name, value] of trustedHeaders) filteredHeaders.set(name, value);
++      if (pagesDataNormalization?.isDataReq) {
++        const appRequestUrl = new URL(pagesDataNormalization.request.url);
++        appRequestUrl.pathname = restoreBasePath(appRequestUrl.pathname, options.basePath);
++        request = cloneRequestWithUrl(pagesDataCandidate!, appRequestUrl.toString());
++      }
++      request = cloneRequestWithHeaders(request, filteredHeaders);
++      if (isPagesDataRequest) {
++        pagesDataRequest = cloneRequestWithHeaders(pagesDataCandidate!, filteredHeaders);
++      }
+     }
+-    const request = cloneRequestWithHeaders(appRequest, filteredHeaders);
+-    const pagesDataRequest = pagesDataNormalization?.isDataReq
+-      ? cloneRequestWithHeaders(pagesDataCandidate!, filteredHeaders)
+-      : null;
+ 
+     const headersContext = headersContextFromRequest(request, {
+       draftModeSecret: options.draftModeSecret,
+@@ -4174,10 +4199,14 @@ export function createAppRscRequestHandler<TRoute extends AppRscHandlerRoute>(
+           // execution. Keep its fetch runtime out of the request-stage startup
+           // graph; single-stage handlers still install it before user code runs.
+           if (!dispatchResponseStage) {
+-            const { ensureFetchPatch } = await import("vinext/shims/fetch-cache");
++            const { ensureFetchPatch } = await loadFetchCache();
+             ensureFetchPatch();
+           }
+-          const preMiddlewareRequestContext = requestContextFromRequest(request);
++          const preMiddlewareRequestContext = requestContextFromRequest(
++            request,
++            // A `/_next/data` request was given its page's URL.
++            isPagesDataRequest ? undefined : rawUrl,
++          );
+           const middlewareContext: AppRscMiddlewareContext = {
+             headers: null,
+             requestHeaders: null,
+@@ -4225,7 +4254,7 @@ export function createAppRscRequestHandler<TRoute extends AppRscHandlerRoute>(
+             // Read the raw URL: `request` already has a `/_next/data`
+             // pathname rewritten to its page path.
+             restoreLocaleRootTrailingSlash: shouldRestoreLocaleRootTrailingSlash(
+-              new URL(rawRequest.url).pathname,
++              rawUrl.pathname,
+               options,
+             ),
+             middlewareHeaders: middlewareContext.headers,
+@@ -4273,7 +4302,6 @@ export function createAppRscRequestHandler<TRoute extends AppRscHandlerRoute>(
+     options.registerCacheAdapters();
+     await options.ensureInstrumentation?.(isExecutionContextLike(ctx) ? ctx : null);
+ 
+-    const traceUrl = new URL(rawRequest.url);
+     return traceFrameworkRequest({
+       callback: () =>
+         handleAppRscRequestLifecycle(
+@@ -4289,7 +4317,11 @@ export function createAppRscRequestHandler<TRoute extends AppRscHandlerRoute>(
+       headers: rawRequest.headers,
+       isRsc: rawRequest.headers.get(RSC_HEADER) === "1",
+       method: rawRequest.method,
+-      target: traceUrl.pathname + traceUrl.search,
++      // Only read when no Worker entry traces the request already.
++      get target() {
++        const { pathname, search } = new URL(rawRequest.url);
++        return pathname + search;
++      },
+     });
+   };
+ 
+diff --git a/packages/vinext/src/server/app-rsc-response-stage.ts b/packages/vinext/src/server/app-rsc-response-stage.ts
+index 69dcb88..d50579f 100644
+--- a/packages/vinext/src/server/app-rsc-response-stage.ts
++++ b/packages/vinext/src/server/app-rsc-response-stage.ts
+@@ -51,6 +51,7 @@ import {
+   cloneRequestWithHeaders,
+   cloneRequestWithUrl,
+   filterInternalHeaders,
++  withRequestUrl,
+ } from "./request-pipeline.js";
+ 
+ type AppPageParams = Record<string, string | string[]>;
+@@ -438,7 +439,7 @@ export async function renderAppWorkerResponseStage<TRoute extends AppRscHandlerR
+               middlewareContext,
+               params: route.isDynamic ? renderParams : null,
+               renderNotFound,
+-              request: cloneRequestWithUrl(routeHandlerRequest, routeHandlerUrl.toString()),
++              request: withRequestUrl(routeHandlerRequest, routeHandlerUrl.toString()),
+               route,
+               resumeRoutingAfterMiss,
+               searchParams,
+diff --git a/packages/vinext/src/server/app-ssr-stream.ts b/packages/vinext/src/server/app-ssr-stream.ts
+index f43dfef..ad16173 100644
+--- a/packages/vinext/src/server/app-ssr-stream.ts
++++ b/packages/vinext/src/server/app-ssr-stream.ts
+@@ -161,10 +161,18 @@ function createNavigationRuntimeRscChunkScript(chunk: RscEmbeddedChunk): string
+ // matched as their UTF-8 sequences, E2 80 A8 and E2 80 A9.
+ const SCRIPT_UNSAFE_BYTE_STRING_RE =
+   /<(?=!--|\/?[Ss][Cc][Rr][Ii][Pp][Tt])|\u00e2\u0080[\u00a8\u00a9]/g;
++/** The same for safeJsonStringify(decodedText). */
++const HTML_UNSAFE_BYTE_STRING_RE = /[<>&]|\u00e2\u0080[\u00a8\u00a9]/g;
++const BYTE_STRING_ESCAPES: Readonly<Record<string, string>> = {
++  "<": "\\u003c",
++  ">": "\\u003e",
++  "&": "\\u0026",
++  "\u00e2\u0080\u00a8": "\\u2028",
++  "\u00e2\u0080\u00a9": "\\u2029",
++};
+ 
+-function escapeScriptUnsafeByteString(match: string): string {
+-  if (match === "<") return "\\u003c";
+-  return match.charCodeAt(2) === 0xa8 ? "\\u2028" : "\\u2029";
++function escapeUnsafeByteString(match: string): string {
++  return BYTE_STRING_ESCAPES[match];
+ }
+ 
+ function bytesToByteString(bytes: Uint8Array): string {
+@@ -193,7 +201,7 @@ const NAVIGATION_RUNTIME_RSC_PUSH_PREFIX = textToByteString(
+ function createNavigationRuntimeRscTextChunkByteScript(text: Uint8Array): string {
+   const json = JSON.stringify(bytesToByteString(text)).replace(
+     SCRIPT_UNSAFE_BYTE_STRING_RE,
+-    escapeScriptUnsafeByteString,
++    escapeUnsafeByteString,
+   );
+   return NAVIGATION_RUNTIME_RSC_PUSH_PREFIX + json + ")";
+ }
+@@ -225,9 +233,16 @@ function createNextFlightBootstrapScript(): string {
+   return "(self.__next_f=self.__next_f||[]).push([0])";
+ }
+ 
+-function createNextFlightChunkScript(chunk: RscEmbeddedChunk): string {
+-  const nextChunk = typeof chunk === "string" ? [1, chunk] : chunk;
+-  return "self.__next_f.push(" + safeJsonStringify(nextChunk) + ")";
++/** The script that mirrors a chunk, as a byte string. */
++function createNextFlightChunkByteScript(chunk: PendingChunk): string {
++  const json =
++    chunk instanceof Uint8Array
++      ? JSON.stringify([1, bytesToByteString(chunk)]).replace(
++          HTML_UNSAFE_BYTE_STRING_RE,
++          escapeUnsafeByteString,
++        )
++      : safeJsonStringify(chunk);
++  return "self.__next_f.push(" + json + ")";
+ }
+ 
+ function createNextFlightCleanupScript(): string {
+@@ -283,7 +298,6 @@ export function createRscEmbedTransform(
+   const replays: { controller: ReadableStreamDefaultController<Uint8Array>; keepOpen: boolean }[] =
+     [];
+   let mirroredNextFlightBootstrap = false;
+-  const textDecoder = new TextDecoder("utf-8", { ignoreBOM: true });
+   const nonceAttribute = textToByteString(createNonceAttribute(options.scriptNonce));
+ 
+   function toBinaryChunk(bytes: Uint8Array): Exclude<RscEmbeddedChunk, string> {
+@@ -402,8 +416,7 @@ export function createRscEmbedTransform(
+     }
+     replayDecoder.flush(embeddedChunks);
+     for (const chunk of embeddedChunks) {
+-      const nextChunk = chunk instanceof Uint8Array ? textDecoder.decode(chunk) : chunk;
+-      scripts += inlineScript(textToByteString(createNextFlightChunkScript(nextChunk)));
++      scripts += inlineScript(createNextFlightChunkByteScript(chunk));
+     }
+     releaseRawChunks();
+     return scripts;
+@@ -465,9 +478,7 @@ export function createRscEmbedTransform(
+       textBytes = 0;
+       scripts += inlineScript(createNavigationRuntimeRscTextChunkByteScript(text));
+       if (mirroredNextFlightBootstrap) {
+-        scripts += inlineScript(
+-          textToByteString(createNextFlightChunkScript(textDecoder.decode(text))),
+-        );
++        scripts += inlineScript(createNextFlightChunkByteScript(text));
+       }
+     };
+     for (const chunk of chunks) {
+@@ -484,7 +495,7 @@ export function createRscEmbedTransform(
+         flushTextChunks();
+         scripts += inlineScript(textToByteString(createNavigationRuntimeRscChunkScript(chunk)));
+         if (mirroredNextFlightBootstrap) {
+-          scripts += inlineScript(textToByteString(createNextFlightChunkScript(chunk)));
++          scripts += inlineScript(createNextFlightChunkByteScript(chunk));
+         }
+       }
+     }
+@@ -824,49 +835,34 @@ const HEAD_OPEN_RE = /<head\b[^>]*>/;
+  * (see `createMoveSuffixStream` and `CLOSE_TAG`)
+  */
+ const DOCUMENT_CLOSE_SUFFIX = "</body></html>";
+-const DOCUMENT_CLOSE_SUFFIX_BYTES = new TextEncoder().encode(DOCUMENT_CLOSE_SUFFIX);
+-const HEAD_CLOSE_BYTES = new TextEncoder().encode("</head>");
+ 
+-/**
+- * Whether `chunks` end partway through a UTF-8 character, i.e. whether a
+- * streaming TextDecoder may still be holding back their last bytes. Errs
+- * towards true: when the batch has too few bytes to tell, the previous
+- * batch's answer carries over.
+- */
+-function endsWithIncompleteUtf8Character(
+-  chunks: readonly Uint8Array[],
+-  previousBatchEndedIncomplete: boolean,
+-): boolean {
+-  let continuationBytes = 0;
+-  for (let chunkIndex = chunks.length - 1; chunkIndex >= 0; chunkIndex--) {
+-    const chunk = chunks[chunkIndex];
+-    for (let index = chunk.byteLength - 1; index >= 0; index--) {
+-      const byte = chunk[index];
+-      if ((byte & 0xc0) !== 0x80) {
+-        const length = byte >= 0xf0 ? 4 : byte >= 0xe0 ? 3 : byte >= 0xc0 ? 2 : 1;
+-        return continuationBytes + 1 < length;
+-      }
+-      // A character has at most three continuation bytes.
+-      if (++continuationBytes === 3) return false;
+-    }
+-  }
+-  return previousBatchEndedIncomplete;
+-}
++const encoder = new TextEncoder();
++const textDecoder = new TextDecoder("utf-8", { ignoreBOM: true });
+ 
+ /**
+- * Find an ASCII `pattern` in UTF-8 `bytes`, starting at `from`. ASCII bytes
+- * never occur inside a multi-byte character, so every byte match is a match
+- * in the decoded text too.
++ * Join a stream's chunks, batch by batch, into the bytes that decoding and
++ * encoding them would give: no byte order mark at the start, U+FFFD for what
++ * isn't UTF-8, and whole characters only. HTML nearly always is like that
++ * already and is returned as it is: on workerd, TextDecoder takes about 40 µs
++ * for 4 KB with a character that isn't ASCII.
+  */
+-function indexOfAsciiBytes(bytes: Uint8Array, pattern: Uint8Array, from: number): number {
+-  const last = bytes.byteLength - pattern.byteLength;
+-  search: for (let index = from; index <= last; index++) {
+-    for (let offset = 0; offset < pattern.byteLength; offset++) {
+-      if (bytes[index + offset] !== pattern[offset]) continue search;
++function createUtf8BatchReader(): (chunks: readonly Uint8Array[], final: boolean) => Uint8Array {
++  let decoder: TextDecoder | null = null;
++  let atStart = true;
++  return (chunks, final) => {
++    let bytes = chunks.length === 1 ? chunks[0] : concatUint8Arrays(chunks);
++    if (decoder || !isUtf8(bytes)) {
++      // Invalid, or a character that the next batch completes. React ends each
++      // flush on a whole character, so this is rare enough to stay with it.
++      decoder ??= new TextDecoder("utf-8", { ignoreBOM: true });
++      bytes = encoder.encode(decoder.decode(bytes, { stream: !final }));
+     }
+-    return index;
+-  }
+-  return -1;
++    if (atStart && bytes.byteLength > 0) {
++      atStart = false;
++      if (bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) return bytes.subarray(3);
++    }
++    return bytes;
++  };
+ }
+ 
+ /**
+@@ -905,19 +901,14 @@ export function createTickBufferedTransform(
+   inlineCssPrependFallbackHTML = "",
+   inlineCssScriptNonce?: string,
+ ): TransformStream<Uint8Array, Uint8Array> {
+-  const decoder = new TextDecoder();
+-  const encoder = new TextEncoder();
+   const insertsPerFlush = typeof injectHTML === "function";
+   let injected = false;
+   let preHeadInjected = false;
+   let suffixStripped = false;
+   let precedenceAnchorStripped = false;
+-  let buffered: string[] = [];
+-  // Fizz's bytes for `buffered`, kept so text the transform leaves unchanged
+-  // can be forwarded without re-encoding it. Unused with inline CSS, which
+-  // may rewrite any batch.
+-  let bufferedBytes: Uint8Array[] = [];
+-  let decoderMayHoldBytes = false;
++  let buffered: Uint8Array[] = [];
++  const readUtf8Batch = createUtf8BatchReader();
++  // Text held back for the next batch, with inline CSS only.
+   let pendingHtml = "";
+   let timeoutId: ReturnType<typeof setTimeout> | null = null;
+   // Computed once at transform creation: every flush is a hot path, so we
+@@ -926,67 +917,6 @@ export function createTickBufferedTransform(
+   const hasInlineCssManifest =
+     inlineCssManifest !== undefined && Object.keys(inlineCssManifest).length > 0;
+ 
+-  /**
+-   * Return this batch's bytes when they are exactly the UTF-8 encoding of its
+-   * decoded text, so they can stand in for re-encoding that text. That needs
+-   * the batch to start and end on character boundaries (the decoder holds no
+-   * bytes across it) and to contain no invalid UTF-8, which the decoder would
+-   * have replaced with U+FFFD.
+-   */
+-  const takeBufferedBytes = (html: string): Uint8Array | null => {
+-    if (hasInlineCssManifest) return null;
+-    const chunks = bufferedBytes;
+-    bufferedBytes = [];
+-    const startsMidCharacter = decoderMayHoldBytes;
+-    decoderMayHoldBytes = endsWithIncompleteUtf8Character(chunks, decoderMayHoldBytes);
+-    if (startsMidCharacter || decoderMayHoldBytes || html.includes("\uFFFD")) return null;
+-    return chunks.length === 1 ? chunks[0] : concatUint8Arrays(chunks);
+-  };
+-
+-  /**
+-   * Byte form of `stripDocumentCloseSuffix(html.slice(htmlStart))` for a batch
+-   * whose bytes encode `html`: returns the bytes from `byteStart` (the byte
+-   * offset of `htmlStart`) with the first suffix removed.
+-   */
+-  const stripDocumentCloseSuffixBytes = (
+-    bytes: Uint8Array,
+-    byteStart: number,
+-    html: string,
+-    htmlStart: number,
+-  ): Uint8Array => {
+-    const rest = bytes.subarray(byteStart);
+-    if (suffixStripped) return rest;
+-    const index = html.indexOf(DOCUMENT_CLOSE_SUFFIX, htmlStart);
+-    if (index === -1) return rest;
+-    suffixStripped = true;
+-    // UTF-8 never takes fewer bytes than UTF-16 code units, so the suffix's
+-    // byte offset is at least this, and the first byte match from here is it.
+-    const byteIndex = indexOfAsciiBytes(
+-      bytes,
+-      DOCUMENT_CLOSE_SUFFIX_BYTES,
+-      byteStart + index - htmlStart,
+-    );
+-    const before = bytes.subarray(byteStart, byteIndex);
+-    const after = bytes.subarray(byteIndex + DOCUMENT_CLOSE_SUFFIX_BYTES.byteLength);
+-    // React writes the suffix last, so usually nothing follows it.
+-    return after.byteLength === 0 ? before : concatUint8Arrays([before, after]);
+-  };
+-
+-  /**
+-   * Strip the first occurrence of `</body></html>` from `chunk` so it can be
+-   * re-emitted at the very end of the stream. Returns the rewritten chunk and
+-   * a flag indicating whether a suffix was found. If `suffixStripped` is
+-   * already true (i.e. an earlier chunk contained the suffix), this is a
+-   * no-op — additional matches in later chunks shouldn't happen in practice,
+-   * but we leave them alone to avoid corrupting unexpected output.
+-   */
+-  const stripDocumentCloseSuffix = (chunk: string): string => {
+-    if (suffixStripped) return chunk;
+-    const index = chunk.indexOf(DOCUMENT_CLOSE_SUFFIX);
+-    if (index === -1) return chunk;
+-    suffixStripped = true;
+-    return chunk.slice(0, index) + chunk.slice(index + DOCUMENT_CLOSE_SUFFIX.length);
+-  };
+   const readInsertion = (): string =>
+     typeof injectHTML === "function" ? injectHTML() : injectHTML;
+   const readPreHeadInsertion = (): string =>
+@@ -1005,52 +935,28 @@ export function createTickBufferedTransform(
+     }
+   };
+ 
+-  /**
+-   * Splice the pre-head insertion (typically captured beforeInteractive inline
+-   * scripts) immediately after the `<head ...>` opening tag. Returns the
+-   * rewritten chunk and a flag indicating whether the splice happened, so the
+-   * caller can mark `preHeadInjected` and stop scanning further chunks.
+-   *
+-   * NOTE: This is called only when `<head ...>` lies fully inside the current
+-   * tick-buffered batch. We deliberately avoid retaining arbitrary output until
+-   * a future chunk completes `<head ...>`, which would delay TTFB and complicate
+-   * the existing `</head>` injection path. In practice React Fizz emits the
+-   * opening shell as a single batch.
+-   */
+-  const spliceAfterHeadOpen = (
+-    chunk: string,
+-  ): { chunk: string; spliced: boolean; insertionEnd: number } => {
+-    if (preHeadInjected) return { chunk, spliced: false, insertionEnd: 0 };
+-    const insertion = readPreHeadInsertion();
+-    if (!insertion) return { chunk, spliced: false, insertionEnd: 0 };
+-    const match = HEAD_OPEN_RE.exec(chunk);
+-    if (!match) return { chunk, spliced: false, insertionEnd: 0 };
+-    const insertAt = match.index + match[0].length;
+-    return {
+-      chunk: chunk.slice(0, insertAt) + insertion + chunk.slice(insertAt),
+-      spliced: true,
+-      insertionEnd: insertAt + insertion.length,
+-    };
+-  };
+-
+   const flushBuffered = (
+     controller: TransformStreamDefaultController<Uint8Array>,
+     final = false,
+   ): void => {
+-    if (buffered.length === 0 && !pendingHtml) return;
+-    const rawHtml = pendingHtml + buffered.join("");
++    const bytes = readUtf8Batch(buffered, final);
+     buffered = [];
+-    pendingHtml = "";
+-    const rawBytes = takeBufferedBytes(rawHtml);
+-
+-    const split =
+-      final || !hasInlineCssManifest
+-        ? { complete: rawHtml, trailing: "" }
+-        : splitTrailingInlineCssRewriteBoundary(rawHtml);
+-    if (split.trailing) {
++
++    // The batch as a byte string, like the Flight text above. The markup
++    // searched for is ASCII, whose bytes never occur inside another character.
++    // Only the inline CSS rewrite below needs the text itself.
++    let html: string;
++    if (hasInlineCssManifest) {
++      const text = pendingHtml + textDecoder.decode(bytes);
++      const split = final
++        ? { complete: text, trailing: "" }
++        : splitTrailingInlineCssRewriteBoundary(text);
+       pendingHtml = split.trailing;
++      html = split.complete;
++    } else {
++      html = bytesToByteString(bytes);
+     }
+-    if (!split.complete) return;
++    if (!html) return;
+ 
+     if (injected && insertsPerFlush) {
+       // Emit newly collected server-inserted HTML before the next Fizz HTML
+@@ -1058,93 +964,91 @@ export function createTickBufferedTransform(
+       emitInsertion(controller);
+     }
+ 
+-    let complete = split.complete;
+-    // Whether this batch's only edit to Fizz's text so far is dropping the
+-    // anchor ahead of `</head>`, which the head splice below re-encodes anyway.
+-    let strippedOnlyAnchorInHead = false;
++    // The length of the end of `html` that no edit has reached. It is also the
++    // end of `bytes`, which is forwarded instead of encoding it again.
++    let unchangedLength = html.length;
++    const replaceHtml = (from: number, to: number, replacement: string): void => {
++      unchangedLength = Math.min(unchangedLength, html.length - to);
++      html = html.slice(0, from) + replacement + html.slice(to);
++    };
++    const enqueueHtml = (from: number, to: number): void => {
++      const unchangedStart = Math.max(from, Math.min(to, html.length - unchangedLength));
++      if (from < unchangedStart) {
++        controller.enqueue(byteStringToBytes(html.slice(from, unchangedStart)));
++      }
++      if (unchangedStart < to) {
++        const byteOffset = bytes.byteLength - html.length;
++        controller.enqueue(bytes.subarray(byteOffset + unchangedStart, byteOffset + to));
++      }
++    };
++
+     if (!precedenceAnchorStripped) {
+-      const anchorIndex = complete.indexOf(STYLESHEET_PRECEDENCE_ANCHOR_HTML);
+-      if (anchorIndex !== -1) {
++      const anchorStart = html.indexOf(STYLESHEET_PRECEDENCE_ANCHOR_HTML);
++      if (anchorStart !== -1) {
+         precedenceAnchorStripped = true;
+-        complete =
+-          complete.slice(0, anchorIndex) +
+-          complete.slice(anchorIndex + STYLESHEET_PRECEDENCE_ANCHOR_HTML.length);
+-        strippedOnlyAnchorInHead =
+-          !injected &&
+-          split.complete === rawHtml &&
+-          complete.indexOf("</head>", anchorIndex) !== -1;
++        replaceHtml(anchorStart, anchorStart + STYLESHEET_PRECEDENCE_ANCHOR_HTML.length, "");
+       }
+     }
+ 
+-    const inlineCssResult = hasInlineCssManifest
+-      ? rewriteInlineCssStylesheetLinks(
+-          complete,
+-          inlineCssManifest,
+-          inlineCssPrependCss,
+-          inlineCssScriptNonce,
+-        )
+-      : { html: complete, consumedPrependCss: false };
+-    if (inlineCssResult.consumedPrependCss) {
+-      inlineCssPrependCss = "";
++    if (hasInlineCssManifest) {
++      const inlineCssResult = rewriteInlineCssStylesheetLinks(
++        html,
++        inlineCssManifest,
++        inlineCssPrependCss,
++        inlineCssScriptNonce,
++      );
++      if (inlineCssResult.consumedPrependCss) {
++        inlineCssPrependCss = "";
++      }
++      html = textToByteString(inlineCssResult.html);
++      unchangedLength = 0;
+     }
+ 
+-    let working = inlineCssResult.html;
+-    // While `working` is still Fizz's text, its bytes are forwarded instead of
+-    // re-encoding it; only HTML the transform splices in is encoded. Dropping
+-    // the anchor from the head leaves the bytes from `</head>` on as they are,
+-    // and the head's offset arithmetic below accounts for its length.
+-    const unchangedBytes =
+-      working === rawHtml || (strippedOnlyAnchorInHead && working === complete) ? rawBytes : null;
+-    // Where Fizz's text resumes in `working` after a pre-head splice.
+-    let rawTextStart = 0;
++    // Splice the pre-head insertion (typically captured beforeInteractive
++    // inline scripts) immediately after the `<head ...>` opening tag.
++    //
++    // NOTE: This only works when `<head ...>` lies fully inside the current
++    // tick-buffered batch. We deliberately avoid retaining arbitrary output
++    // until a future chunk completes `<head ...>`, which would delay TTFB and
++    // complicate the `</head>` injection below. In practice React Fizz emits
++    // the opening shell as a single batch.
+     if (!preHeadInjected) {
+-      const result = spliceAfterHeadOpen(working);
+-      if (result.spliced) {
+-        working = result.chunk;
++      const insertion = readPreHeadInsertion();
++      const match = insertion ? HEAD_OPEN_RE.exec(html) : null;
++      if (match) {
++        const insertAt = match.index + match[0].length;
++        replaceHtml(insertAt, insertAt, textToByteString(insertion));
+         preHeadInjected = true;
+-        rawTextStart = result.insertionEnd;
+       }
+     }
++
++    let start = 0;
+     if (!injected) {
+-      const headEnd = working.indexOf("</head>");
++      const headEnd = html.indexOf("</head>");
+       if (headEnd !== -1) {
+-        const before = working.slice(0, headEnd);
+-        if (unchangedBytes && headEnd >= rawTextStart) {
+-          // Encode the head with its insertions; forward the bytes from
+-          // `</head>` on. A text offset is a lower bound for its byte offset
+-          // (see stripDocumentCloseSuffixBytes).
+-          const rawHeadEnd = headEnd - (working.length - rawHtml.length);
+-          const byteHeadEnd = indexOfAsciiBytes(unchangedBytes, HEAD_CLOSE_BYTES, rawHeadEnd);
+-          controller.enqueue(
+-            encoder.encode(before + readInlineCssPrependFallback() + readInsertion()),
+-          );
+-          controller.enqueue(
+-            stripDocumentCloseSuffixBytes(unchangedBytes, byteHeadEnd, rawHtml, rawHeadEnd),
+-          );
+-          injected = true;
+-          return;
+-        }
+-        const after = stripDocumentCloseSuffix(working.slice(headEnd));
+-        controller.enqueue(
+-          encoder.encode(before + readInlineCssPrependFallback() + readInsertion() + after),
+-        );
++        const insertion = readInlineCssPrependFallback() + readInsertion();
++        controller.enqueue(byteStringToBytes(html.slice(0, headEnd) + textToByteString(insertion)));
+         injected = true;
+-        return;
++        start = headEnd;
+       }
+-    } else if (unchangedBytes && rawTextStart === 0) {
+-      // Only after `</head>`: earlier batches stay on the text path, which
+-      // drops a leading byte order mark the way the decoder does.
+-      controller.enqueue(stripDocumentCloseSuffixBytes(unchangedBytes, 0, rawHtml, 0));
+-      return;
+     }
+-    working = stripDocumentCloseSuffix(working);
+-    controller.enqueue(encoder.encode(working));
++
++    // Drop the document's closing tags, which are emitted at the very end of
++    // the stream instead. Matches in later batches shouldn't happen in
++    // practice, but are left alone to avoid corrupting unexpected output.
++    const suffixStart = suffixStripped ? -1 : html.indexOf(DOCUMENT_CLOSE_SUFFIX, start);
++    if (suffixStart === -1) {
++      enqueueHtml(start, html.length);
++    } else {
++      suffixStripped = true;
++      enqueueHtml(start, suffixStart);
++      enqueueHtml(suffixStart + DOCUMENT_CLOSE_SUFFIX.length, html.length);
++    }
+   };
+ 
+   return new TransformStream<Uint8Array, Uint8Array>({
+     transform(chunk, controller) {
+-      buffered.push(decoder.decode(chunk, { stream: true }));
+-      if (!hasInlineCssManifest) bufferedBytes.push(chunk);
++      buffered.push(chunk);
+ 
+       if (timeoutId !== null) return;
+ 
+@@ -1171,11 +1075,6 @@ export function createTickBufferedTransform(
+         clearTimeout(timeoutId);
+         timeoutId = null;
+       }
+-      const remainder = decoder.decode();
+-      if (remainder) {
+-        buffered.push(remainder);
+-      }
+-
+       flushBuffered(controller, true);
+ 
+       if (!injected) {
+diff --git a/packages/vinext/src/server/request-pipeline.ts b/packages/vinext/src/server/request-pipeline.ts
+index 1be1424..b7c019a 100644
+--- a/packages/vinext/src/server/request-pipeline.ts
++++ b/packages/vinext/src/server/request-pipeline.ts
+@@ -570,6 +570,22 @@ export function filterInternalHeaders(headers: Headers): Headers {
+   return filtered;
+ }
+ 
++const requestsWithFilteredHeaders = new WeakSet<Request>();
++
++/**
++ * Record that a Worker entry has just dropped the internal headers of the
++ * request it built, so the App Router handler it passes it to needn't drop them
++ * again. The request itself carries the record: a header could be forged.
++ */
++export function markInternalHeadersFiltered(request: Request): void {
++  requestsWithFilteredHeaders.add(request);
++}
++
++/** Whether an entry marked the request. The mark holds for one use. */
++export function takeInternalHeadersFilteredMark(request: Request): boolean {
++  return requestsWithFilteredHeaders.delete(request);
++}
++
+ function getRequestCf(request: Request): unknown {
+   const cf = Reflect.get(request, "cf");
+   return cf === undefined ? undefined : cf;
+@@ -710,6 +726,11 @@ export function cloneRequestWithUrl(request: Request, url: string): Request {
+   return attachRequestCfMetadata(cloned, request);
+ }
+ 
++/** `cloneRequestWithUrl`, except that a request with that URL is returned as is. */
++export function withRequestUrl(request: Request, url: string): Request {
++  return request.url === url ? request : cloneRequestWithUrl(request, url);
++}
++
+ /**
+  * Drop a `#fragment` the host kept from the request line. Next.js rebuilds
+  * request URLs from pathname + search, so neither middleware nor handlers
+diff --git a/packages/vinext/src/server/workers-tracing.ts b/packages/vinext/src/server/workers-tracing.ts
+index 177ae2f..fd80fe1 100644
+--- a/packages/vinext/src/server/workers-tracing.ts
++++ b/packages/vinext/src/server/workers-tracing.ts
+@@ -55,14 +55,21 @@ function normalizeException(error: unknown): WorkersTracingException {
+   }
+ }
+ 
++/** The span of work that isn't traced. A span that starts untraced stays so. */
++const UNTRACED_SPAN: FrameworkTracingBackendSpan = { setAttribute() {} };
++
+ export function createWorkersTracingIntegration(
+   tracing: WorkersTracing,
+ ): FrameworkTracingIntegration {
++  // workerd converts an attribute to native strings before it drops it for a
++  // span that isn't traced, so only traced spans are given any.
+   const backendSpan = (span: WorkersTracingSpan): FrameworkTracingBackendSpan => ({
+     recordException: (error) => {
+       if (span.isTraced) span.recordException?.(normalizeException(error));
+     },
+-    setAttribute: (key, value) => span.setAttribute(key, value),
++    setAttribute: (key, value) => {
++      if (span.isTraced) span.setAttribute(key, value);
++    },
+     setErrorStatus: (message) => span.setStatus?.({ code: "error", message }),
+     updateName: (name) => span.updateName?.(name),
+   });
+@@ -75,6 +82,7 @@ export function createWorkersTracingIntegration(
+     },
+     enterSpan(descriptor, callback) {
+       return tracing.enterSpan(descriptor.name, (span) => {
++        if (!span.isTraced) return callback(UNTRACED_SPAN);
+         for (const [key, value] of Object.entries(descriptor.attributes)) {
+           span.setAttribute(key, value);
+         }
+diff --git a/packages/vinext/src/shims/cdn-cache.ts b/packages/vinext/src/shims/cdn-cache.ts
+index 30ed802..3403982 100644
+--- a/packages/vinext/src/shims/cdn-cache.ts
++++ b/packages/vinext/src/shims/cdn-cache.ts
+@@ -26,7 +26,10 @@
+  */
+ 
+ import {
++  getDataCacheHandler,
+   hasPrerenderedPagesReader,
++  isBuiltInMemoryCacheHandler,
++  readPrerenderedStaticPage,
+   type CacheHandlerValue,
+   type IncrementalCacheValue,
+ } from "./cache-handler.js";
+@@ -311,8 +314,6 @@ export class DefaultCdnCacheAdapter implements CdnCacheAdapter {
+   }
+ 
+   async get(key: string, ctx?: Record<string, unknown>): Promise<CacheHandlerValue | null> {
+-    const { getDataCacheHandler, isBuiltInMemoryCacheHandler, readPrerenderedStaticPage } =
+-      await import("./cache-handler.js");
+     const handler = getDataCacheHandler();
+     // `next start` serves an automatically static page's build HTML whatever
+     // the cache handler, without asking it. A custom handler never stores these
+@@ -329,7 +330,6 @@ export class DefaultCdnCacheAdapter implements CdnCacheAdapter {
+     data: IncrementalCacheValue | null,
+     ctx?: Record<string, unknown>,
+   ): Promise<void> {
+-    const { getDataCacheHandler } = await import("./cache-handler.js");
+     await getDataCacheHandler().set(key, data, ctx);
+   }
+ 
+diff --git a/packages/vinext/src/utils/lazy-module.ts b/packages/vinext/src/utils/lazy-module.ts
+new file mode 100644
+index 0000000..66e27bb
+--- /dev/null
++++ b/packages/vinext/src/utils/lazy-module.ts
+@@ -0,0 +1,25 @@
++/**
++ * Wraps an `import()` that runs on every request. The first use loads the
++ * module; later ones return what it gave without asking the runtime, which
++ * takes about 10 µs even for a module that is loaded.
++ *
++ * Destructure inside `load`, so that the bundler can drop the other exports:
++ *
++ *   const loadParse = lazyModule(async () => {
++ *     const { parse } = await import("./parse.js");
++ *     return parse;
++ *   });
++ *   const parse = await loadParse();
++ */
++export function lazyModule<T>(load: () => Promise<T>): () => T | Promise<T> {
++  let loaded: T | undefined;
++  return () =>
++    loaded ??
++    load().then((value) => {
++      // Never the promise: workerd ties it to the request that made it, and a
++      // failed load must be tried again. Development loads each time, because
++      // an edit replaces the module.
++      if (process.env.NODE_ENV === "production") loaded = value;
++      return value;
++    });
++}
+diff --git a/tests/app-router-production-server.test.ts b/tests/app-router-production-server.test.ts
+index 6e987c7..59f293d 100644
+--- a/tests/app-router-production-server.test.ts
++++ b/tests/app-router-production-server.test.ts
+@@ -17,7 +17,11 @@ import {
+   createRscRequestUrl,
+ } from "../packages/vinext/src/server/app-rsc-cache-busting.js";
+ import { APP_RSC_RENDER_MODE_PREFETCH_LOADING_SHELL } from "../packages/vinext/src/server/app-rsc-render-mode.js";
+-import { VINEXT_RSC_STATE_FINGERPRINT_HEADER } from "../packages/vinext/src/server/headers.js";
++import {
++  INTERNAL_HEADERS,
++  VINEXT_INTERNAL_HEADERS,
++  VINEXT_RSC_STATE_FINGERPRINT_HEADER,
++} from "../packages/vinext/src/server/headers.js";
+ import {
+   APP_FIXTURE_DIR,
+   createIsolatedFixture,
+@@ -2228,6 +2232,34 @@ describe("App Router Production server (startProdServer)", () => {
+     }
+   });
+ 
++  it("drops forged internal request headers before a Route Handler and a Pages API route", async () => {
++    const internalHeaders = [...INTERNAL_HEADERS, ...VINEXT_INTERNAL_HEADERS];
++    const headers = {
++      ...Object.fromEntries(internalHeaders.map((name) => [name, "1"])),
++      "x-client-header": "1",
++    };
++    const seenHeaders: Record<string, string[]> = {};
++    for (const query of ["", "?b=2&a=1", "?%61=%7E"]) {
++      const res = await fetch(`${baseUrl}/api/request-header-names${query}`, { headers });
++      expect(res.status).toBe(200);
++      const seen = (await res.json()) as { request: string[]; headers: string[]; url: string };
++      seenHeaders[`route handler${query}`] = seen.request;
++      seenHeaders[`headers()${query}`] = seen.headers;
++      expect(new URL(seen.url).searchParams.toString()).toBe(new URLSearchParams(query).toString());
++    }
++    const pagesRes = await fetch(`${baseUrl}/api/pages-header-names`, { headers });
++    expect(pagesRes.status).toBe(200);
++    seenHeaders["Pages API"] = (await pagesRes.json()) as string[];
++
++    for (const [reader, names] of Object.entries(seenHeaders)) {
++      expect(names, reader).toContain("x-client-header");
++      expect(
++        names.filter((name) => internalHeaders.includes(name)),
++        reader,
++      ).toEqual([]);
++    }
++  });
++
+   it("does not treat a route handler's reflected static-file header as a framework signal", async () => {
+     const direct = await fetch(`${baseUrl}/internal-header-secret.txt`);
+     expect(direct.status).toBe(403);
+diff --git a/tests/app-router-worker-entry.test.ts b/tests/app-router-worker-entry.test.ts
+index 238c179..ebec706 100644
+--- a/tests/app-router-worker-entry.test.ts
++++ b/tests/app-router-worker-entry.test.ts
+@@ -9,8 +9,10 @@ import {
+   type CdnCacheAdapter,
+ } from "../packages/vinext/src/shims/cdn-cache.js";
+ import {
++  INTERNAL_HEADERS,
+   VINEXT_CACHEABILITY_PROBE_HEADER,
+   VINEXT_CACHEABILITY_PROBE_ROUTE_HEADER,
++  VINEXT_INTERNAL_HEADERS,
+   VINEXT_PAGES_NO_FALLBACK_HEADER,
+   VINEXT_PRERENDER_SECRET_HEADER,
+   VINEXT_ROUTE_MISS_HEADER,
+@@ -896,6 +898,104 @@ describe("App Router Production server worker entry compatibility", () => {
+     }
+   });
+ 
++  it("tells the handler which requests had their internal headers dropped", async () => {
++    // Vinext-specific: both Worker entries filter a request before the handler,
++    // which doesn't repeat it for a request they marked.
++    const capturedRequests: Request[] = [];
++    Reflect.set(globalThis, CAPTURE_RSC_REQUEST, (request: Request) => {
++      capturedRequests.push(request);
++    });
++    vi.stubEnv("VINEXT_PRERENDER", "1");
++    const serverModule = (name: string) =>
++      path.resolve(import.meta.dirname, "../packages/vinext/src/server", name);
++
++    let server: Awaited<ReturnType<typeof createServer>> | undefined;
++    try {
++      server = await createServer({
++        appType: "custom",
++        configFile: false,
++        logLevel: "silent",
++        plugins: [workerEntryVirtualModules()],
++        resolve: {
++          alias: {
++            "vinext/shims": path.resolve(import.meta.dirname, "../packages/vinext/src/shims"),
++          },
++        },
++        server: { middlewareMode: true },
++      });
++      const { default: entry } = (await server.ssrLoadModule(
++        serverModule("app-router-entry.ts"),
++      )) as {
++        default: { fetch(request: Request, env?: unknown, ctx?: unknown): Promise<Response> };
++      };
++      const { handleRequestStage } = (await server.ssrLoadModule(
++        serverModule("app-request-stage-independent-entry.ts"),
++      )) as {
++        handleRequestStage: (
++          request: Request,
++          env: unknown,
++          ctx: unknown,
++          dispatchResponseStage: () => Promise<Response>,
++        ) => Promise<Response>;
++      };
++      const { takeInternalHeadersFilteredMark } = (await server.ssrLoadModule(
++        serverModule("request-pipeline.ts"),
++      )) as { takeInternalHeadersFilteredMark: (request: Request) => boolean };
++
++      const forgedHeaders = {
++        ...Object.fromEntries(
++          [...INTERNAL_HEADERS, ...VINEXT_INTERNAL_HEADERS].map((name) => [name, "1"]),
++        ),
++        "x-client-header": "kept",
++      };
++      const forgedRequest = () =>
++        new Request("https://example.com/forged", { headers: forgedHeaders });
++      const waitUntil = () => {};
++      const entries: Array<(request: Request, ctx: unknown) => Promise<Response>> = [
++        (request, ctx) => entry.fetch(request, undefined, ctx),
++        (request, ctx) =>
++          handleRequestStage(request, undefined, ctx, async () => new Response("response stage")),
++      ];
++      for (const dispatch of entries) {
++        await dispatch(forgedRequest(), { waitUntil });
++        const [filtered] = capturedRequests.splice(0);
++        expect([...filtered.headers.keys()]).toEqual(["x-client-header"]);
++        expect(takeInternalHeadersFilteredMark(filtered)).toBe(true);
++
++        // An internal Pages revalidation keeps its headers.
++        await dispatch(forgedRequest(), {
++          isInternalPagesRevalidation: true,
++          trustedRevalidateOrigin: "http://127.0.0.1:3000",
++          waitUntil,
++        });
++        const [revalidation] = capturedRequests.splice(0);
++        expect(revalidation.headers.has("x-vinext-mw-ctx")).toBe(true);
++        expect(takeInternalHeadersFilteredMark(revalidation)).toBe(false);
++      }
++
++      // The Node server's prerender passes the route params it verified.
++      await entry.fetch(
++        new Request("https://example.com/blog/a", {
++          headers: {
++            "x-vinext-prerender-route-params": encodeURIComponent(
++              JSON.stringify({ params: { slug: "a" }, routePattern: "/blog/:slug" }),
++            ),
++            "x-vinext-prerender-secret": "verified-by-the-node-server",
++          },
++        }),
++        undefined,
++        { hostRuntime: "node", trustedRevalidateOrigin: "http://127.0.0.1:3000", waitUntil },
++      );
++      const [prerender] = capturedRequests.splice(0);
++      expect(prerender.headers.has("x-vinext-prerender-route-params")).toBe(true);
++      expect(takeInternalHeadersFilteredMark(prerender)).toBe(false);
++    } finally {
++      await server?.close();
++      Reflect.deleteProperty(globalThis, CAPTURE_RSC_REQUEST);
++      vi.unstubAllEnvs();
++    }
++  });
++
+   it("accepts Worker-style default exports from dist/server/index.js", async () => {
+     const outDirs: string[] = [];
+     function writeWorkerEntry(value: string): string {
+diff --git a/tests/app-rsc-handler.test.ts b/tests/app-rsc-handler.test.ts
+index bbbc68f..11c5ff8 100644
+--- a/tests/app-rsc-handler.test.ts
++++ b/tests/app-rsc-handler.test.ts
+@@ -14,6 +14,8 @@ import {
+   type PagesEntry,
+ } from "../packages/vinext/src/server/app-pages-bridge.js";
+ import {
++  INTERNAL_HEADERS,
++  VINEXT_INTERNAL_HEADERS,
+   VINEXT_PAGES_NO_FALLBACK_HEADER,
+   NEXT_ROUTER_PREFETCH_HEADER,
+   NEXT_ROUTER_SEGMENT_PREFETCH_HEADER,
+@@ -28,6 +30,7 @@ import {
+   VINEXT_SPECIAL_ERROR_STATUS_HEADER,
+ } from "../packages/vinext/src/server/headers.js";
+ import { pagesNoFallbackHeaderValue } from "../packages/vinext/src/server/pages-no-fallback.js";
++import { markInternalHeadersFiltered } from "../packages/vinext/src/server/request-pipeline.js";
+ import { createTrackedAppRouteRequest } from "../packages/vinext/src/server/app-route-handler-runtime.js";
+ import { readActionFormDataWithLimit } from "../packages/vinext/src/server/app-server-action-execution.js";
+ import { getRequestContext } from "../packages/vinext/src/shims/unified-request-context.js";
+@@ -13588,6 +13591,281 @@ describe("createAppRscHandler", () => {
+     }
+   });
+ 
++  describe("internal request headers", () => {
++    const forgedHeaders = {
++      ...Object.fromEntries([...INTERNAL_HEADERS, ...VINEXT_INTERNAL_HEADERS].map((n) => [n, "1"])),
++      "x-client-header": "kept",
++    };
++    const forgedRequest = (url = "https://example.test/docs/about") =>
++      new Request(url, { headers: forgedHeaders });
++    const internalNames = new Set([...INTERNAL_HEADERS, ...VINEXT_INTERNAL_HEADERS]);
++    const createCapturingHandler = (overrides: Partial<TestHandlerOptions> = {}) => {
++      const requests: Request[] = [];
++      const handler = createHandler({
++        configHeaders: [],
++        async dispatchMatchedPage({ request }) {
++          requests.push(request);
++          return new Response("page");
++        },
++        ...overrides,
++      });
++      return { handler, requests };
++    };
++    const expectFiltered = (request: Request | undefined) => {
++      const names = [...request!.headers.keys()];
++      expect(names).toContain("x-client-header");
++      expect(names.filter((name) => internalNames.has(name))).toEqual([]);
++    };
++
++    it.each([
++      "https://example.test/docs/about",
++      "https://example.test/docs/about?query=1",
++      "https://example.test/docs/%61bout",
++    ])("drops forged ones from a request no Worker entry filtered: %s", async (url) => {
++      const { handler, requests } = createCapturingHandler();
++
++      await handler(forgedRequest(url), null);
++
++      expect(requests).toHaveLength(1);
++      expectFiltered(requests[0]);
++    });
++
++    it("routes the request a Worker entry filtered without rebuilding it", async () => {
++      const { handler, requests } = createCapturingHandler();
++      const request = new Request("https://example.test/docs/about", {
++        headers: { "x-client-header": "kept" },
++      });
++      markInternalHeadersFiltered(request);
++
++      await handler(request, null);
++
++      expect(requests).toEqual([request]);
++      expect(requests[0]).toBe(request);
++    });
++
++    it("trusts a Worker entry's filtering for one dispatch only", async () => {
++      const { handler, requests } = createCapturingHandler();
++      const request = new Request("https://example.test/docs/about", {
++        headers: { "x-client-header": "kept" },
++      });
++      markInternalHeadersFiltered(request);
++      await handler(request, null);
++      for (const [name, value] of Object.entries(forgedHeaders)) request.headers.set(name, value);
++
++      await handler(request, null);
++
++      expect(requests).toHaveLength(2);
++      expect(requests[1]).not.toBe(request);
++      expectFiltered(requests[1]);
++    });
++
++    it("doesn't take a client's header for a Worker entry's filtering", async () => {
++      const { handler, requests } = createCapturingHandler();
++      const request = new Request("https://example.test/docs/about", {
++        headers: { ...forgedHeaders, "x-vinext-internal-headers-filtered": "1" },
++      });
++
++      await handler(request, null);
++
++      expectFiltered(requests[0]);
++    });
++
++    it("adds its own headers to a copy of a filtered request", async () => {
++      const { handler, requests } = createCapturingHandler();
++      const request = new Request("https://example.test/docs/about", {
++        headers: { "x-client-header": "kept" },
++      });
++      markInternalHeadersFiltered(request);
++
++      await handler(request, { actionForwarded: true, waitUntil() {} });
++
++      expect(requests[0]?.headers.get("x-action-forwarded")).toBe("1");
++      expect(requests[0]?.headers.get("x-client-header")).toBe("kept");
++      expect(request.headers.has("x-action-forwarded")).toBe(false);
++    });
++
++    it("normalizes a filtered Pages data request like any other", async () => {
++      const seen: { dataUrl: string | undefined; url: string }[] = [];
++      const handler = createHandler({
++        configHeaders: [],
++        matchRoute: () => null,
++        async renderPagesFallback({ pagesDataRequest, request }) {
++          seen.push({ dataUrl: pagesDataRequest?.url, url: request.url });
++          return new Response("{}");
++        },
++      });
++      const request = () =>
++        new Request("https://example.test/docs/_next/data/build-id/pages.json?a=1");
++      const filteredRequest = request();
++      markInternalHeadersFiltered(filteredRequest);
++
++      await handler(filteredRequest, null);
++      const filtered = seen.splice(0);
++      await handler(request(), null);
++
++      expect(filtered[0]).toEqual({
++        dataUrl: "https://example.test/_next/data/build-id/pages.json?a=1",
++        url: "https://example.test/docs/pages?a=1",
++      });
++      expect(filtered).toEqual(seen);
++    });
++
++    it("leaves the body of a filtered request readable for the route handler", async () => {
++      const route = createPageRoute({
++        __loadPage: undefined,
++        page: null,
++        pattern: "/api",
++        routeHandler: {},
++        routeSegments: ["api"],
++      });
++      const seen: { body: string; same: boolean; url: string }[] = [];
++      let request!: Request;
++      const handler = createHandler({
++        configHeaders: [],
++        async dispatchMatchedRouteHandler(options) {
++          seen.push({
++            body: await options.request.text(),
++            same: options.request === request,
++            url: options.request.url,
++          });
++          return new Response("route");
++        },
++        matchRoute: () => ({ params: {}, route }),
++      });
++      for (const search of ["", "?a=1&b=2", "?a=%7E&&b"]) {
++        request = new Request(`https://example.test/docs/api${search}`, {
++          body: "payload",
++          method: "POST",
++        });
++        markInternalHeadersFiltered(request);
++        await handler(request, null);
++      }
++
++      // The last query is rewritten to its normalized form, on a copy.
++      expect(seen).toEqual([
++        { body: "payload", same: true, url: "https://example.test/docs/api" },
++        { body: "payload", same: true, url: "https://example.test/docs/api?a=1&b=2" },
++        { body: "payload", same: false, url: "https://example.test/docs/api?a=%7E&b=" },
++      ]);
++    });
++  });
++
++  describe("request URL", () => {
++    // One parsed URL serves the config rules, the Pages data check and the
++    // trailing slash of a locale root, so none may change it for another.
++    const i18nConfig = { locales: ["en", "fr"], defaultLocale: "en" };
++    const createUrlHandler = async (basePath: string) => {
++      const { applyLocaleToRoutes } =
++        await import("../packages/vinext/src/config/config-matchers.js");
++      const pages: { data: string | undefined; pathname: string | undefined; url: string }[] = [];
++      const handler = createHandler({
++        basePath,
++        configHeaders: applyLocaleToRoutes(
++          [
++            { source: "/", headers: [{ key: "x-locale-root", value: "1" }] },
++            {
++              source: "/:path*",
++              has: [
++                { type: "host" as const, key: "host", value: "example.test" },
++                { type: "query" as const, key: "from", value: "(?<from>.*)" },
++              ],
++              headers: [{ key: "x-from", value: ":from" }],
++            },
++          ],
++          i18nConfig,
++          "header",
++          { trailingSlash: true },
++        ),
++        configRewrites: {
++          afterFiles: [],
++          beforeFiles: applyLocaleToRoutes(
++            [
++              {
++                source: "/old/:slug",
++                has: [{ type: "query" as const, key: "from", value: "(?<from>.*)" }],
++                destination: "/products/:slug?via=:from",
++              },
++            ],
++            i18nConfig,
++            "rewrite",
++            { trailingSlash: true },
++          ),
++          fallback: [],
++        },
++        i18nConfig,
++        matchRequestRoute: () => null,
++        matchRoute: () => null,
++        async renderPagesFallback({ pagesDataRequest, pathname, request }) {
++          pages.push({ data: pagesDataRequest?.url, pathname, url: request.url });
++          return new Response("page");
++        },
++        trailingSlash: true,
++      });
++      return { handler, pages };
++    };
++
++    for (const basePath of ["", "/docs"]) {
++      const origin = "https://example.test";
++      it.each([
++        { from: null, page: "/", root: true, target: "/" },
++        { from: null, page: "/fr/", root: true, target: "/fr/" },
++        { from: "mail", page: "/fr/", root: true, target: "/fr/?from=mail" },
++        { from: "a b", page: "/en/products/7", root: false, target: "/old/7/?from=a%20b" },
++        { from: "é", page: "/fr/products/7", root: false, target: "/fr/old/7/?from=%C3%A9" },
++        {
++          from: null,
++          page: "/",
++          root: false,
++          target: "/_next/data/build-id/index.json",
++        },
++        {
++          from: "mail",
++          page: "/fr/products/7",
++          root: false,
++          target: "/_next/data/build-id/fr/old/7.json?from=mail",
++        },
++      ])(`applies every rule to ${basePath}$target`, async ({ from, page, root, target }) => {
++        const url = `${origin}${basePath}${target}`;
++        const { handler, pages } = await createUrlHandler(basePath);
++        const response = await handler(new Request(url), null);
++        const dispatched = pages.splice(0);
++
++        expect(response.status).toBe(200);
++        expect(response.headers.get("x-locale-root")).toBe(root ? "1" : null);
++        expect(response.headers.get("x-from")).toBe(from);
++        expect(dispatched.at(-1)?.pathname).toContain(page);
++        const isData = target.startsWith("/_next/data/");
++        expect(dispatched.at(-1)?.data).toBe(isData ? `${origin}${target}` : undefined);
++
++        // A request that a Worker entry filtered takes the same way.
++        const filteredRequest = new Request(url);
++        markInternalHeadersFiltered(filteredRequest);
++        const filteredResponse = await handler(filteredRequest, null);
++        expect([...filteredResponse.headers]).toEqual([...response.headers]);
++        expect(pages).toEqual(dispatched);
++      });
++    }
++
++    it("traces the target of a request that no Worker entry traces", async () => {
++      const handler = createHandler({
++        configHeaders: [],
++        dispatchMatchedPage: async () => new Response("page"),
++      });
++      capturedNotFoundSpans.length = 0;
++      captureNotFoundSpans = true;
++      try {
++        await handler(new Request("https://example.test/docs/about?a=1#hash"), null);
++        expect(
++          capturedNotFoundSpans.find(
++            ({ descriptor }) => descriptor.type === "BaseServer.handleRequest",
++          )?.descriptor.attributes["http.target"],
++        ).toBe("/docs/about?a=1");
++      } finally {
++        captureNotFoundSpans = false;
++      }
++    });
++  });
++
+   it("returns config redirects before route dispatch and skips finalization", async () => {
+     const dispatchMatchedPage = vi.fn(async () => new Response("page", { status: 200 }));
+     const handler = createHandler({
+diff --git a/tests/app-ssr-stream.test.ts b/tests/app-ssr-stream.test.ts
+index b5e37b6..0ec8e34 100644
+--- a/tests/app-ssr-stream.test.ts
++++ b/tests/app-ssr-stream.test.ts
+@@ -13,9 +13,10 @@ import {
+   createRscEmbedTransform,
+   createTickBufferedTransform,
+   navigationRuntimeRscBootstrapExpression,
++  STYLESHEET_PRECEDENCE_ANCHOR,
+   waitAtLeastOneReactRenderTask,
+ } from "../packages/vinext/src/server/app-ssr-stream.js";
+-import { scriptSafeJsonStringify } from "../packages/vinext/src/server/html.js";
++import { safeJsonStringify, scriptSafeJsonStringify } from "../packages/vinext/src/server/html.js";
+ 
+ const utf8 = (value: string): Uint8Array => new TextEncoder().encode(value);
+ const text = (bytes: Uint8Array | null): string => (bytes ? new TextDecoder().decode(bytes) : "");
+@@ -172,6 +173,21 @@ describe("createRscEmbedTransform raw buffer (#981)", () => {
+     expect(finalScripts.match(/self\.__next_f=self\.__next_f\|\|\[\]/g)).toHaveLength(1);
+   });
+ 
++  it("escapes mirrored text like the rest of the document's JSON", async () => {
++    const value = '\uFEFF<b title="é">✓ & 😀</b>\u2028\u2029\u00A8\u0080\\\n\0\uFFFD';
++    // The first chunk ends inside the ✓.
++    const bytes = utf8(value);
++    const middle = bytes.indexOf(0xe2) + 1;
++    const transform = createRscEmbedTransform(
++      createByteStream([bytes.subarray(0, middle), bytes.subarray(middle)]),
++      { mirrorNextFlight: true },
++    );
++
++    expect(Buffer.from(await transform.finalize()).toString()).toContain(
++      `<script>self.__next_f.push(${safeJsonStringify([1, value])})</script>`,
++    );
++  });
++
+   it("replays the stream from its start to a render that replaces one that read it", async () => {
+     let streamController!: ReadableStreamDefaultController<Uint8Array>;
+     const stream = new ReadableStream<Uint8Array>({
+@@ -1077,7 +1093,148 @@ async function runTickedTransformMatchingTextPath(
+   return new TextDecoder().decode(bytes);
+ }
+ 
++const PRECEDENCE_ANCHOR_HTML = `<link rel="stylesheet" href="${STYLESHEET_PRECEDENCE_ANCHOR.href}" data-precedence="${STYLESHEET_PRECEDENCE_ANCHOR.precedence}"/>`;
++
++/**
++ * What `runTickedTransform` has to give, worked out the plain way: decode each
++ * tick, edit its text and encode it again. The transform works on bytes, because
++ * decoding is slow on workerd.
++ */
++function transformTicksAsText(
++  ticks: Uint8Array[][],
++  injectHTML: string | (() => string),
++  injectAfterHeadOpenHTML: string,
++): Uint8Array {
++  const decoder = new TextDecoder();
++  const readInsertion = () => (typeof injectHTML === "function" ? injectHTML() : injectHTML);
++  let out = "";
++  let anchorDropped = false;
++  let headOpened = false;
++  let headClosed = false;
++  let suffixDropped = false;
++  const writeBatch = (html: string): void => {
++    if (!html) return;
++    if (headClosed && typeof injectHTML === "function") out += injectHTML();
++    if (!anchorDropped) {
++      anchorDropped = html.includes(PRECEDENCE_ANCHOR_HTML);
++      html = html.replace(PRECEDENCE_ANCHOR_HTML, "");
++    }
++    if (!headOpened) {
++      headOpened = /<head\b[^>]*>/.test(html);
++      html = html.replace(/<head\b[^>]*>/, (tag) => tag + injectAfterHeadOpenHTML);
++    }
++    const headEnd = headClosed ? -1 : html.indexOf("</head>");
++    if (headEnd !== -1) {
++      headClosed = true;
++      out += html.slice(0, headEnd) + readInsertion();
++      html = html.slice(headEnd);
++    }
++    if (!suffixDropped) {
++      suffixDropped = html.includes("</body></html>");
++      html = html.replace("</body></html>", "");
++    }
++    out += html;
++  };
++  for (const [index, tick] of ticks.entries()) {
++    writeBatch(tick.map((chunk) => decoder.decode(chunk, { stream: true })).join(""));
++    out += `<script>rsc(${index + 1})</script>`;
++  }
++  writeBatch(decoder.decode());
++  if (!headClosed || typeof injectHTML === "function") out += readInsertion();
++  return utf8(out + "<script>done()</script></body></html>");
++}
++
++/** A repeatable source of random numbers in [0, 1) (mulberry32). */
++function createRandom(seed: number): () => number {
++  return () => {
++    seed = (seed + 0x6d2b79f5) | 0;
++    let value = Math.imul(seed ^ (seed >>> 15), 1 | seed);
++    value = (value + Math.imul(value ^ (value >>> 7), 61 | value)) ^ value;
++    return ((value ^ (value >>> 14)) >>> 0) / 2 ** 32;
++  };
++}
++
+ describe("createTickBufferedTransform byte pass-through", () => {
++  it.each([
++    { invalidUtf8: false, title: "valid UTF-8" },
++    { invalidUtf8: true, title: "invalid UTF-8" },
++  ])("gives random documents the bytes a text transform would: $title", async ({ invalidUtf8 }) => {
++    const byteOrderMark = "\uFEFF";
++    const markup = [
++      "<head>",
++      '<head class="é">',
++      "<header>",
++      "</he",
++      "ad>",
++      "</head>",
++      PRECEDENCE_ANCHOR_HTML,
++      '<link rel="stylesheet" href="/é.css" data-precedence="x"/>',
++      "<title>Café ✓ 😀</title>",
++      "<script>1<2</script>",
++      "<p>plain text</p>",
++      "</body></html>",
++      "é",
++      "✓",
++      "😀",
++      "日本語",
++      "\u00A0",
++      "\u2028",
++      "\uFFFD",
++      "\0",
++      byteOrderMark,
++    ].map(utf8);
++    // Stray, cut off, overlong and surrogate bytes.
++    const invalid = [
++      [0xff],
++      [0xa9],
++      [0xc3],
++      [0xf0, 0x9f],
++      [0xe2, 0x82],
++      [0xc0, 0x80],
++      [0xed, 0xa0],
++    ];
++    const pieces = invalidUtf8 ? [...markup, ...invalid.map((b) => Uint8Array.from(b))] : markup;
++
++    await Promise.all(
++      Array.from({ length: 300 }, async (_, seed) => {
++        const random = createRandom(seed);
++        const pick = <T>(values: readonly T[]): T => values[Math.floor(random() * values.length)];
++        const document = concatUint8Arrays([
++          utf8(pick(["", byteOrderMark]) + "<!DOCTYPE html><html>" + pick(["", "<head>ü"])),
++          ...Array.from({ length: Math.floor(random() * 25) }, () => pick(pieces)),
++          utf8(pick(["", "</head><body>ü ✓</body></html>"])),
++        ]);
++        const ticks: Uint8Array[][] = [[]];
++        const maxChunkLength = pick([4, 30, 300]);
++        const chunksPerTick = pick([1, 3, Infinity]);
++        for (let offset = 0; offset < document.length;) {
++          const length = Math.floor(random() * maxChunkLength);
++          if (ticks[ticks.length - 1].length === chunksPerTick) ticks.push([]);
++          ticks[ticks.length - 1].push(document.slice(offset, offset + length));
++          offset += length;
++        }
++        const insertion = pick(["", "<style>é 😀</style>", "\uD800</body></html>"]);
++        const insertPerFlush = random() < 0.5;
++        const createInjectHTML = () => {
++          let insertions = 0;
++          return insertPerFlush ? () => insertion + ++insertions : insertion;
++        };
++        const injectAfterHeadOpenHTML = pick(["", "<script>'é'</script>", "<!-- </head> -->"]);
++
++        const out = await runTickedTransform(ticks, {
++          injectHTML: createInjectHTML(),
++          injectAfterHeadOpenHTML,
++        });
++
++        expect(Buffer.from(concatUint8Arrays(out)).toString("latin1"), `seed ${seed}`).toBe(
++          Buffer.from(
++            transformTicksAsText(ticks, createInjectHTML(), injectAfterHeadOpenHTML),
++          ).toString("latin1"),
++        );
++      }),
++    );
++  });
++
+   it("forwards Fizz's bytes after the head instead of re-encoding them", async () => {
+     const body = new TextEncoder().encode("<p>body</p>");
+     const out = await runTickedTransform([
+diff --git a/tests/dev-route-discovery.test.ts b/tests/dev-route-discovery.test.ts
+index f9cb456..e399973 100644
+--- a/tests/dev-route-discovery.test.ts
++++ b/tests/dev-route-discovery.test.ts
+@@ -104,3 +104,50 @@ describe.each(["app", "pages"] as const)("%s router dev route discovery", (route
+     await stop(second.server);
+   });
+ });
++
++describe("App Router dev hot reload", () => {
++  // Production keeps some modules that a request loads with import() (see
++  // lazyModule). Development must go on loading them, so that edits show.
++  it("answers with edited pages, client components and Route Handlers", async () => {
++    const root = await createFixture("app");
++    const write = async (version: string): Promise<void> => {
++      await fs.mkdir(path.join(root, "app", "api"), { recursive: true });
++      await Promise.all([
++        fs.writeFile(
++          path.join(root, "app", "client.tsx"),
++          `"use client";\nexport function Client() { return <b>client ${version}</b>; }\n`,
++        ),
++        fs.writeFile(
++          path.join(root, "app", "page.tsx"),
++          `import { Client } from "./client";\nexport default function Home() { return <p>page ${version}<Client /></p>; }\n`,
++        ),
++        fs.writeFile(
++          path.join(root, "app", "api", "route.ts"),
++          `export const GET = () => new Response("route ${version}");\n`,
++        ),
++      ]);
++    };
++    await write("one");
++    const { server, baseUrl } = await start(root);
++    const expectVersion = async (version: string): Promise<void> => {
++      await expectRoute(baseUrl, "/", `<p>page ${version}<b>client ${version}</b></p>`);
++      await expectRoute(baseUrl, "/api", `route ${version}`);
++    };
++    await expectVersion("one");
++
++    await write("two");
++    await expectVersion("two");
++
++    // A module that fails to load once must not stay broken.
++    await fs.writeFile(
++      path.join(root, "app", "client.tsx"),
++      `"use client";\nthrow new Error("x");\n`,
++    );
++    await expect
++      .poll(async () => (await fetch(baseUrl)).text(), { timeout: 10_000 })
++      .not.toContain("<b>client two</b>");
++    await write("three");
++    await expectVersion("three");
++    await stop(server);
++  });
++});
+diff --git a/tests/entry-templates.test.ts b/tests/entry-templates.test.ts
+index a5ddd1a..cb7f81b 100644
+--- a/tests/entry-templates.test.ts
++++ b/tests/entry-templates.test.ts
+@@ -3166,7 +3166,9 @@ describe("App Router entry templates", () => {
+     expect(routeCode.indexOf("app-route-request-built-ins.js")).toBeLessThan(
+       routeCode.indexOf("/tmp/test/app/api/route.ts"),
+     );
+-    expect(code).toContain('const __loadAppRouteHandlerDispatch = () => import("');
++    expect(code).toMatch(
++      /const __loadAppRouteHandlerDispatch = __lazyModule\(async \(\) => \{\s*const \{ dispatchAppRouteHandler \} = await import\("/,
++    );
+     expect(code).toContain('const __loadAppServerActionExecution = () => import("');
+     expect(code).toContain("/server/app-server-action-execution.js");
+     expect(code).toContain("/server/app-action-forwarding.js");
+diff --git a/tests/fixtures/app-basic/app/api/request-header-names/route.ts b/tests/fixtures/app-basic/app/api/request-header-names/route.ts
+new file mode 100644
+index 0000000..6c12315
+--- /dev/null
++++ b/tests/fixtures/app-basic/app/api/request-header-names/route.ts
+@@ -0,0 +1,11 @@
++import { headers } from "next/headers";
++import type { NextRequest } from "next/server";
++
++/** The request header names a Route Handler sees, on its request and through `headers()`. */
++export async function GET(request: NextRequest) {
++  return Response.json({
++    request: [...request.headers.keys()],
++    headers: [...(await headers()).keys()],
++    url: request.url,
++  });
++}
+diff --git a/tests/fixtures/app-basic/pages/api/pages-header-names.ts b/tests/fixtures/app-basic/pages/api/pages-header-names.ts
+new file mode 100644
+index 0000000..20a1788
+--- /dev/null
++++ b/tests/fixtures/app-basic/pages/api/pages-header-names.ts
+@@ -0,0 +1,5 @@
++import type { NextApiRequest, NextApiResponse } from "next";
++
++export default function handler(req: NextApiRequest, res: NextApiResponse) {
++  res.status(200).json(Object.keys(req.headers));
++}
+diff --git a/tests/lazy-module.test.ts b/tests/lazy-module.test.ts
+new file mode 100644
+index 0000000..eb92e8f
+--- /dev/null
++++ b/tests/lazy-module.test.ts
+@@ -0,0 +1,54 @@
++import { afterEach, describe, expect, it, vi } from "vite-plus/test";
++import { lazyModule } from "../packages/vinext/src/utils/lazy-module.js";
++
++afterEach(() => vi.unstubAllEnvs());
++
++describe("lazyModule", () => {
++  it("loads nothing until the first use, and then only once in production", async () => {
++    vi.stubEnv("NODE_ENV", "production");
++    const load = vi.fn(async () => ({ version: 1 }));
++    const loadVersion = lazyModule(load);
++    expect(load).not.toHaveBeenCalled();
++
++    const first = await loadVersion();
++    // No promise, which workerd would tie to the request that made it.
++    expect(loadVersion()).toBe(first);
++    expect(await loadVersion()).toEqual({ version: 1 });
++    expect(load).toHaveBeenCalledTimes(1);
++  });
++
++  it("loads again after a load that failed", async () => {
++    vi.stubEnv("NODE_ENV", "production");
++    const load = vi
++      .fn<() => Promise<string>>()
++      .mockRejectedValueOnce(new Error("chunk is missing"))
++      .mockResolvedValue("loaded");
++    const loadValue = lazyModule(load);
++
++    await expect(loadValue()).rejects.toThrow("chunk is missing");
++    await expect(loadValue()).resolves.toBe("loaded");
++    expect(await loadValue()).toBe("loaded");
++    expect(load).toHaveBeenCalledTimes(2);
++  });
++
++  it("gives each of several first uses its own load", async () => {
++    vi.stubEnv("NODE_ENV", "production");
++    const load = vi.fn(async () => "loaded");
++    const loadValue = lazyModule(load);
++    const first = loadValue();
++    const second = loadValue();
++
++    expect(first).not.toBe(second);
++    expect([await first, await second]).toEqual(["loaded", "loaded"]);
++  });
++
++  it("returns the module as it is now in development", async () => {
++    vi.stubEnv("NODE_ENV", "development");
++    let version = 1;
++    const loadVersion = lazyModule(async () => version);
++
++    expect(await loadVersion()).toBe(1);
++    version = 2;
++    expect(await loadVersion()).toBe(2);
++  });
++});
+diff --git a/tests/workers-tracing.test.ts b/tests/workers-tracing.test.ts
+index 321c7ee..6ed0163 100644
+--- a/tests/workers-tracing.test.ts
++++ b/tests/workers-tracing.test.ts
+@@ -320,7 +320,7 @@ describe("Workers framework tracing integration", () => {
+       createWorkersTracingIntegration({
+         enterSpan: (_name, callback) =>
+           callback({
+-            isTraced: false,
++            isTraced: true,
+             setAttribute: (key, value) => {
+               attributes[key] = value;
+             },
+@@ -344,6 +344,69 @@ describe("Workers framework tracing integration", () => {
+     expect(attributes["error.type"]).toBe("Error");
+   });
+ 
++  it.each([
++    { isTraced: true, title: "gives a traced span its attributes" },
++    { isTraced: false, title: "gives an untraced span none, but still enters it" },
++  ])("$title", async ({ isTraced }) => {
++    const calls: string[] = [];
++    const nativeSpan = (name: string): WorkersTracingSpan => ({
++      isTraced,
++      recordException: () => calls.push(`${name} exception`),
++      setAttribute: (key, value) => calls.push(`${name} ${key}=${value}`),
++      setStatus: () => calls.push(`${name} status`),
++      updateName: () => calls.push(`${name} name`),
++    });
++    const active = new AsyncLocalStorage<WorkersTracingSpan>();
++    const entered: WorkersTracingSpan[] = [];
++    const tracer = createFrameworkTracer([
++      createWorkersTracingIntegration({
++        getActiveSpan: () => active.getStore(),
++        enterSpan(_name, callback) {
++          const span = nativeSpan("child");
++          entered.push(span);
++          return active.run(span, () => callback(span));
++        },
++      }),
++    ]);
++
++    await active.run(nativeSpan("parent"), async () => {
++      const parent = tracer.getActiveScopeSpan();
++      const result = await tracer.trace(
++        { attributes: { "http.method": "GET" }, type: "BaseServer.handleRequest" },
++        async (span) => {
++          await Promise.resolve();
++          // User code reads the active span itself, traced or not.
++          expect(active.getStore()).toBe(entered[0]);
++          span.setAttributes({ "http.status_code": 500 });
++          span.updateName("GET /");
++          span.setErrorStatus("failed");
++          span.recordException(new Error("failed"));
++          parent?.setAttribute("http.route", "/");
++          return "ok";
++        },
++      );
++      expect(result).toBe("ok");
++    });
++
++    expect(entered).toHaveLength(1);
++    expect(calls).toEqual(
++      isTraced
++        ? [
++            "child next.span_category=nextjs",
++            "child next.span_name=BaseServer.handleRequest",
++            "child next.span_type=BaseServer.handleRequest",
++            "child http.method=GET",
++            "child http.status_code=500",
++            "child name",
++            "child next.span_name=GET /",
++            "child status",
++            "child exception",
++            "parent http.route=/",
++          ]
++        : [],
++    );
++  });
++
+   it("executes unsampled work without inspecting or recording exception metadata", async () => {
+     const spans: RecordedSpan[] = [];
+     const tracer = createFrameworkTracer([

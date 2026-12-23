@@ -1,0 +1,949 @@
+diff --git a/packages/cloudflare/src/cache/response-store-adapter.ts b/packages/cloudflare/src/cache/response-store-adapter.ts
+index fff40dc..492538f 100644
+--- a/packages/cloudflare/src/cache/response-store-adapter.ts
++++ b/packages/cloudflare/src/cache/response-store-adapter.ts
+@@ -35,6 +35,20 @@ export type ResponseStoreAdapterOptions = {
+   shards?: number;
+ };
+ 
++/**
++ * The cold-start experiment, selected when the Vite config is evaluated:
++ * `VINEXT_EXPERIMENT_EAGER=a` evaluates the request stage when the isolate
++ * starts, `b` the response stage too. Both also load what a render needs while
++ * its page lookup waits. Unset, every stage stays behind `import()`.
++ */
++function readEagerStages(): "request" | "all" | undefined {
++  const variant = process.env.VINEXT_EXPERIMENT_EAGER;
++  if (!variant) return undefined;
++  if (variant === "a") return "request";
++  if (variant === "b") return "all";
++  throw new Error(`VINEXT_EXPERIMENT_EAGER must be "a" or "b", got ${JSON.stringify(variant)}`);
++}
++
+ /**
+  * Use Workers Response Store for both vinext response-stage and data caching.
+  * Service-binding mode keeps storage in a separate cache Worker. Self-contained
+@@ -77,6 +91,7 @@ export function responseStoreAdapter(options: ResponseStoreAdapterOptions = {})
+   };
+   const runtimeOptions =
+     Object.keys(configuredOptions).length === 0 ? {} : { options: configuredOptions };
++  const eagerStages = readEagerStages();
+   const workerEntry = fileURLToPath(
+     import.meta.resolve(
+       mode === "self-contained"
+@@ -93,6 +108,7 @@ export function responseStoreAdapter(options: ResponseStoreAdapterOptions = {})
+       adapter: fileURLToPath(import.meta.resolve("./response-store-cdn.runtime.js")),
+       ...runtimeOptions,
+       output: {
++        ...(eagerStages === undefined ? {} : { eagerStages }),
+         entry: workerEntry,
+         matchesBuild({ plugins }: { plugins: readonly { name?: string }[] }) {
+           return plugins.some(
+diff --git a/packages/cloudflare/src/cache/response-store-adapter.worker.ts b/packages/cloudflare/src/cache/response-store-adapter.worker.ts
+index 3aa630e..0e24bd0 100644
+--- a/packages/cloudflare/src/cache/response-store-adapter.worker.ts
++++ b/packages/cloudflare/src/cache/response-store-adapter.worker.ts
+@@ -658,6 +658,98 @@ function storedForRequest(
+     : stored;
+ }
+ 
++/**
++ * How long a page lookup waits before the modules its render would need load
++ * beside it. In warm isolates on Workers, hits took 5-11 ms and misses of a new
++ * URL 86-183 ms (p25-p90), so this keeps most hits from paying for a renderer
++ * they won't use. Lookups in a cold isolate weren't measured separately.
++ */
++const RENDER_PRELOAD_DELAY_MS = 15;
++
++/**
++ * How long the SSR bundle waits once the response stage has evaluated, so that
++ * a lookup answered meanwhile is delivered first and its hit cancels the load.
++ * In a built Worker on a local workerd, 1 ms was too short and 5 ms enough.
++ */
++const LOOKUP_ANSWER_GAP_MS = 5;
++
++/** Whether this isolate has already loaded the modules that every page render shares. */
++let renderModulesLoaded = false;
++
++/**
++ * Whether a dispatch is known to run the SSR bundle, which also holds a hybrid
++ * app's Pages Router. An RSC miss that can be stored renders its document too,
++ * but only the render finds that out.
++ */
++function rendersWithSsrBundle(responseStageProps: unknown): boolean {
++  if (!isUnknownRecord(responseStageProps)) return false;
++  const { isRscRequest, kind } = responseStageProps;
++  return (
++    kind === "hybrid-pages" ||
++    ((kind === "app-page" || kind === "app-not-found") && isRscRequest === false)
++  );
++}
++
++/**
++ * Load the response stage and, for a render that needs it, the SSR bundle after
++ * `delayMs`, so that they evaluate while the request waits for I/O. Returns a
++ * function that cancels what hasn't started; `cancelGapMs` is the time it gets
++ * between the two.
++ *
++ * Requests share only a flag, never a promise: workerd ties a promise to the
++ * request that created it. Each request calls `import()` itself, and the module
++ * registry evaluates a module once.
++ */
++function preloadRenderModules(
++  responseStageProps: unknown,
++  delayMs: number,
++  cancelGapMs = 0,
++): () => void {
++  if (renderModulesLoaded) return () => {};
++  let canceled = false;
++  const load = async () => {
++    const { preloadRenderer } = await loadVinextResponseStage();
++    if (preloadRenderer) {
++      if (!rendersWithSsrBundle(responseStageProps)) return;
++      // Evaluating a module blocks the isolate, so a lookup that was answered
++      // meanwhile goes first: its hit cancels the larger half. Workers' clock
++      // stands still while a module evaluates, so even the gap's timer can be
++      // due at once. A timer before it makes sure of a second event loop turn,
++      // which delivers the answer.
++      await new Promise<void>((resolve) => setTimeout(resolve, 0));
++      if (cancelGapMs > 0) {
++        await new Promise<void>((resolve) => setTimeout(resolve, cancelGapMs));
++      }
++      if (canceled) return;
++      await preloadRenderer();
++    }
++    renderModulesLoaded = true;
++  };
++  const timer = setTimeout(() => {
++    // The render imports the same modules and reports a failure to load them.
++    void load().catch(() => {});
++  }, delayMs);
++  return () => {
++    canceled = true;
++    clearTimeout(timer);
++  };
++}
++
++/** Look up a page while the modules that a miss would render with load beside it. */
++async function readStoredResponseWithPreload(
++  key: Request,
++  responseStageProps: unknown,
++): Promise<Response | null> {
++  const cancelPreload = preloadRenderModules(
++    responseStageProps,
++    RENDER_PRELOAD_DELAY_MS,
++    LOOKUP_ANSWER_GAP_MS,
++  );
++  const stored = await readStoredResponse(key);
++  if (stored) cancelPreload();
++  return stored;
++}
++
+ async function readStoredResponse(key: Request): Promise<Response | null> {
+   try {
+     const response = await responseStore.fetch(key);
+@@ -838,6 +930,11 @@ const handler = {
+         options.cache === "bypass" ||
+         (stageRequest.method !== "GET" && stageRequest.method !== "HEAD")
+       ) {
++        // The timer fires when the render first waits: for its own I/O, or for
++        // an `import()` in workerd's legacy module registry.
++        if (process.env.__VINEXT_EAGER_STAGES && rendersWithSsrBundle(props)) {
++          preloadRenderModules(props, 0);
++        }
+         return publicResponse(
+           await invokeResponseStage(stageRequest, props, env, ctx, { cache: "bypass" }),
+           "BYPASS",
+@@ -869,11 +966,18 @@ const handler = {
+       const invocation = prepareInvocation(identityRequest, identityProps);
+       const key = await cacheRequest(invocation);
+       const policyOnlyRoute = options.storedByPolicyOnlyRoute;
++      let stored: Response | null = null;
+       // A warm-up has to know what is stored.
+-      const stored =
+-        !isWarmup && isLookupExpectedToMiss(key.url, policyOnlyRoute)
+-          ? null
++      if (!isWarmup && isLookupExpectedToMiss(key.url, policyOnlyRoute)) {
++        // As for a bypass: the render is certain, so nothing is worth waiting for.
++        if (process.env.__VINEXT_EAGER_STAGES && rendersWithSsrBundle(props)) {
++          preloadRenderModules(props, 0);
++        }
++      } else {
++        stored = process.env.__VINEXT_EAGER_STAGES
++          ? await readStoredResponseWithPreload(key, props)
+           : await readStoredResponse(key);
++      }
+       if (stored) {
+         rememberStored(key.url, policyOnlyRoute);
+         if (!rscKey) {
+diff --git a/packages/vinext/src/entries/multi-stage-worker-entry.ts b/packages/vinext/src/entries/multi-stage-worker-entry.ts
+new file mode 100644
+index 0000000..afec9ca
+--- /dev/null
++++ b/packages/vinext/src/entries/multi-stage-worker-entry.ts
+@@ -0,0 +1,41 @@
++import type { VinextMultiStageOutput } from "../server/multi-stage.js";
++
++/**
++ * Generate the Worker entry of a multi-stage output: the adapter's module, and
++ * the stages the adapter wants evaluated when the isolate starts. They follow
++ * the adapter, request stage first, which is the order the adapter's own
++ * `import()` calls evaluate them in.
++ */
++export function generateMultiStageWorkerEntry({
++  eagerStages,
++  entry,
++}: Pick<VinextMultiStageOutput, "eagerStages" | "entry">): string {
++  return [
++    `export { default } from ${JSON.stringify(entry)};`,
++    `export * from ${JSON.stringify(entry)};`,
++    ...(eagerStages ? ['import "virtual:vinext-request-stage";'] : []),
++    ...(eagerStages === "all" ? ['import "virtual:vinext-response-stage";'] : []),
++    "",
++  ].join("\n");
++}
++
++/**
++ * Generate the response stage module. With eager stages it also exports a
++ * loader for the App Router's SSR bundle, which `import()` alone reaches: the
++ * bundle belongs to another Vite environment.
++ */
++export function generateResponseStageEntry({
++  eagerStages,
++  entry,
++  hasAppDir,
++}: Pick<VinextMultiStageOutput, "eagerStages" | "entry"> & { hasAppDir: boolean }): string {
++  return [
++    `export * from ${JSON.stringify(entry)};`,
++    ...(eagerStages && hasAppDir
++      ? [
++          'export function preloadRenderer() { return import.meta.viteRsc.loadModule("ssr", "index"); }',
++        ]
++      : []),
++    "",
++  ].join("\n");
++}
+diff --git a/packages/vinext/src/index.ts b/packages/vinext/src/index.ts
+index 1ba9c97..028696e 100644
+--- a/packages/vinext/src/index.ts
++++ b/packages/vinext/src/index.ts
+@@ -94,6 +94,10 @@ import {
+   rootBoundaryRouteFiles,
+ } from "./entries/app-rsc-manifest.js";
+ import { generateSsrEntry } from "./entries/app-ssr-entry.js";
++import {
++  generateMultiStageWorkerEntry,
++  generateResponseStageEntry,
++} from "./entries/multi-stage-worker-entry.js";
+ import { resolveRuntimeEntryModule } from "./entries/runtime-entry-module.js";
+ import {
+   VIRTUAL_USE_CACHE_MEMORY_SIZE,
+@@ -6541,11 +6545,7 @@ export default function vinext(options: VinextOptions = {}): PluginOption[] {
+         async handler(id) {
+           if (id === RESOLVED_WORKER_ENTRY) {
+             if (selectedMultiStageOutput?.type === "multi-stage") {
+-              return [
+-                `export { default } from ${JSON.stringify(selectedMultiStageOutput.entry)};`,
+-                `export * from ${JSON.stringify(selectedMultiStageOutput.entry)};`,
+-                "",
+-              ].join("\n");
++              return generateMultiStageWorkerEntry(selectedMultiStageOutput);
+             }
+             const entry = hasAppDir
+               ? "vinext/server/app-router-entry"
+@@ -6578,8 +6578,11 @@ export default function vinext(options: VinextOptions = {}): PluginOption[] {
+             return `export { handleRequestStage } from ${JSON.stringify(entry)};\n`;
+           }
+           if (id === RESOLVED_RESPONSE_STAGE) {
+-            const entry = hasAppDir ? APP_RESPONSE_STAGE_ENTRY : PAGES_RESPONSE_STAGE_ENTRY;
+-            return `export * from ${JSON.stringify(entry)};\n`;
++            return generateResponseStageEntry({
++              eagerStages: selectedMultiStageOutput?.eagerStages,
++              entry: hasAppDir ? APP_RESPONSE_STAGE_ENTRY : PAGES_RESPONSE_STAGE_ENTRY,
++              hasAppDir,
++            });
+           }
+           // Pages Router virtual modules
+           if (id === RESOLVED_SERVER_ENTRY) {
+@@ -9805,6 +9808,13 @@ export const loadServerActionClient = ${
+         // server-global accessor instead of baking one phase into the bundle.
+         serverDefines["process.env.NEXT_PHASE"] = "globalThis.__VINEXT_NEXT_PHASE";
+ 
++        // Lets the bundler drop an adapter's eager-stage code when it is off.
++        if (selectedMultiStageOutput) {
++          serverDefines["process.env.__VINEXT_EAGER_STAGES"] = JSON.stringify(
++            selectedMultiStageOutput.eagerStages ?? "",
++          );
++        }
++
+         // Per-build values. Builds point each define at the fixed-name leaf
+         // module `vinext:build-values-module` emits; dev inlines them.
+         const buildValues = getPerBuildServerValues();
+diff --git a/packages/vinext/src/server/multi-stage.ts b/packages/vinext/src/server/multi-stage.ts
+index 9eec0cd..df32022 100644
+--- a/packages/vinext/src/server/multi-stage.ts
++++ b/packages/vinext/src/server/multi-stage.ts
+@@ -200,6 +200,17 @@ export type VinextMultiStageOutput = {
+     response: string;
+   };
+   type: "multi-stage";
++  /**
++   * Experimental. The stages the Worker entry imports statically, so that they
++   * are evaluated when the isolate starts instead of inside its first request:
++   * the request stage only, or both. Set it only when `entry` runs both stages
++   * in its own process. Without it `entry` loads each stage with `import()`.
++   *
++   * "all" also evaluates the root layout and the metadata routes outside any
++   * request, as a single-stage Worker does. Module code there can't see that the
++   * deploy is asking for static params: `process.env.NEXT_PHASE` is unset.
++   */
++  eagerStages?: "request" | "all";
+   /** Decide whether the current build host supports this adapter's transport. */
+   matchesBuild?: (build: { plugins: readonly { name?: string }[] }) => boolean;
+   /** Decorate a host entry without exposing transport-specific exports to core. */
+@@ -258,4 +269,9 @@ export type VinextResponseStageModule<Env = unknown, Context = unknown> = {
+     context: Context,
+     dispatchRequestStage: VinextRequestStageTransport,
+   ) => Promise<void>;
++  /**
++   * Load the App Router's SSR bundle ahead of a render that writes HTML.
++   * Only exported when the output sets `eagerStages`.
++   */
++  preloadRenderer?: () => Promise<unknown>;
+ };
+diff --git a/packages/vinext/src/virtual-vinext-multi-stage.d.ts b/packages/vinext/src/virtual-vinext-multi-stage.d.ts
+index 243d7af..a4d6f8c 100644
+--- a/packages/vinext/src/virtual-vinext-multi-stage.d.ts
++++ b/packages/vinext/src/virtual-vinext-multi-stage.d.ts
+@@ -7,4 +7,7 @@ declare module "virtual:vinext-response-stage" {
+   export const invokeCacheFunction:
+     | import("./server/multi-stage.js").VinextResponseStageModule["invokeCacheFunction"]
+     | undefined;
++  export const preloadRenderer:
++    | import("./server/multi-stage.js").VinextResponseStageModule["preloadRenderer"]
++    | undefined;
+ }
+diff --git a/tests/cache-adapters-config.test.ts b/tests/cache-adapters-config.test.ts
+index d40f831..3dfbc06 100644
+--- a/tests/cache-adapters-config.test.ts
++++ b/tests/cache-adapters-config.test.ts
+@@ -11,7 +11,7 @@
+ import fs from "node:fs";
+ import os from "node:os";
+ import path from "node:path";
+-import { describe, it, expect, expectTypeOf } from "vite-plus/test";
++import { afterEach, describe, it, expect, expectTypeOf, vi } from "vite-plus/test";
+ import {
+   findVinextCacheConfigInPlugins,
+   generateCdnCacheAdapterModule,
+@@ -508,6 +508,8 @@ describe("workersCacheCdnAdapter builder + factory", () => {
+ });
+ 
+ describe("responseStoreAdapter builder", () => {
++  afterEach(() => vi.unstubAllEnvs());
++
+   it("declares single-upload, after-render warmup capabilities", () => {
+     const descriptor = responseStoreAdapter();
+     expect(descriptor.cdn.capabilities).toEqual({
+@@ -536,6 +538,17 @@ describe("responseStoreAdapter builder", () => {
+     );
+   });
+ 
++  it("selects the eager stages of the cold-start experiment from the environment", () => {
++    vi.stubEnv("VINEXT_EXPERIMENT_EAGER", undefined);
++    expect(responseStoreAdapter().cdn.output).not.toHaveProperty("eagerStages");
++    vi.stubEnv("VINEXT_EXPERIMENT_EAGER", "a");
++    expect(responseStoreAdapter().cdn.output.eagerStages).toBe("request");
++    vi.stubEnv("VINEXT_EXPERIMENT_EAGER", "b");
++    expect(responseStoreAdapter().cdn.output.eagerStages).toBe("all");
++    vi.stubEnv("VINEXT_EXPERIMENT_EAGER", "c");
++    expect(() => responseStoreAdapter()).toThrow('VINEXT_EXPERIMENT_EAGER must be "a" or "b"');
++  });
++
+   it("opts into metadata sharding explicitly", () => {
+     const descriptor = responseStoreAdapter({ shards: 16 });
+     expect(descriptor.cdn.options).toEqual({ shards: 16 });
+diff --git a/tests/cdn-adapter-build.test.ts b/tests/cdn-adapter-build.test.ts
+index 20001ba..fdb1722 100644
+--- a/tests/cdn-adapter-build.test.ts
++++ b/tests/cdn-adapter-build.test.ts
+@@ -4,7 +4,8 @@ import path from "node:path";
+ import { createRequire } from "node:module";
+ import { pathToFileURL } from "node:url";
+ import { createBuilder } from "vite";
+-import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
++import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
++import { responseStoreAdapter } from "../packages/cloudflare/src/cache/response-store-adapter.js";
+ import { workersCacheCdnAdapter } from "../packages/cloudflare/src/cache/workers-cache-cdn-adapter.js";
+ import { VINEXT_BUILD_LIFECYCLE_CONFIG } from "../packages/vinext/src/build/lifecycle.js";
+ import vinext from "../packages/vinext/src/index.js";
+@@ -262,3 +263,78 @@ describe("Cloudflare CDN adapter build output", () => {
+     }
+   }, 120_000);
+ });
++
++// The cold-start experiment, VINEXT_EXPERIMENT_EAGER=a|b.
++describe("Response Store adapter eager stages", () => {
++  afterEach(() => vi.unstubAllEnvs());
++
++  it.each([
++    { requestStage: false, responseStage: false, variant: undefined },
++    { requestStage: true, responseStage: false, variant: "a" },
++    { requestStage: true, responseStage: true, variant: "b" },
++  ])(
++    "evaluates the stages of variant $variant with the Worker entry",
++    async ({ requestStage, responseStage, variant }) => {
++      vi.stubEnv("VINEXT_EXPERIMENT_EAGER", variant);
++      const root = await fs.mkdtemp(path.join(os.tmpdir(), "vinext-eager-stages-"));
++      try {
++        await fs.symlink(CLOUDFLARE_NODE_MODULES, path.join(root, "node_modules"), "dir");
++        await fs.mkdir(path.join(root, "app"), { recursive: true });
++        await fs.writeFile(
++          path.join(root, "package.json"),
++          JSON.stringify({ name: "eager-stages", type: "module" }),
++        );
++        await fs.writeFile(
++          path.join(root, "app/layout.tsx"),
++          "export default function Layout({ children }) { return <html><body>{children}</body></html>; }\n",
++        );
++        await fs.writeFile(
++          path.join(root, "app/page.tsx"),
++          "export default function Page() { return <main>home</main>; }\n",
++        );
++        await fs.writeFile(
++          path.join(root, "wrangler.jsonc"),
++          JSON.stringify({
++            name: "eager-stages",
++            compatibility_date: "2026-09-02",
++            compatibility_flags: ["nodejs_compat"],
++            main: "vinext/server/fetch-handler",
++            assets: { not_found_handling: "none", binding: "ASSETS" },
++          }),
++        );
++
++        const { cloudflare } = (await import(pathToFileURL(CLOUDFLARE_PLUGIN_PATH).href)) as {
++          cloudflare: (options: {
++            viteEnvironment: { name: string; childEnvironments: string[] };
++          }) => import("vite").Plugin;
++        };
++        const builder = await createBuilder({
++          root,
++          configFile: false,
++          logLevel: "silent",
++          plugins: [
++            vinext({ appDir: root, cache: responseStoreAdapter() }),
++            cloudflare({ viteEnvironment: { name: "rsc", childEnvironments: ["ssr"] } }),
++          ],
++        });
++        await builder.buildApp();
++
++        const serverDir = path.join(root, "dist/server");
++        const manifest = await readManifest(serverDir);
++        const workerEntry = Object.values(manifest).find((chunk) => chunk.file === "index.js");
++        expect(workerEntry).toBeDefined();
++        const workerClosure = await readStaticClosure(serverDir, manifest, workerEntry!);
++        // Each stage's generated entry imports its own cacheability module.
++        const importsModule = (name: string) =>
++          new RegExp(`["'][./]*${name}\\.js["']`).test(workerClosure);
++        expect(importsModule("__vinext_cacheability_request_projection")).toBe(requestStage);
++        expect(importsModule("__vinext_cacheability_manifest")).toBe(responseStage);
++        // The SSR bundle stays behind import(), as in the single-stage build.
++        expect(workerClosure).not.toMatch(/(?:from|import)\s*["'][^"']*ssr\/index\.js["']/);
++      } finally {
++        await fs.rm(root, { recursive: true, force: true });
++      }
++    },
++    120_000,
++  );
++});
+diff --git a/tests/cloudflare-response-store-worker.test.ts b/tests/cloudflare-response-store-worker.test.ts
+index 6436900..d2b274b 100644
+--- a/tests/cloudflare-response-store-worker.test.ts
++++ b/tests/cloudflare-response-store-worker.test.ts
+@@ -14,7 +14,11 @@ import {
+   VINEXT_SPECIAL_ERROR_STATUS_HEADER,
+ } from "../packages/vinext/src/server/headers.js";
+ 
+-const stages = vi.hoisted(() => ({ request: vi.fn(), response: vi.fn() }));
++const stages = vi.hoisted(() => ({
++  preloadRenderer: vi.fn(),
++  request: vi.fn(),
++  response: vi.fn(),
++}));
+ 
+ vi.mock("virtual:vinext-request-stage", () => ({
+   handleRequestStage: stages.request,
+@@ -22,6 +26,7 @@ vi.mock("virtual:vinext-request-stage", () => ({
+ 
+ vi.mock("virtual:vinext-response-stage", () => ({
+   handleResponseStage: stages.response,
++  preloadRenderer: stages.preloadRenderer,
+ }));
+ 
+ describe("Cloudflare Response Store Worker", () => {
+@@ -1401,3 +1406,192 @@ describe("Cloudflare Response Store Worker query-free cache identity", () => {
+     });
+   });
+ });
++
++// The cold-start experiment, VINEXT_EXPERIMENT_EAGER=a|b.
++describe("Cloudflare Response Store Worker eager stages", () => {
++  const htmlPage = { isRscRequest: false, kind: "app-page" };
++  const miss = () =>
++    new Response(null, { headers: { "X-Workers-Response-Store": "MISS" }, status: 404 });
++  const hit = () =>
++    new Response("stored", { headers: { "Cache-Control": "public, max-age=60" }, status: 200 });
++  const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
++
++  beforeEach(() => {
++    vi.stubEnv("__VINEXT_EAGER_STAGES", "request");
++    stages.preloadRenderer.mockReset();
++    stages.request.mockReset();
++    stages.response.mockReset();
++    stages.preloadRenderer.mockResolvedValue({});
++    stages.response.mockImplementation(
++      async () => new Response("rendered", { headers: { "Cache-Control": "no-store" } }),
++    );
++  });
++
++  afterEach(() => {
++    vi.useRealTimers();
++    vi.unstubAllEnvs();
++  });
++
++  /** A handler in a new isolate: one that hasn't loaded any render modules. */
++  async function createIsolate(
++    lookup: () => Promise<Response>,
++    props: unknown,
++    cache: "bypass" | "shared" = "shared",
++  ) {
++    vi.resetModules();
++    const adapter =
++      await import("../packages/cloudflare/src/cache/response-store-adapter.worker.js");
++    stages.request.mockImplementation((request, _env, _context, dispatchResponseStage) =>
++      dispatchResponseStage(request, props, { cache }),
++    );
++    const handler = adapter.createVinextResponseStoreHandler({
++      fetch: vi.fn(lookup),
++      getTagExpiration: vi.fn(),
++      invalidate: vi.fn(),
++      purge: vi.fn(),
++      put: vi.fn(),
++      refresh: vi.fn(),
++    });
++    return () =>
++      handler.fetch(new Request("https://example.com/page"), {} as never, {
++        passThroughOnException: vi.fn(),
++        waitUntil: vi.fn(),
++      });
++  }
++
++  it("loads the renderer while a slow page lookup waits", async () => {
++    let answerLookup!: (response: Response) => void;
++    const lookup = new Promise<Response>((resolve) => {
++      answerLookup = resolve;
++    });
++    // The lookup is answered only once the renderer loads, so this request
++    // never finishes if the load waits for the miss.
++    stages.preloadRenderer.mockImplementation(async () => {
++      expect(stages.response).not.toHaveBeenCalled();
++      answerLookup(miss());
++    });
++    const request = await createIsolate(() => lookup, htmlPage);
++
++    const response = await request();
++
++    expect(await response.text()).toBe("rendered");
++    expect(stages.preloadRenderer).toHaveBeenCalledOnce();
++  });
++
++  it("loads the renderer once per isolate", async () => {
++    const request = await createIsolate(async () => {
++      await wait(60);
++      return miss();
++    }, htmlPage);
++
++    await request();
++    await request();
++
++    expect(stages.response).toHaveBeenCalledTimes(2);
++    expect(stages.preloadRenderer).toHaveBeenCalledOnce();
++  });
++
++  it("loads the renderer while a page that bypasses the store waits", async () => {
++    let rendererLoaded!: () => void;
++    const loaded = new Promise<void>((resolve) => {
++      rendererLoaded = resolve;
++    });
++    stages.preloadRenderer.mockImplementation(async () => rendererLoaded());
++    stages.response.mockImplementation(async () => {
++      await loaded;
++      return new Response("rendered");
++    });
++    const lookup = vi.fn(async () => miss());
++    const request = await createIsolate(lookup, htmlPage, "bypass");
++
++    expect(await (await request()).text()).toBe("rendered");
++    expect(lookup).not.toHaveBeenCalled();
++  });
++
++  it("doesn't load the renderer for a stored page that answers in time", async () => {
++    const request = await createIsolate(async () => hit(), htmlPage);
++    vi.useFakeTimers({ toFake: ["clearTimeout", "setTimeout"] });
++
++    const response = await request();
++
++    // A timer left behind would load the response stage, which a hit never needs.
++    expect(vi.getTimerCount()).toBe(0);
++    await vi.advanceTimersByTimeAsync(60);
++    expect(await response.text()).toBe("stored");
++    expect(stages.preloadRenderer).not.toHaveBeenCalled();
++  });
++
++  it("doesn't load the renderer for a stored page that answers while the stage loads", async () => {
++    let answerLookup!: (response: Response) => void;
++    let lookupStarted!: () => void;
++    const started = new Promise<void>((resolve) => {
++      lookupStarted = resolve;
++    });
++    const request = await createIsolate(() => {
++      lookupStarted();
++      return new Promise<Response>((resolve) => {
++        answerLookup = resolve;
++      });
++    }, htmlPage);
++    vi.useFakeTimers({ toFake: ["clearTimeout", "setTimeout"] });
++
++    const pending = request();
++    await started;
++    // The lookup outlasts the preload delay, so the response stage loads.
++    await vi.advanceTimersByTimeAsync(15);
++    await vi.dynamicImportSettled();
++    // An answer that came in meanwhile reaches JavaScript only after timers that
++    // are already due; response-store-eager-stages-worker.test.ts shows it.
++    setTimeout(() => answerLookup(hit()), 2);
++    await vi.advanceTimersByTimeAsync(2);
++    const response = await pending;
++    await vi.advanceTimersByTimeAsync(60);
++
++    expect(await response.text()).toBe("stored");
++    expect(stages.preloadRenderer).not.toHaveBeenCalled();
++  });
++
++  it.each([
++    ["an RSC navigation", { isRscRequest: true, kind: "app-page" }, "shared"],
++    ["a route handler", { isRscRequest: false, kind: "app-route-handler" }, "shared"],
++    ["an RSC navigation that bypasses the store", { ...htmlPage, isRscRequest: true }, "bypass"],
++    ["an API route that bypasses the store", { kind: "app-route-handler" }, "bypass"],
++  ] as const)("doesn't load the renderer for %s", async (_name, props, cache) => {
++    const request = await createIsolate(
++      async () => {
++        await wait(60);
++        return miss();
++      },
++      props,
++      cache,
++    );
++
++    const response = await request();
++    await wait(20);
++
++    expect(await response.text()).toBe("rendered");
++    expect(stages.preloadRenderer).not.toHaveBeenCalled();
++  });
++
++  it("answers when the renderer can't be loaded early", async () => {
++    stages.preloadRenderer.mockRejectedValue(new Error("module evaluation failed"));
++    const request = await createIsolate(async () => {
++      await wait(60);
++      return miss();
++    }, htmlPage);
++
++    expect(await (await request()).text()).toBe("rendered");
++    expect(stages.preloadRenderer).toHaveBeenCalledOnce();
++  });
++
++  it("loads nothing early when the experiment is off", async () => {
++    vi.stubEnv("__VINEXT_EAGER_STAGES", "");
++    const request = await createIsolate(async () => {
++      await wait(60);
++      return miss();
++    }, htmlPage);
++
++    expect(await (await request()).text()).toBe("rendered");
++    expect(stages.preloadRenderer).not.toHaveBeenCalled();
++  });
++});
+diff --git a/tests/fetch-handler.test.ts b/tests/fetch-handler.test.ts
+index ebd87a1..d05c3b5 100644
+--- a/tests/fetch-handler.test.ts
++++ b/tests/fetch-handler.test.ts
+@@ -3,6 +3,10 @@ import os from "node:os";
+ import path from "node:path";
+ import { createServer, type ViteDevServer } from "vite-plus";
+ import { describe, expect, it } from "vite-plus/test";
++import {
++  generateMultiStageWorkerEntry,
++  generateResponseStageEntry,
++} from "../packages/vinext/src/entries/multi-stage-worker-entry.js";
+ import { resolveRuntimeEntryModule } from "../packages/vinext/src/entries/runtime-entry-module.js";
+ import vinext, { type VinextOptions } from "../packages/vinext/src/index.js";
+ 
+@@ -260,3 +264,34 @@ describe("unified Worker fetch handler", () => {
+     },
+   );
+ });
++
++describe("multi-stage Worker entry", () => {
++  const entry = "/adapter/stage-gateway.js";
++  const adapter = `export { default } from "${entry}";\nexport * from "${entry}";\n`;
++
++  it("leaves both stages to the adapter by default", () => {
++    expect(generateMultiStageWorkerEntry({ entry })).toBe(adapter);
++  });
++
++  it("imports the eager stages after the adapter, request stage first", () => {
++    expect(generateMultiStageWorkerEntry({ eagerStages: "request", entry })).toBe(
++      `${adapter}import "virtual:vinext-request-stage";\n`,
++    );
++    expect(generateMultiStageWorkerEntry({ eagerStages: "all", entry })).toBe(
++      `${adapter}import "virtual:vinext-request-stage";\nimport "virtual:vinext-response-stage";\n`,
++    );
++  });
++
++  it("exports a loader for the App Router's SSR bundle only with eager stages", () => {
++    const stage = 'export * from "/server/stage.js";\n';
++    const options = { entry: "/server/stage.js", hasAppDir: true };
++    expect(generateResponseStageEntry(options)).toBe(stage);
++    expect(generateResponseStageEntry({ ...options, eagerStages: "request" })).toBe(
++      `${stage}export function preloadRenderer() { return import.meta.viteRsc.loadModule("ssr", "index"); }\n`,
++    );
++    // The Pages Router renders inside its response stage.
++    expect(generateResponseStageEntry({ ...options, eagerStages: "all", hasAppDir: false })).toBe(
++      stage,
++    );
++  });
++});
+diff --git a/tests/response-store-eager-stages-worker.test.ts b/tests/response-store-eager-stages-worker.test.ts
+new file mode 100644
+index 0000000..18295aa
+--- /dev/null
++++ b/tests/response-store-eager-stages-worker.test.ts
+@@ -0,0 +1,217 @@
++/**
++ * With `VINEXT_EXPERIMENT_EAGER`, a page lookup that waits too long loads the
++ * modules a render would need. Evaluating them blocks the isolate, so a stored
++ * page whose lookup was answered meanwhile must be sent before the next module
++ * evaluates.
++ *
++ * Whether it is depends on the order in which workerd's event loop runs a due
++ * timer and delivers a subrequest's response. Node's order differs, so only the
++ * real Workers runtime shows it.
++ */
++import { createRequire } from "node:module";
++import path from "node:path";
++import { pathToFileURL } from "node:url";
++import { build } from "vite";
++import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
++
++const VINEXT_SRC = path.resolve(import.meta.dirname, "../packages/vinext/src");
++const ADAPTER = path.resolve(
++  import.meta.dirname,
++  "../packages/cloudflare/src/cache/response-store-adapter.worker.ts",
++);
++const requireFromCloudflare = createRequire(
++  path.resolve(import.meta.dirname, "../packages/cloudflare/package.json"),
++);
++
++type WorkerModule = { contents: string; path: string; type: "ESModule" };
++
++type MiniflareInstance = {
++  dispatchFetch(url: string): Promise<Response>;
++  dispose(): Promise<void>;
++};
++
++const MODULES: Record<string, string> = {
++  "virtual:worker": `
++import { createVinextResponseStoreHandler } from ${JSON.stringify(ADAPTER)};
++let store;
++const handler = createVinextResponseStoreHandler({ fetch: (request) => store.fetch(request) });
++export default {
++  fetch(request, env, ctx) {
++    store = env.STORE;
++    globalThis.clockStandsStill = env.CLOCK_STANDS_STILL;
++    return handler.fetch(request, env, ctx);
++  },
++};
++`,
++  "virtual:vinext-request-stage": `
++export const handleRequestStage = (request, env, ctx, dispatchResponseStage) =>
++  dispatchResponseStage(request, { isRscRequest: false, kind: "app-page" }, { cache: "shared" });
++`,
++  // Evaluates for some hundred milliseconds, as a large app's stage does.
++  "virtual:vinext-response-stage": `
++console.log("response stage evaluates");
++const start = Date.now();
++let work = 0;
++for (let i = 0; i < 1e8; i++) work = (work * 31 + i) | 0;
++globalThis.work = work;
++if (globalThis.clockStandsStill) {
++  const blockedMs = Date.now() - start;
++  const setTimer = globalThis.setTimeout;
++  globalThis.setTimeout = (callback, ms = 0) => setTimer(callback, Math.max(0, ms - blockedMs));
++}
++console.log("response stage evaluated");
++export const handleResponseStage = async () =>
++  new Response("rendered", { headers: { "Cache-Control": "no-store" } });
++export const preloadRenderer = async () => console.log("renderer loads");
++`,
++};
++
++/** Bundle the adapter with stand-ins for the stages, each stage in its own chunk. */
++async function bundleWorker(): Promise<WorkerModule[]> {
++  const result = await build({
++    configFile: false,
++    logLevel: "silent",
++    define: { "process.env.__VINEXT_EAGER_STAGES": JSON.stringify("request") },
++    plugins: [
++      {
++        name: "worker-modules",
++        enforce: "pre",
++        resolveId: (id) => (id in MODULES ? `\0${id}` : undefined),
++        load: (id) => MODULES[id.slice(1)],
++      },
++    ],
++    resolve: {
++      alias: {
++        "vinext/internal": VINEXT_SRC,
++        "vinext/server": path.join(VINEXT_SRC, "server"),
++        "vinext/shims": path.join(VINEXT_SRC, "shims"),
++      },
++    },
++    ssr: { noExternal: true, target: "webworker" },
++    build: {
++      ssr: true,
++      write: false,
++      minify: false,
++      rollupOptions: {
++        input: { worker: "virtual:worker" },
++        external: [/^node:/, /^cloudflare:/],
++        output: { chunkFileNames: "[name]-[hash].js", entryFileNames: "[name].js" },
++      },
++    },
++  });
++  const chunks = (Array.isArray(result) ? result : [result])
++    .flatMap((output) => ("output" in output ? output.output : []))
++    .filter((item) => item.type === "chunk")
++    // workerd runs the first module.
++    .sort((a, b) => Number(b.isEntry) - Number(a.isEntry));
++  return chunks.map((chunk) => ({ contents: chunk.code, path: chunk.fileName, type: "ESModule" }));
++}
++
++describe("eager stages on the Cloudflare Workers runtime", () => {
++  let modules: WorkerModule[] = [];
++  let isolate: MiniflareInstance | undefined;
++
++  beforeAll(async () => {
++    modules = await bundleWorker();
++  }, 120_000);
++
++  afterEach(async () => {
++    await isolate?.dispose();
++    isolate = undefined;
++  });
++
++  /** Request a page in a new isolate whose lookup is answered after `event`. */
++  async function requestPage(
++    answer: { after: string; response: () => Response },
++    { clockStandsStill = false, compatibilityFlags = [] as string[] } = {},
++  ) {
++    const events: string[] = [];
++    const { Miniflare } = (await import(
++      pathToFileURL(requireFromCloudflare.resolve("miniflare")).href
++    )) as { Miniflare: new (options: object) => MiniflareInstance };
++    isolate = new Miniflare({
++      bindings: { CLOCK_STANDS_STILL: clockStandsStill },
++      cf: false,
++      compatibilityDate: "2026-07-07",
++      compatibilityFlags: ["nodejs_compat", ...compatibilityFlags],
++      // workerd writes a log line at once, even while a module blocks the isolate.
++      handleStructuredLogs: ({ message }: { message: string }) => {
++        events.push(message);
++      },
++      modules,
++      serviceBindings: {
++        STORE: async () => {
++          await vi.waitFor(() => expect(events).toContain(answer.after), {
++            interval: 1,
++            timeout: 20_000,
++          });
++          events.push("lookup answered");
++          return answer.response();
++        },
++      },
++    });
++    const response = await isolate.dispatchFetch("http://worker/page");
++    const body = await response.text();
++    // Long enough for a load that wasn't canceled to show up.
++    await new Promise((resolve) => setTimeout(resolve, 100));
++    return { body, events };
++  }
++
++  const registries = [
++    { compatibilityFlags: [], registry: "legacy" },
++    { compatibilityFlags: ["new_module_registry"], registry: "new" },
++  ];
++
++  it.each(
++    registries.flatMap((options) => [
++      { ...options, clock: "advances", clockStandsStill: false },
++      // Workers counts a timer from when the isolate was entered, because the
++      // clock stands still while code runs. A timer set after a long evaluation
++      // is then due at once. workerd's own clock advances.
++      { ...options, clock: "stands still", clockStandsStill: true },
++    ]),
++  )(
++    "sends a stored page that was answered while the stage evaluated ($registry registry, clock $clock)",
++    async (options) => {
++      const { body, events } = await requestPage(
++        {
++          after: "response stage evaluates",
++          response: () =>
++            new Response("stored", { headers: { "Cache-Control": "public, max-age=60" } }),
++        },
++        options,
++      );
++
++      expect(body).toBe("stored");
++      expect(events).toEqual([
++        "response stage evaluates",
++        "lookup answered",
++        "response stage evaluated",
++      ]);
++    },
++    60_000,
++  );
++
++  it.each(registries)(
++    "loads the renderer while a slow lookup waits ($registry registry)",
++    async (options) => {
++      const { body, events } = await requestPage(
++        {
++          after: "renderer loads",
++          response: () =>
++            new Response(null, { headers: { "X-Workers-Response-Store": "MISS" }, status: 404 }),
++        },
++        options,
++      );
++
++      expect(body).toBe("rendered");
++      expect(events).toEqual([
++        "response stage evaluates",
++        "response stage evaluated",
++        "renderer loads",
++        "lookup answered",
++      ]);
++    },
++    60_000,
++  );
++});

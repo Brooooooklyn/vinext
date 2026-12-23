@@ -1,0 +1,294 @@
+Subject: [PATCH] Copy and fill kj arrays with memcpy() and memset()
+
+kj's ArrayPtr::copyFrom() and fill() are loops that rely on the compiler
+to replace them. In a release build they stay loops, often of one byte
+at a time. They are behind most copies of request, response and stream
+bodies, and behind KJ_STACK_ARRAY, which zeroes its buffers.
+
+Patch kj to call memcpy() for types that it can copy, and memset() for
+those of one byte. Other types, and volatile ones, keep their loops and
+assignment operators. The patch can go to capnproto as it is: from its
+root, use `git apply --directory=c++`.
+
+Why they stay loops (LLVM 18 and 23, disassembly):
+
+* fill() loses memset() with -disable-loop-idiom-all, which .bazelrc
+  passes to PGO builds because of an LLVM bug, and also without it if
+  the ArrayPtr is in memory: the bytes could alias its size.
+* copyFrom() is never a memcpy(), with or without that flag. Clang uses
+  __restrict__ on parameters, but not on local variables. The loop is
+  vectorized, except where the profile says that it is rare or short.
+  So removing the flag once LLVM is fixed doesn't make up for this.
+
+Time in a benchmark with the release flags, and a profile trained on
+copies of 1-5 bytes:
+
+  4 KiB   copy  2,880 -> 37 ns       fill  1,451 -> 27 ns
+  64 KiB  copy 46,036 -> 1,699 ns    fill 23,167 -> 1,410 ns
+
+Without a profile, copies of 1-5 bytes go from 2-3 ns to 4-5 ns, as they
+now make a call. From 512 bytes they are faster.
+
+Risk: this changes all code that uses kj, although only to what the
+loops already did. memcpy() needs arrays that don't overlap; copyFrom()
+already requires that, also in release builds.
+
+Tests: common-test.c++ in the patch covers one-byte types, the range
+that is written, empty arrays, whose pointers are null, a one-byte type
+with its own assignment operator, and volatile types. The kj common,
+array, string and table tests pass with the release flags, and with ASan
+and UBSan. Without the check for size zero, UBSan reports the null
+pointer.
+
+To accept this, as workerd wasn't built with it:
+
+* bazel test @capnp-cpp//src/kj:all @capnp-cpp//src/capnp:all //src/...
+* bazel build //src/workerd/server:workerd --config=release_linux_x64,
+  then check that IcuDecoder::decode() and ByteQueue::drain() call
+  memset() and memcpy(), and compare the binary size and the requests
+  per second. The PGO profile has no counts for the changed functions
+  until it is trained again.
+* The lock file's usagesDigest is Bazel's own output. After a capnproto
+  update, make it again.
+---
+ MODULE.bazel.lock                                  |   8 +-
+ build/deps/deps.jsonc                              |   3 +-
+ build/deps/gen/deps.MODULE.bazel                   |   4 +
+ ...ll-memcpy-and-memset-in-copyFrom-and-fill.patch | 173 +++++++++++++++++++++
+ 4 files changed, 184 insertions(+), 4 deletions(-)
+
+diff --git a/MODULE.bazel.lock b/MODULE.bazel.lock
+index 83d49b1..d003372 100644
+--- a/MODULE.bazel.lock
++++ b/MODULE.bazel.lock
+@@ -403,7 +403,7 @@
+     "//:build/exts/http.bzl%http": {
+       "general": {
+         "bzlTransitiveDigest": "lksDakQ95oEFORvJNz9h3HIeEU0Yq5LQHwzwcBqToDg=",
+-        "usagesDigest": "3ucDwpjJpO7XFtu30c7TNXDZqCm+Ydp8TtUWhl6yupE=",
++        "usagesDigest": "rmUwamxB4TEegp+6Pu+jXo36QxR/Hq+bLSDbyQDMnSQ=",
+         "recordedInputs": [
+           "REPO_MAPPING:,bazel_tools bazel_tools",
+           "REPO_MAPPING:,workerd "
+@@ -422,9 +422,11 @@
+               "patch_args": [],
+               "patch_cmds": [],
+               "patch_cmds_win": [],
+-              "patch_strip": 0,
++              "patch_strip": 1,
+               "patch_tool": "",
+-              "patches": [],
++              "patches": [
++                "@@//:patches/capnproto/0001-Call-memcpy-and-memset-in-copyFrom-and-fill.patch"
++              ],
+               "remote_file_integrity": {},
+               "remote_file_urls": {},
+               "remote_module_file_integrity": "",
+diff --git a/build/deps/deps.jsonc b/build/deps/deps.jsonc
+index 1f5a0e3..87f54f1 100644
+--- a/build/deps/deps.jsonc
++++ b/build/deps/deps.jsonc
+@@ -43,7 +43,8 @@
+       "owner": "capnproto",
+       "repo": "capnproto",
+       "branch": "v2",
+-      "extra_strip_prefix": "/c++"
++      "extra_strip_prefix": "/c++",
++      "patches": ["//:patches/capnproto/0001-Call-memcpy-and-memset-in-copyFrom-and-fill.patch"]
+     },
+     // We want to avoid version skew with v8, so we use identical versions. Keep this
+     // V8-aligned dependency marked as such in ci/v8_update.py.
+diff --git a/build/deps/gen/deps.MODULE.bazel b/build/deps/gen/deps.MODULE.bazel
+index 00942c6..55425df 100644
+--- a/build/deps/gen/deps.MODULE.bazel
++++ b/build/deps/gen/deps.MODULE.bazel
+@@ -38,6 +38,10 @@ bazel_dep(name = "brotli", version = "1.2.1")
+ # capnp-cpp
+ http.archive(
+     name = "capnp-cpp",
++    patch_strip = 1,
++    patches = [
++        "//:patches/capnproto/0001-Call-memcpy-and-memset-in-copyFrom-and-fill.patch",
++    ],
+     sha256 = "7e9c2421f91d891c11b9e3d2923c38c022350469f60ae533ebf36b53dbde533b",
+     strip_prefix = "capnproto-capnproto-628059e/c++",
+     type = "tgz",
+diff --git a/patches/capnproto/0001-Call-memcpy-and-memset-in-copyFrom-and-fill.patch b/patches/capnproto/0001-Call-memcpy-and-memset-in-copyFrom-and-fill.patch
+new file mode 100644
+index 0000000..c7eff14
+--- /dev/null
++++ b/patches/capnproto/0001-Call-memcpy-and-memset-in-copyFrom-and-fill.patch
+@@ -0,0 +1,173 @@
++Subject: Call memcpy() and memset() in ArrayPtr::copyFrom() and fill()
++
++Both are plain loops that rely on the compiler to replace them. Clang
++doesn't do that for copyFrom(): it ignores __restrict__ on local
++variables, so it can't prove that the arrays don't overlap. It keeps a
++loop, vectorized at best and one byte at a time if a profile says that
++the loop is rare or short. fill() loses its memset() when an ArrayPtr
++is passed in memory, as the bytes may then alias its size, and when
++loop idiom recognition is disabled.
++
++Call the functions directly for types that memcpy() can copy, and for
++fill() for those of one byte. Other types, and volatile ones, still use
++their assignment operators. copyFrom() already checks that the arrays
++don't overlap.
++
++---
++diff --git a/src/kj/common-test.c++ b/src/kj/common-test.c++
++index a5f7f96..ccd60df 100644
++--- a/src/kj/common-test.c++
+++++ b/src/kj/common-test.c++
++@@ -1092,6 +1092,41 @@ KJ_TEST("kj::ArrayPtr fill") {
++   KJ_EXPECT("abcabcabca"_kjb == byteArray2);
++ }
++ 
+++KJ_TEST("kj::ArrayPtr fill with one-byte types") {
+++  // Types of one byte are filled with memset().
+++
+++  // only the given range is written
+++  byte bytes[20]{};
+++  arrayPtr(bytes).slice(2, 19).fill(0xff);
+++  KJ_EXPECT(bytes[1] == 0);
+++  for (auto b: arrayPtr(bytes).slice(2, 19)) {
+++    KJ_EXPECT(b == 0xff);
+++  }
+++  KJ_EXPECT(bytes[19] == 0);
+++
+++  signed char chars[20]{};
+++  arrayPtr(chars).fill(-1);
+++  for (auto c: chars) {
+++    KJ_EXPECT(c == -1);
+++  }
+++
+++  bool bools[20]{};
+++  arrayPtr(bools).fill(true);
+++  for (auto b: bools) {
+++    KJ_EXPECT(b);
+++  }
+++
+++  enum class Color: uint8_t { RED = 1, GREEN = 200 };
+++  Color colors[20]{};
+++  arrayPtr(colors).fill(Color::GREEN);
+++  for (auto c: colors) {
+++    KJ_EXPECT(c == Color::GREEN);
+++  }
+++
+++  // an empty array, whose pointer is null
+++  ArrayPtr<byte>().fill(1);
+++}
+++
++ struct Std {};
++ 
++ template<typename T>
++@@ -1117,6 +1152,62 @@ KJ_TEST("ArrayPtr::copyFrom") {
++   arrayPtr(arr1).copyFrom(arr2);
++   KJ_EXPECT(arrayPtr(arr1) == arrayPtr(arr2));
++   KJ_EXPECT(arrayPtr(arr2) == arrayPtr(arr3));
+++
+++  // only the given range is written
+++  int arr4[7]{};
+++  arrayPtr(arr4).slice(1, 6).copyFrom(arr2);
+++  KJ_EXPECT(arr4[0] == 0);
+++  KJ_EXPECT(arrayPtr(arr4).slice(1, 6) == arrayPtr(arr2));
+++  KJ_EXPECT(arr4[6] == 0);
+++
+++  // empty arrays, whose pointers are null
+++  ArrayPtr<int>().copyFrom(nullptr);
+++}
+++
+++KJ_TEST("ArrayPtr::fill and copyFrom use a type's own assignment operator") {
+++  // A type that memcpy() can't copy, although it is one byte.
+++  struct Counted {
+++    byte value = 0;
+++    byte assignments() const { return value >> 4; }
+++    Counted() = default;
+++    Counted(byte value): value(value) {}
+++    Counted(const Counted&) = default;
+++    Counted& operator=(const Counted& other) {
+++      value = (other.value & 0x0f) + (value & 0xf0) + 0x10;
+++      return *this;
+++    }
+++  };
+++  static_assert(!canMemcpy<Counted>());
+++
+++  Counted dst[3];
+++  arrayPtr(dst).fill(Counted(5));
+++  for (auto& c: dst) {
+++    KJ_EXPECT((c.value & 0x0f) == 5);
+++    KJ_EXPECT(c.assignments() == 1);
+++  }
+++
+++  const Counted src[3] = {1, 2, 3};
+++  arrayPtr(dst).copyFrom(src);
+++  for (size_t i = 0; i < 3; i++) {
+++    KJ_EXPECT((dst[i].value & 0x0f) == i + 1);
+++    KJ_EXPECT(dst[i].assignments() == 2);
+++  }
+++}
+++
+++KJ_TEST("ArrayPtr::fill and copyFrom with volatile types") {
+++  volatile byte src[20]{};
+++  arrayPtr(src).fill(7);
+++  volatile byte dst[20]{};
+++  arrayPtr(dst).slice(1, 19).copyFrom(arrayPtr(src).slice(1, 19));
+++  KJ_EXPECT(dst[0] == 0);
+++  for (size_t i = 1; i < 19; i++) {
+++    KJ_EXPECT(dst[i] == 7);
+++  }
+++  KJ_EXPECT(dst[19] == 0);
+++
+++  volatile int ints[3]{};
+++  arrayPtr(ints).fill(9);
+++  KJ_EXPECT(ints[0] == 9 && ints[1] == 9 && ints[2] == 9);
++ }
++ 
++ // Verifies the expected values of kj::isDisallowedInCoroutine<T>
++diff --git a/src/kj/common.h b/src/kj/common.h
++index 92896fa..ef3607c 100644
++--- a/src/kj/common.h
+++++ b/src/kj/common.h
++@@ -3131,9 +3131,20 @@ public:
++   inline void fill(T t) {
++     // Fill the area by copying t over every element.
++ 
++-    for (size_t i = 0; i < size_; i++) { ptr[i] = t; }
++-    // All modern compilers are smart enough to optimize this loop for simple T's.
++-    // libc++ std::fill doesn't have memset specialization either.
+++    if constexpr (sizeof(T) == 1 && canMemcpy<T>() && canConvert<T*, void*>()) {
+++      // Compilers usually turn the loop below into this memset() call, but not when their loop
+++      // idiom recognition is disabled. memset() doesn't accept a null pointer, even for size zero.
+++      // A pointer to a volatile type doesn't convert to void*, so volatile types keep the loop.
+++      if (size_ != 0) {
+++        unsigned char value;
+++        memcpy(&value, &t, 1);
+++        memset(static_cast<void*>(ptr), value, size_);  // NOLINT(*-ban-memset)
+++      }
+++    } else {
+++      for (size_t i = 0; i < size_; i++) { ptr[i] = t; }
+++      // Compilers vectorize this loop for simple T's.
+++      // libc++ std::fill doesn't have memset specialization either.
+++    }
++   }
++ 
++   inline void fill(ArrayPtr<const T> other) {
++@@ -3155,9 +3166,16 @@ public:
++     KJ_IREQUIRE(size_ == other.size(), "copy requires arrays of the same size",
++         size_, other.size());
++     KJ_IREQUIRE(!intersects(other), "copy memory area must not overlap");
++-    T* __restrict__ dst = begin();
++-    const T* __restrict__ src = other.begin();
++-    for (size_t s = size_, i = 0; i < s; i++) { dst[i] = src[i]; }
+++    if constexpr (canMemcpy<T>() && canConvert<T*, void*>()) {
+++      // As in fill(), don't rely on the compiler to replace the loop, and don't pass null pointers.
+++      if (size_ != 0) {
+++        memcpy(static_cast<void*>(ptr), other.begin(), size_ * sizeof(T));
+++      }
+++    } else {
+++      T* __restrict__ dst = begin();
+++      const T* __restrict__ src = other.begin();
+++      for (size_t s = size_, i = 0; i < s; i++) { dst[i] = src[i]; }
+++    }
++   }
++ 
++   inline void write(kj::ArrayPtr<const T> other) {
