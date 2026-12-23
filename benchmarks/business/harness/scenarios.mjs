@@ -3,6 +3,7 @@
 import { readFileSync, existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { CAPTURED_DIR } from "./targets.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const payload = (f) => join(here, "payloads", f);
@@ -131,7 +132,7 @@ export const MIX = [
 ];
 
 export function captured(target) {
-  const f = join(here, "captured", `${target}.json`);
+  const f = join(CAPTURED_DIR, `${target}.json`);
   return existsSync(f) ? JSON.parse(readFileSync(f, "utf8")) : [];
 }
 

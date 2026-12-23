@@ -13,10 +13,16 @@ import path from "node:path";
 const HARNESS = import.meta.dirname;
 /** BIZBENCH_TARGETS_DIR points to a copy of targets/ with other builds, to compare a change of vinext. */
 const TARGETS_DIR = process.env.BIZBENCH_TARGETS_DIR ?? path.resolve(HARNESS, "../targets");
+/** The recorded requests, which belong to one build of each target. */
+export const CAPTURED_DIR = process.env.BIZBENCH_TARGETS_DIR
+  ? path.join(TARGETS_DIR, "captured")
+  : path.join(HARNESS, "captured");
 
 /** Node.js 26: what Vercel gives a new project, and the version of the hosted app. */
 export const NODE_BIN = "/opt/nodes/node-v26.15.1-linux-x64/bin/node";
-export const WORKERD = path.join(HARNESS, "node_modules/workerd/bin/workerd");
+/** BIZBENCH_WORKERD is another workerd binary, to compare a change of workerd. */
+export const WORKERD =
+  process.env.BIZBENCH_WORKERD ?? path.join(HARNESS, "node_modules/workerd/bin/workerd");
 /** The config that harness/workerd-config.mjs makes from the build output. */
 export const WORKERD_CONFIG = path.join(TARGETS_DIR, "vinext/.cloudflare/workerd.bin");
 

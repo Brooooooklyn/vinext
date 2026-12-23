@@ -18,14 +18,14 @@ import fs from "node:fs";
 import path from "node:path";
 import { launchBrowser, startBackends, startForBrowser } from "./browser.mjs";
 import { sleep } from "./lib.mjs";
-import { TARGETS } from "./targets.mjs";
+import { CAPTURED_DIR, TARGETS } from "./targets.mjs";
 
 const PORT = 8600;
 const ORIGIN = `http://127.0.0.1:${PORT}`;
 const LISTING = "/category/shoes?page=2&sort=price";
 const CHUNK_PAGES = ["/", LISTING, "/products/42", "/blog/hello-world", "/legacy/products/42"];
 const CHUNK_BYTES = 45_000;
-const DIRECTORY = path.join(import.meta.dirname, "captured");
+const DIRECTORY = CAPTURED_DIR;
 
 const only = process.argv.find((arg) => arg.startsWith("--targets="))?.slice("--targets=".length);
 const targets = only ? only.split(",") : TARGETS;

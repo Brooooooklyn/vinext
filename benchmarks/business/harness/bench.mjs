@@ -31,6 +31,13 @@ const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, "..");
 const arg = (k, d) => process.argv.find((a) => a.startsWith(`--${k}=`))?.slice(k.length + 3) ?? d;
 const flag = (k) => process.argv.includes(`--${k}`);
+const OPTIONS =
+  /^--(calibrate|(round|scenarios|targets|out|node|warm|solo|sat|lat|variant|env)=.*)$/s;
+const unknown = process.argv.slice(2).filter((a) => !OPTIONS.test(a));
+if (unknown.length > 0) {
+  console.error(`Unknown option: ${unknown.join(" ")}. The options are in the comment at the top.`);
+  process.exit(2);
+}
 const CAL = flag("calibrate");
 const ROUND = Number(arg("round", "0"));
 const WARM = Number(arg("warm", CAL ? 6 : 18));
