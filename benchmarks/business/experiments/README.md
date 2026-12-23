@@ -1,6 +1,6 @@
 # Changes to vinext and workerd that the benchmark suggested
 
-None of them is applied in this repository.
+None of them is applied in this repository. [ideas.md](ideas.md) has what was studied but not built.
 
 ## vinext
 

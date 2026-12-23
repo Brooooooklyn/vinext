@@ -77,7 +77,7 @@
       "measure": "Cold start on one machine, product page",
       "today": "242 ms",
       "fixed": "244 ms",
-      "next": "514 ms",
+      "next": "405 ms",
       "ahead": "vinext",
       "step": "–"
     },
