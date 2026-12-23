@@ -131,7 +131,7 @@ export const NEXT_STEP = {
   hosted:
     "Every new isolate loads and compiles the page's code once, and Cloudflare spreads little traffic over many isolates. More traffic for each isolate helps; loading the code when the isolate starts (patch 2) takes this work out of the request.",
   product: "Patch 1 removed the largest part. What is left is mostly CPU time, see the row above.",
-  data: "vinext reads the cached answers first and then asks whether they were invalidated. Asking at the same time would save about 7 of 19 ms (calculated).",
+  data: "About 36 of the 64 ms are CPU time, about 19 are the wait for the cached answers. A patch that shortens the wait by 7 ms (calculated) was dropped, because it could store outdated data as new.",
   admin:
     "Decide at build time that this page is never stored, so that new isolates do not ask the page cache, and reduce the CPU time of large pages.",
   firstByte:

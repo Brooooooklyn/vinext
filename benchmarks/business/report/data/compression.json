@@ -10,8 +10,8 @@
       "vinextPlain": 0.36,
       "vinextGzip": 1.5,
       "vinextBrowser": 2.36,
-      "vinextEleven": null,
-      "vinextTen": null
+      "vinextEleven": 0.93,
+      "vinextTen": 2.58
     },
     {
       "id": "product-ssr",
@@ -23,8 +23,8 @@
       "vinextPlain": 12.3,
       "vinextGzip": 11.8,
       "vinextBrowser": 15.2,
-      "vinextEleven": null,
-      "vinextTen": null
+      "vinextEleven": 10.5,
+      "vinextTen": 12.2
     },
     {
       "id": "listing",
@@ -49,8 +49,8 @@
       "vinextPlain": 1.17,
       "vinextGzip": 2.11,
       "vinextBrowser": 7.56,
-      "vinextEleven": null,
-      "vinextTen": null
+      "vinextEleven": 2.09,
+      "vinextTen": 8.26
     }
   ],
   "meta": [

@@ -919,8 +919,9 @@
     <h2 class="vb-h2">Self-hosting: when the Node.js server compresses</h2>
     <p class="vb-p">
       Browsers accept zstd, and vinext's own Node.js server uses it. Each answer then reserves 3.5
-      MB, and with many answers at once V8 collects garbage again and again. Next.js uses gzip. On
-      the two hosts this does not matter, because their CDNs compress.
+      MB, and with many answers at once V8 collects garbage again and again. Next.js uses gzip. With
+      patch 11 vinext needs no more CPU time than Next.js in the three requests that were measured.
+      On the two hosts this does not matter, because their CDNs compress.
     </p>
     <div class="vb-card" id="compression-table" data-embeddable>
       <p class="vb-card-title">CPU ms per request on Node.js 26, one core, 64 requests at a time</p>
@@ -947,7 +948,8 @@
         </table>
       </div>
       <p class="vb-card-note vb-after">
-        Medians of two rounds, so differences under about 20% mean nothing here.
+        Medians of two rounds, so differences under about 20% mean nothing here. The last column
+        comes from a later run without the category listing.
       </p>
     </div>
   </section>

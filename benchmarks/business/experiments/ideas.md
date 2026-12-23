@@ -45,3 +45,22 @@ Patch 02 moves the loading into the start of the isolate, which Cloudflare does 
 variant that also loads React's HTML renderer there was tried on one machine. The first product page then took 88 ms of CPU time instead
 of 115 with `b` and 142 without, but start and first page together took about 20 ms more, and one module that may not run at start would
 take down the whole Worker, API routes included. It is not among the patches.
+
+## Data-cache reads and the check of their tags, side by side
+
+A request that finds something in the data cache asks afterwards when the tags of its page were last invalidated. Asking both at the same
+time would save about 7 ms in the median (from 18.5 to 12.0 ms of waiting; calculated from traces, never measured). A patch was written and
+rejected: an invalidation that completes while the answer is on its way is missed, and old data can then be stored as new, for
+example by a request that shares the lookup or by an `unstable_cache` entry made from it. The same patch for cached `fetch()` only has
+the same fault.
+
+### The same fault is in vinext today
+
+It is rarer, but the order that vinext uses now does not rule it out. The answer about the tags is asked for after the first hit of a request and then kept
+for the whole request (`tagExpirations` in `packages/cloudflare/src/cache/response-store-data.runtime.ts`). If `revalidatePath()`
+completes in between, a later read in the same request still accepts old entries. A test with a stand-in for the Response Store on the unchanged
+commit 49cd997 gave three results: the late read returned old data, another request that began 105 ms after the invalidation stored a page with it,
+and so did an `unstable_cache` entry. Asking for each read removed it in the test, at the price of one call to a Durable Object per hit.
+
+Keeping the answer is deliberate: `response-store-data.test.ts` requires it, and Next.js does the same for `'use cache'`. For a cached
+`fetch()`, however, Next.js checks the tags at every read. None of the patches changes this code.

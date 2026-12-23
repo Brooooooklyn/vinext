@@ -52,7 +52,7 @@
       "fixed": "64 ms",
       "next": "20 ms",
       "ahead": "Next.js",
-      "step": "vinext reads the cached answers first and then asks whether they were invalidated. Asking at the same time would save about 7 of 19 ms (calculated)."
+      "step": "About 36 of the 64 ms are CPU time, about 19 are the wait for the cached answers. A patch that shortens the wait by 7 ms (calculated) was dropped, because it could store outdated data as new."
     },
     {
       "id": "admin",
@@ -121,9 +121,9 @@
       "id": "compression",
       "measure": "CPU time, JSON API that a Node.js server compresses for Chrome",
       "today": "8.8 ms",
-      "fixed": "–",
+      "fixed": "2.1 ms",
       "next": "2.2 ms",
-      "ahead": "Next.js",
+      "ahead": "even",
       "step": "Patch 11."
     },
     {
