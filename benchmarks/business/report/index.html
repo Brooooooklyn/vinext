@@ -539,7 +539,17 @@
         >.
       </li>
       <li>
-        <b>vinext on Node.js.</b> On Node.js instead of workerd, today's vinext needs
+        <b>vinext on Node.js.</b> In
+        <span
+          class="vb-num"
+          data-draw="num"
+          data-source="summary"
+          data-field="nodeRequests"
+          data-row="0"
+          data-format="int"
+          >—</span
+        >
+        kinds of request vinext also ran on Node.js. There today's vinext needs
         <span
           class="vb-num"
           data-draw="num"
@@ -549,7 +559,17 @@
           data-format="times"
           >—</span
         >
-        the CPU time of Next.js, and the patched one
+        the CPU time of Next.js, and on workerd
+        <span
+          class="vb-num"
+          data-draw="num"
+          data-source="summary"
+          data-field="nodeTodayOnWorkerd"
+          data-row="0"
+          data-format="times"
+          >—</span
+        >
+        for the same requests. With the patches it needs
         <span
           class="vb-num"
           data-draw="num"
@@ -558,8 +578,19 @@
           data-row="0"
           data-format="times"
           >—</span
-        >. So most of today's gap comes from the way vinext and workerd work together, not from
-        rendering.
+        >
+        on Node.js and
+        <span
+          class="vb-num"
+          data-draw="num"
+          data-source="summary"
+          data-field="nodeFixedOnWorkerd"
+          data-row="0"
+          data-format="times"
+          >—</span
+        >
+        on workerd. So most of today's gap comes from the way vinext and workerd work together, not
+        from rendering.
       </li>
       <li>
         <b>ETags.</b> Next.js computes an ETag for each cached page and for JSON of the Pages

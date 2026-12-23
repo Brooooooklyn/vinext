@@ -56,6 +56,11 @@ export function summarize({ local, cost, live, liveAb }) {
     row[`${name}Other`] = mean(other, `${name}Ratio`);
     row[`${name}Solo`] = mean(counted, `${name}SoloRatio`);
   }
+  // vinext ran on Node.js for some of the requests only, so its workerd figures are given for those as well.
+  const onNode = counted.filter((r) => r.nodeTodayRatio != null);
+  row.nodeRequests = onNode.length;
+  row.nodeTodayOnWorkerd = mean(onNode, "todayRatio");
+  row.nodeFixedOnWorkerd = mean(onNode, "fixedRatio");
   return row;
 }
 

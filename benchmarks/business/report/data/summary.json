@@ -1,9 +1,9 @@
 {
   "rows": [
     {
-      "requests": 9,
+      "requests": 24,
       "cachedRequests": 2,
-      "otherRequests": 7,
+      "otherRequests": 22,
       "costPages": 21,
       "costCheaper": 21,
       "costLow": 1.49,
@@ -17,18 +17,18 @@
       "hostedFixedLow": 1.3,
       "hostedFixedHigh": 3.3,
       "hostedFixedRequests": 6,
-      "todayAll": 1.48,
+      "todayAll": 1.19,
       "todayCached": 2.11,
-      "todayOther": 1.34,
-      "todaySolo": 1.54,
-      "fixedAll": 0.906,
+      "todayOther": 1.13,
+      "todaySolo": 1.29,
+      "fixedAll": 0.914,
       "fixedCached": 0.627,
-      "fixedOther": 1.01,
-      "fixedSolo": 1.03,
-      "tunedAll": 0.832,
+      "fixedOther": 0.946,
+      "fixedSolo": 1.04,
+      "tunedAll": 0.844,
       "tunedCached": 0.631,
-      "tunedOther": 0.901,
-      "tunedSolo": 0.986,
+      "tunedOther": 0.866,
+      "tunedSolo": 1.01,
       "nodeTodayAll": 1.04,
       "nodeTodayCached": 0.925,
       "nodeTodayOther": 1.08,
@@ -36,7 +36,10 @@
       "nodeFixedAll": 0.849,
       "nodeFixedCached": 0.52,
       "nodeFixedOther": 0.976,
-      "nodeFixedSolo": 0.876
+      "nodeFixedSolo": 0.876,
+      "nodeRequests": 9,
+      "nodeTodayOnWorkerd": 1.48,
+      "nodeFixedOnWorkerd": 0.906
     }
   ],
   "meta": [

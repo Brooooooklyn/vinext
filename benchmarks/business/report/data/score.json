@@ -12,8 +12,8 @@
     {
       "id": "other",
       "measure": "CPU time, all other requests, one core at full load",
-      "today": "1.34×",
-      "fixed": "1.01×",
+      "today": "1.13×",
+      "fixed": "0.95×",
       "next": "1.00×",
       "ahead": "even",
       "step": "The rest of the difference to Node.js is garbage collection, text conversion and compiling JavaScript in workerd."
@@ -21,8 +21,8 @@
     {
       "id": "solo",
       "measure": "CPU time, one request at a time on one core",
-      "today": "1.54×",
-      "fixed": "1.03×",
+      "today": "1.29×",
+      "fixed": "1.04×",
       "next": "1.00×",
       "ahead": "even",
       "step": "A request that comes alone costs more on workerd than on Node.js; the reason is not known yet."
