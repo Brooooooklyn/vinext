@@ -25,9 +25,18 @@ git apply --index benchmarks/business/experiments/vinext/*.patch
 | 10 complete-bodies-in-the-worker-entry   | The same behind the Response Store.                                                                                                                                                              |
 | 11 smaller-zstd-streams                  | The Node.js server reserves less memory for each answer that it compresses with zstd.                                                                                                            |
 | 12 less-image-code                       | `next/image` loads the URL formats of image CDNs only for images on such a CDN. Every page of the benchmark downloads 10 KB less JavaScript.                                                     |
+| 13 pass-on-bodies-natively               | A Route Handler that returns the body of an uncached `fetch()` as it is, such as an AI provider's tokens, no longer has every chunk read and written in JavaScript.                              |
 
 Patches 01 to 10 were measured together, on one machine and on Cloudflare. Patch 11 concerns only the Node.js server, patch 12 only browsers:
-it was tested in Chromium on one machine, not in Firefox or Safari and not on Cloudflare.
+it was tested in Chromium on one machine, not in Firefox or Safari and not on Cloudflare. Patch 13 was measured on one machine only.
+
+Patch 13 needs all of the following, and changes nothing otherwise:
+
+- a production build for Workers in which vinext's own handler is the Worker's entry, not one that is called from the app's own Worker,
+- the flag `enable_request_signal`, which is on from compatibility date 2026-11-17,
+- a body that nobody has read, cloned or changed. A route that makes or changes the stream in JavaScript, as many AI libraries do, keeps today's way,
+- no `after()` before the answer is returned, no draft mode, no `HEAD`,
+- a request that is not traced. Whether requests on Cloudflare with observability switched on count as traced is unknown. If they do, those requests gain nothing.
 
 Behaviour that changes with them:
 
@@ -52,6 +61,9 @@ Behaviour that changes with them:
   - A photo that is on a page twice, with the same size but other `sizes`, can be requested earlier than its place on the page asks for.
 - Patch 12, for all remote images: on hosts that are no known image CDN they are a plain `<img>`. React no longer warns in development about attributes of
   CDN images that differ from the server's. An image without a URL no longer gets a second `error` event.
+- Patch 13: if the visitor leaves while such a body is sent, `after()` callbacks that were added meanwhile run about 1 ms after the app's own `abort` listeners
+  instead of before them.
+- Patch 13: a visitor who closes the connection 1 to 3 ms after a chunk is noticed only at the next chunk more often than today, because the chunk is sent sooner.
 
 ## workerd
 
