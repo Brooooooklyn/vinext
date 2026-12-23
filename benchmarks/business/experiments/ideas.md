@@ -64,3 +64,37 @@ and so did an `unstable_cache` entry. Asking for each read removed it in the tes
 
 Keeping the answer is deliberate: `response-store-data.test.ts` requires it, and Next.js does the same for `'use cache'`. For a cached
 `fetch()`, however, Next.js checks the tags at every read. None of the patches changes this code.
+
+## Streamed answers, such as an AI chat
+
+The chat stream of the benchmark (50 chunks, one every 20 ms) is the one request where vinext with all patches stays far behind: about 4 ms of
+CPU time against 2.4 for Next.js. In runs that change one part at a time, the cost splits like this:
+
+| Same route                                                         | CPU ms per request |
+| ------------------------------------------------------------------ | ------------------ |
+| Node.js without a framework                                        | 0.9                |
+| workerd without a framework                                        | 2.1                |
+| Next.js                                                            | 2.6                |
+| vinext with all patches, without its stream wrapper (not safe)     | 2.9                |
+| vinext with all patches                                            | 4.1                |
+| vinext with all patches, two tokens in each chunk, one every 40 ms | 2.5                |
+
+The last row comes from a series of its own, in which vinext took 4.4 ms.
+
+Differences between two series of the same variant reach 25%, and the gap to Next.js was 0.4 to 1.6 ms in the seven series on the shared CPU, 1.8 in the benchmark.
+
+- **workerd** is most of the gap. The same route without a framework needs 0.9 to 1.6 ms more there than on Node.js, about as much as the whole gap
+  in the same series. Each chunk enters the isolate twice, once for the timer and once for the next read. vinext adds about 2 ms to that, and
+  Next.js about as much to Node.js.
+- **vinext's wrapper.** Every body passes a JavaScript stream (`packages/vinext/src/server/defer-until-stream-consumed.ts`). It costs 0.6 to
+  1.2 ms here, more than any other single part of vinext. It runs `after()`, ends the request's span and gives the source the request's `AsyncLocalStorage` store, so it cannot simply go.
+- **The rest of vinext.** About 0.8 ms, most of it the same for every request, however many chunks it has, and part of it garbage collection.
+
+No safe patch was found for a stream that is made in JavaScript, like this one. Cheaper wrappers in JavaScript gained nothing. A native pipe through an `IdentityTransformStream` saved about 9%, but
+the source then learns one chunk later that the visitor has left.
+
+What helps today:
+
+- In an app: fewer, larger chunks. The cost grows with their number, not with their size.
+- In a self-hosted workerd: the autogate `ts-web-streams` made vinext about 10 to 15% cheaper. It is an unfinished switch, and only a few
+  cases were tested with it.

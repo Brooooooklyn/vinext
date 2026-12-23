@@ -64,8 +64,8 @@ The raw files of the hosted runs are not committed.
 
 ## What to know before quoting a number
 
-- Rounds of the same request differ by 13% in the median and by more than 20% in a quarter of the cases. Differences under about 15% for
-  a single request mean nothing.
+- The lowest and the highest of three to five rounds of the same request differ by 22% in the median, and by more than 30% in a third of
+  the cases. Differences under about 20% for a single request mean nothing.
 - The hosted runs are small: 34 to 40 requests for each page, so the hosted CPU times of two builds of vinext cannot be told apart.
 
 - `app-src/` has no code for one framework only, except `lib/db.ts`: a pool on Node.js, one connection per request on workerd.

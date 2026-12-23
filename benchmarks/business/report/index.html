@@ -505,8 +505,9 @@
     <div class="vb-card" id="cpu-chart" data-embeddable data-source="local">
       <p class="vb-card-title">CPU per request, Next.js = 1</p>
       <p class="vb-card-note">
-        64 requests at a time. Median of three rounds; the thin line is the lowest and highest
-        round. Logarithmic scale.
+        64 requests at a time. Median of three to five rounds; the thin line is the lowest and
+        highest round. The averages on this page leave out the pages renewed every second and the
+        mixed traffic. Logarithmic scale.
       </p>
       <ul class="vb-legend">
         <li><span class="vb-key" style="background: var(--cds-chart-muted)"></span>vinext today</li>
@@ -591,6 +592,24 @@
         >
         on workerd. So most of today's gap comes from the way vinext and workerd work together, not
         from rendering.
+      </li>
+      <li>
+        <b>Streamed AI answers</b> are the one request where the patched vinext stays far behind,
+        with
+        <span
+          class="vb-num"
+          data-draw="num"
+          data-source="local"
+          data-field="fixedRatio"
+          data-where="id=api-chat"
+          data-format="times"
+          >—</span
+        >
+        the CPU time of Next.js. The chat sends 50 small chunks. Most of the gap comes from workerd:
+        the same route without a framework needs about twice the CPU time of Node.js there. vinext
+        adds about as much as Next.js does, about 1 ms of it for a JavaScript stream around every
+        answer. No safe patch was found. Half as many chunks of twice the size made the answer 41%
+        cheaper.
       </li>
       <li>
         <b>ETags.</b> Next.js computes an ETag for each cached page and for JSON of the Pages
@@ -1172,9 +1191,10 @@
         code is the same on both sides, except for the database connection.
       </li>
       <li>
-        On one machine, three rounds of the same request differ by 13% in the median, and by more
-        than 20% in a quarter of the cases. For a single request, a difference of less than about
-        15% between vinext and Next.js means nothing.
+        On one machine, the lowest and the highest of three to five rounds of the same request
+        differ by 22% in the median, and by more than 30% in a third of the cases. For a single
+        request, a difference of less than about 20% between vinext and Next.js means nothing. The
+        averages move by less than 10% from round to round.
       </li>
       <li>
         Each server warmed up for 12 to 18 seconds. Next.js was still getting a few percent faster
@@ -1192,9 +1212,9 @@
       </li>
       <li>
         Under full load, the patched vinext on workerd holds more memory than before for cached
-        pages and APIs: 444 to 604 MB instead of about 190 for the cached pages. With two settings
-        of self-hosted workerd that is about 260 MB. A site on Cloudflare cannot set them, and what
-        the patches mean for its limit of 128 MB was not tested under load.
+        pages and the two JSON APIs: 407 to 604 MB instead of 191 to 261 for the cached pages. With
+        two settings of self-hosted workerd that is 254 to 299 MB. A site on Cloudflare cannot set
+        them, and what the patches mean for its limit of 128 MB was not tested under load.
       </li>
       <li>Image optimization, Partial Prerendering and Cache Components are not covered.</li>
     </ul>

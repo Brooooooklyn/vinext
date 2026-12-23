@@ -12,11 +12,11 @@
     {
       "id": "other",
       "measure": "CPU time, all other requests, one core at full load",
-      "today": "1.13×",
-      "fixed": "0.95×",
+      "today": "1.11×",
+      "fixed": "0.93×",
       "next": "1.00×",
       "ahead": "even",
-      "step": "The rest of the difference to Node.js is garbage collection, text conversion and compiling JavaScript in workerd."
+      "step": "The chat stream is the only request still far behind: workerd would have to send many small chunks faster. For the rest: garbage collection, text conversion and compiling JavaScript in workerd."
     },
     {
       "id": "solo",

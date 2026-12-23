@@ -97,7 +97,7 @@ export const WORKERD = [
     found:
       "With the memory limit of 128 MB, V8 gets only 4 MB for new objects between two clean-ups, and has to clean up often.",
     effect:
-      "Together with the next change: 7% less CPU on average over nine requests, 25% on the admin table and 4% without it, for 54 to 115 MB more memory on rendered pages.",
+      "Together with the next change: 7% less CPU on average over nine requests, 25% on the admin table and 4% without it, for 54 to 115 MB more memory on rendered pages. With the first row as well: 7% less over all 24 requests.",
     state:
       "Works today with the V8 flag --max-semi-space-size=32, for self-hosted workerd only. The source patch is more careful: 8 MB at this limit, which made the admin table 25% cheaper and three other pages no cheaper.",
   },
@@ -109,6 +109,15 @@ export const WORKERD = [
       "Together with the row above, a cached page needs 254 to 261 MB instead of 444 to 604 MB. The cached product page then needed 4 to 22% more CPU.",
     state:
       "Exists in workerd as an autogate, switched off. Self-hosters can switch it on, customers of Cloudflare cannot.",
+  },
+  {
+    change: "Switch on TS_WEB_STREAMS",
+    found:
+      "Each chunk of a streamed answer crosses between JavaScript and C++ several times. The chat stream needs twice the CPU time of Node.js, without any framework.",
+    effect:
+      "vinext's chat stream needed about 10 to 15% less CPU time. The same route without a framework needed no less.",
+    state:
+      "Exists in workerd as an autogate, switched off and unfinished: only a few cases were tested with it. Self-hosters only.",
   },
   {
     change: "Smaller buffers for default reads of byte streams",
@@ -126,7 +135,7 @@ export const NEXT_STEP = {
   cached:
     "Next.js also computes an ETag for each of these answers, about a quarter of its CPU time on the landing page; vinext skips that.",
   other:
-    "The rest of the difference to Node.js is garbage collection, text conversion and compiling JavaScript in workerd.",
+    "The chat stream is the only request still far behind: workerd would have to send many small chunks faster. For the rest: garbage collection, text conversion and compiling JavaScript in workerd.",
   solo: "A request that comes alone costs more on workerd than on Node.js; the reason is not known yet.",
   hosted:
     "Every new isolate loads and compiles the page's code once, and Cloudflare spreads little traffic over many isolates. More traffic for each isolate helps; loading the code when the isolate starts (patch 2) takes this work out of the request.",
