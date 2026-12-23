@@ -773,8 +773,8 @@
         data-format="int"
         >—</span
       >
-      of them. The first time that an isolate runs a page is the most expensive by far, for the
-      product page
+      of them. The first page that an isolate renders costs far more than later ones, because its
+      code is loaded and compiled then:
       <span
         class="vb-num"
         data-draw="num"
@@ -793,7 +793,9 @@
         data-where="id=product-ssr"
         data-format="ms"
         >—</span
-      >. On Vercel, one warm process answered all 40 requests of a page.
+      >
+      on the product page. Next.js pays a similar price, but once for each process, and on Vercel
+      one warm process answered all 40 requests of a page.
     </p>
     <div class="vb-card" id="hosts-table">
       <p class="vb-card-title">All requests, vinext as it is today</p>

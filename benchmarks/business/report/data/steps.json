@@ -1,0 +1,80 @@
+{
+  "rows": [
+    {
+      "id": "landing",
+      "page": "Landing page, cached",
+      "base": 1,
+      "step01": 1.01,
+      "step03": 0.99,
+      "step05": 0.407,
+      "step08": 0.325,
+      "final": 0.317
+    },
+    {
+      "id": "isr-product",
+      "page": "Product page, cached (ISR)",
+      "base": 1.47,
+      "step01": 1.45,
+      "step03": 1.56,
+      "step05": 0.598,
+      "step08": 0.501,
+      "final": 0.394
+    },
+    {
+      "id": "product-ssr",
+      "page": "Product page, 3 API calls",
+      "base": 10.4,
+      "step01": 11,
+      "step03": 8.33,
+      "step05": 8.19,
+      "step08": 8.34,
+      "final": 8.41
+    },
+    {
+      "id": "product-cached",
+      "page": "Product page, cached data",
+      "base": 11.4,
+      "step01": 10.4,
+      "step03": 8.12,
+      "step05": 8.28,
+      "step08": 7.93,
+      "final": 7.73
+    },
+    {
+      "id": "listing",
+      "page": "Category listing, 48 cards",
+      "base": 16.2,
+      "step01": 15.2,
+      "step03": 12.4,
+      "step05": 11.9,
+      "step08": 11.1,
+      "final": 11.7
+    },
+    {
+      "id": "admin-table",
+      "page": "Admin table, 500 rows",
+      "base": 59.8,
+      "step01": 58.3,
+      "step03": 39.3,
+      "step05": 38,
+      "step08": 38.7,
+      "final": 43
+    },
+    {
+      "id": "api-json",
+      "page": "JSON search API",
+      "base": 1.49,
+      "step01": 1.54,
+      "step03": 1.48,
+      "step05": 1.35,
+      "step08": 1.28,
+      "final": 1.03
+    }
+  ],
+  "meta": [
+    {
+      "label": "How",
+      "value": "CPU ms per request on workerd after patches 1, 1 to 3, 1 to 5, 1 to 8 and 1 to 10. Medians of the rounds in results/ab-steps.jsonl."
+    }
+  ]
+}

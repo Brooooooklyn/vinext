@@ -34,7 +34,7 @@
       "fixed": "1.85×",
       "next": "1.00×",
       "ahead": "Next.js",
-      "step": "The first run of a page in an isolate costs up to seven times the CPU time of later ones. Fewer or smaller modules per page would help, and more traffic does."
+      "step": "Every new isolate loads and compiles the page's code once, and Cloudflare spreads little traffic over many isolates. More traffic for each isolate helps; loading the code when the isolate starts (patch 2) takes this work out of the request."
     },
     {
       "id": "product",
@@ -52,7 +52,7 @@
       "fixed": "64 ms",
       "next": "20 ms",
       "ahead": "Next.js",
-      "step": "Find out why the Response Store takes 19 ms for the page's three cached answers and Vercel's data cache 6."
+      "step": "vinext reads the cached answers first and then asks whether they were invalidated. Asking at the same time would save about 7 of 19 ms (calculated)."
     },
     {
       "id": "admin",
@@ -61,7 +61,7 @@
       "fixed": "142 ms",
       "next": "53 ms",
       "ahead": "Next.js",
-      "step": "Skip the page cache for pages without a dynamic segment too, and reduce the CPU time of large pages."
+      "step": "Decide at build time that this page is never stored, so that new isolates do not ask the page cache, and reduce the CPU time of large pages."
     },
     {
       "id": "firstByte",
@@ -70,7 +70,7 @@
       "fixed": "77 ms",
       "next": "37 ms",
       "ahead": "Next.js",
-      "step": "Serve such pages from Cloudflare's cache or as static files, close to the visitor and before the Worker starts."
+      "step": "Serve fully static pages as static files, near the visitor and before the Worker starts. Needs changes to client navigation, forms and draft mode."
     },
     {
       "id": "coldLocal",
@@ -97,7 +97,7 @@
       "fixed": "467 ms",
       "next": "309 ms",
       "ahead": "Next.js",
-      "step": "The second request probably reaches another cold isolate, so faster first runs of a page would help here too."
+      "step": "The second request probably reaches another cold isolate. With patch 2 switched on it took 381 ms in five samples."
     },
     {
       "id": "javascript",
