@@ -17,6 +17,10 @@ import {
   encodeCloudflareCacheTag,
 } from "../packages/cloudflare/src/cache/cdn-adapter.runtime.js";
 import { hasPostConfigLinkHeaders } from "../packages/vinext/src/server/app-response-header-provenance.js";
+import {
+  isFullyBufferedBody,
+  markFullyBufferedBody,
+} from "../packages/vinext/src/server/fully-buffered-response.js";
 
 function buildCachedRouteValue(
   body: string,
@@ -367,6 +371,46 @@ describe("app route handler response helpers", () => {
     expect(result.statusText).toBe("Accepted");
     expect(result.headers.getSetCookie?.()).toEqual(["a=1; Path=/", "draft=1; Path=/"]);
     await expect(result.text()).resolves.toBe("");
+  });
+
+  it("keeps a body fully buffered through its rebuilds, with the same headers as a stream", async () => {
+    const rebuild = (response: Response) =>
+      applyRouteHandlerMiddlewareContext(
+        finalizeRouteHandlerResponse(response, {
+          pendingCookies: ["a=fallback; Path=/", "jar=1; Path=/"],
+          draftCookie: "draft=1; Path=/",
+          isHead: false,
+        }),
+        {
+          headers: new Headers([
+            ["x-middleware-added", "yes"],
+            ["set-cookie", "mw=1; Path=/"],
+          ]),
+          status: 203,
+        },
+      );
+    const init = {
+      headers: [
+        ["set-cookie", "b=2; Path=/"],
+        ["set-cookie", "a=1"],
+        ["content-type", "text/plain"],
+      ] as [string, string][],
+    };
+    const buffered = rebuild(markFullyBufferedBody(new Response("body", init)));
+    const streamed = rebuild(new Response(new Response("body").body, init));
+
+    expect(isFullyBufferedBody(buffered)).toBe(true);
+    expect(isFullyBufferedBody(streamed)).toBe(false);
+    expect(buffered.status).toBe(203);
+    expect(buffered.headers.getSetCookie()).toEqual([
+      "mw=1; Path=/",
+      "jar=1; Path=/",
+      "b=2; Path=/",
+      "a=1; Path=/",
+      "draft=1; Path=/",
+    ]);
+    expect([...buffered.headers]).toEqual([...streamed.headers]);
+    await expect(buffered.text()).resolves.toBe("body");
   });
 
   it("cancels the GET body it drops for an auto-implemented HEAD", () => {
