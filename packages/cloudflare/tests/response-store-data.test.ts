@@ -465,6 +465,47 @@ test("does not resolve soft-tag expiration when the data entry misses", async ()
   expect(store.tagExpirationCalls).toHaveLength(0);
 });
 
+test("reads no expiration for an entry without soft tags", async () => {
+  const store = new TestStore();
+  const handler = new WorkersResponseStoreCacheHandler(store);
+  await handler.set("key", null);
+
+  await expect(handler.get("key")).resolves.not.toBeNull();
+  expect(store.tagExpirationCalls).toHaveLength(0);
+});
+
+// A page rendered with a stale entry is stored as fresh, so a read that misses
+// an invalidation costs more than one response.
+test("sees a soft-tag invalidation that completes after a data miss", async () => {
+  const store = new TestStore();
+  const handler = new WorkersResponseStoreCacheHandler(store);
+
+  await runWithRequestContext(createRequestContext(), async () => {
+    await expect(handler.get("missing", { softTags: ["path"] })).resolves.toBeNull();
+
+    store.tagExpiration = 2_000;
+    store.response = new Response(JSON.stringify({ lastModified: 1_000, value: null }), {
+      headers: { "X-Workers-Response-Store": "BLOB-FRESH" },
+    });
+    await expect(handler.get("key", { softTags: ["path"] })).resolves.toBeNull();
+  });
+});
+
+test("sees a soft-tag invalidation that completes while the data entry is read", async () => {
+  const store = new TestStore();
+  store.fetch = async () => {
+    // Lets an expiration read that has already started get its answer first.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    store.tagExpiration = 2_000;
+    return new Response(JSON.stringify({ lastModified: 1_000, value: null }), {
+      headers: { "X-Workers-Response-Store": "BLOB-FRESH" },
+    });
+  };
+
+  const handler = new WorkersResponseStoreCacheHandler(store);
+  await expect(handler.get("key", { softTags: ["path"] })).resolves.toBeNull();
+});
+
 test("treats an eager soft-tag failure as a miss after finishing the response body", async () => {
   vi.spyOn(console, "error").mockImplementation(() => {});
   let releaseBody!: () => void;

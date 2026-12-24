@@ -16,14 +16,18 @@ import {
   extractExportConstNumber,
   extractExportConstString,
   hasRuntimeExportedName,
+  isClientModule,
+  mayExportRuntimeName,
 } from "./report.js";
 
 /**
  * Read the segment config exports of App layout and page sources. A source MDX
- * without the MDX parser leaves the reader "unreadable".
+ * without the MDX parser leaves the reader "unreadable". A source whose built
+ * module may hold config the reader can't see leaves it "incomplete".
  */
 function createSegmentConfigReader(readMdxEsm: ((source: string) => string) | null) {
   let unreadable = false;
+  let incomplete = false;
   const read = (filePath: string | null | undefined) => {
     if (!filePath) return null;
     let code = fs.readFileSync(filePath, "utf8");
@@ -41,17 +45,31 @@ function createSegmentConfigReader(readMdxEsm: ((source: string) => string) | nu
     const dynamicParams = extractExportConstBoolean(code, "dynamicParams");
     const revalidate = extractExportConstNumber(code, "revalidate");
     const runtime = extractExportConstString(code, "runtime");
+    const generateStaticParams = hasRuntimeExportedName(code, "generateStaticParams")
+      ? () => {}
+      : null;
+    // The runtime sees client references instead of a client module's values,
+    // so it ignores the config read here.
+    const isClient = isClientModule(code);
+    incomplete ||= mayExportRuntimeName(
+      code,
+      Object.entries({
+        dynamic,
+        dynamicParams,
+        generateStaticParams,
+        revalidate,
+        runtime,
+      }).flatMap(([name, value]) => (value === null || isClient ? [name] : [])),
+    );
     return {
       ...(dynamic === null ? {} : { dynamic }),
       ...(dynamicParams === null ? {} : { dynamicParams }),
-      ...(hasRuntimeExportedName(code, "generateStaticParams")
-        ? { generateStaticParams() {} }
-        : {}),
+      ...(generateStaticParams === null ? {} : { generateStaticParams }),
       ...(revalidate === null ? {} : { revalidate }),
       ...(runtime === null ? {} : { runtime }),
     };
   };
-  return { isUnreadable: () => unreadable, read };
+  return { isIncomplete: () => incomplete, isUnreadable: () => unreadable, read };
 }
 
 /**
@@ -75,8 +93,9 @@ function createSegmentConfigReader(readMdxEsm: ((source: string) => string) | nu
 export function classifyAppPageRouteStaticEligibility(
   route: AppRoute,
   readMdxEsm: ((source: string) => string) | null,
+  reader = createSegmentConfigReader(readMdxEsm),
 ): "eligible" | "every-param" | "ineligible" | "unreadable" {
-  const { isUnreadable, read: readSegmentConfig } = createSegmentConfigReader(readMdxEsm);
+  const { isUnreadable, read: readSegmentConfig } = reader;
   const layouts = route.layouts.map(readSegmentConfig);
   const page = readSegmentConfig(route.pagePath);
   const parallelBranches = route.parallelSlots.map((slot) => ({
@@ -142,6 +161,27 @@ export function isAppPageRouteRenderedDynamically(
     // prefetches stay those of a dynamic route.
     const eligibility = classifyAppPageRouteStaticEligibility(route, readMdxEsm);
     return eligibility === "ineligible" || eligibility === "every-param";
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Whether the runtime never stores the route's page, whatever its render does,
+ * so a request for it has no stored response to look up. False for an
+ * "every-param" route, which the runtime can store, and for any source whose
+ * config the built module may see differently.
+ */
+export function isAppPageRouteNeverStored(
+  route: AppRoute,
+  readMdxEsm: ((source: string) => string) | null,
+): boolean {
+  try {
+    const reader = createSegmentConfigReader(readMdxEsm);
+    return (
+      classifyAppPageRouteStaticEligibility(route, readMdxEsm, reader) === "ineligible" &&
+      !reader.isIncomplete()
+    );
   } catch {
     return false;
   }

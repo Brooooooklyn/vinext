@@ -415,7 +415,10 @@ describe("Pages Worker request stage", () => {
         mocks.matchPageRoute.mockImplementation(() => ({ route }));
         const { props, options } = await dispatchFor(`https://tenant-a.example${route.pattern}`);
         expect(props).toMatchObject({ sharedAcrossHosts: false });
-        expect(options).toEqual({ cache: "shared" });
+        expect(options).toEqual({
+          cache: "shared",
+          ...(route.dataKind === "server" ? { storedByPolicyOnlyRoute: "/gssp" } : {}),
+        });
       }
     },
   );
@@ -903,7 +906,10 @@ describe("Pages Worker request stage", () => {
         dispatch,
       );
 
-      expect(dispatch.mock.calls[0]?.[2]).toEqual({ cache: "shared" });
+      expect(dispatch.mock.calls[0]?.[2]).toEqual({
+        cache: "shared",
+        ...(pathname === "/api/hello" ? { storedByPolicyOnlyRoute: "/api/hello" } : {}),
+      });
       await expect(response.json()).resolves.toEqual({
         role: "visitor",
         cookies: ["a=1; Path=/", "b=2; Path=/"],
@@ -1511,7 +1517,10 @@ describe("Pages Worker request stage", () => {
       dispatch,
     );
 
-    expect(dispatch.mock.calls[0]?.[2]).toEqual({ cache: "shared" });
+    expect(dispatch.mock.calls[0]?.[2]).toEqual({
+      cache: "shared",
+      storedByPolicyOnlyRoute: "/gssp",
+    });
     expect(response.headers.get("Cache-Control")).toBe("public, s-maxage=30");
   });
 
@@ -1695,9 +1704,44 @@ describe("Pages Worker request stage", () => {
         requestHost: "example.com",
         stagedHeaders: [],
       },
-      { cache: "shared" },
+      { cache: "shared", storedByPolicyOnlyRoute: "/api/hello" },
     );
   });
+
+  // vinext never stores a request-time route itself. A next.config public
+  // policy can store it, so it is looked up as a static page is.
+  it.each([
+    ["/gssp", null, "/gssp"],
+    ["/api/hello", null, "/api/hello"],
+    ["/gssp", "public, s-maxage=60", undefined],
+    ["/api/hello", "public, s-maxage=60", undefined],
+    ["/page", null, undefined],
+  ])(
+    "names the route only an explicit policy can store: %s with config policy %s",
+    async (pathname, configPolicy, expected) => {
+      if (configPolicy) {
+        mocks.configHeaders.push({
+          source: "/:path*",
+          headers: [{ key: "Cache-Control", value: configPolicy }],
+        });
+      }
+      const dispatch = vi.fn<DispatchWorkerResponseStage>(async () => new Response("stage"));
+
+      await handleRequestStage(
+        new Request(`https://example.com${pathname}`),
+        undefined,
+        undefined,
+        dispatch,
+      );
+
+      const [, props, options] = dispatch.mock.calls[0]!;
+      expect(options).toEqual({
+        cache: "shared",
+        ...(expected === undefined ? {} : { storedByPolicyOnlyRoute: expected }),
+      });
+      expect(JSON.stringify(props)).not.toContain("storedByPolicyOnlyRoute");
+    },
+  );
 
   it("bypasses shared dispatch without reconstructing WebSocket responses", async () => {
     const webSocket = {};

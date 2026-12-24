@@ -1155,4 +1155,249 @@ describe("Cloudflare Response Store Worker query-free cache identity", () => {
     expect(regenerated.status).toBe(403);
     expect(await regenerated.text()).toBe("regenerated");
   });
+
+  describe("lookups that are expected to miss", () => {
+    afterEach(() => vi.useRealTimers());
+
+    // Reports a response's cache status and whether the store was read for it.
+    function createVisitor(
+      storedByPolicyOnly: boolean,
+      dispatchProps?: Record<string, unknown>,
+      { store } = createMemoryStore(),
+    ) {
+      stages.request.mockImplementation((request: Request, _env, _ctx, dispatchResponseStage) => {
+        const { pathname } = new URL(request.url);
+        return dispatchResponseStage(
+          request,
+          { apiUrl: pathname, kind: "pages-api", ...dispatchProps },
+          {
+            cache: "shared",
+            ...(storedByPolicyOnly
+              ? { storedByPolicyOnlyRoute: `/${pathname.split("/")[1]}/[id]` }
+              : {}),
+          },
+        );
+      });
+      const handler = createVinextResponseStoreHandler(store);
+      return async (path: string, headers?: Record<string, string>) => {
+        store.fetch.mockClear();
+        const ctx = context();
+        const response = await handler.fetch(
+          new Request(`https://example.com${path}`, { headers }),
+          {} as never,
+          ctx,
+        );
+        const body = await response.text();
+        await Promise.all(ctx.waitUntil.mock.calls.map(([promise]) => promise));
+        return {
+          body,
+          looksUp: store.fetch.mock.calls.length > 0,
+          status: response.headers.get("X-Vinext-Cache"),
+        };
+      };
+    }
+
+    const refused = () =>
+      new Response("private", { headers: { "Cache-Control": "private, no-store" } });
+    const stored = () =>
+      new Response("shared", {
+        headers: { "Cache-Control": "private, no-store", "CDN-Cache-Control": "max-age=60" },
+      });
+
+    it("skips a policy-only route's lookup once its response was refused", async () => {
+      const visit = createVisitor(true);
+      stages.response.mockImplementation(
+        async (request: Request) =>
+          new Response(request.url, { headers: { "Cache-Control": "private, no-store" } }),
+      );
+
+      expect(await visit("/orders/1")).toMatchObject({ looksUp: true, status: "BYPASS" });
+      // Every path of the route skips it, and each request gets its own render.
+      expect(await visit("/orders/1")).toEqual({
+        body: "https://example.com/orders/1",
+        looksUp: false,
+        status: "BYPASS",
+      });
+      expect(await visit("/orders/2")).toEqual({
+        body: "https://example.com/orders/2",
+        looksUp: false,
+        status: "BYPASS",
+      });
+      // Another route is looked up until its own response is refused.
+      expect(await visit("/stock/1")).toMatchObject({ looksUp: true, status: "BYPASS" });
+    });
+
+    it("stores and serves an explicit provider policy after its route was refused", async () => {
+      const visit = createVisitor(true);
+      stages.response.mockImplementation(async (request: Request) =>
+        request.url.endsWith("/shared") ? stored() : refused(),
+      );
+
+      await visit("/orders/1");
+      expect(await visit("/orders/shared")).toMatchObject({ looksUp: false, status: "MISS" });
+      expect(await visit("/orders/shared")).toEqual({
+        body: "shared",
+        looksUp: true,
+        status: "HIT",
+      });
+      // A later refusal doesn't hide the route's stored paths again.
+      expect(await visit("/orders/1")).toMatchObject({ looksUp: true, status: "BYPASS" });
+      expect(await visit("/orders/shared")).toMatchObject({ looksUp: true, status: "HIT" });
+      expect(stages.response).toHaveBeenCalledTimes(3);
+    });
+
+    // Another isolate stored the entry, and this one only sees visitors whose
+    // own responses are never stored, so nothing but a lookup can find it.
+    it("looks up a refused policy-only route again after a minute", async () => {
+      vi.useFakeTimers({ toFake: ["Date"], now: 1_000_000 });
+      const cookie = { cookie: "a=1" };
+      stages.response.mockImplementation(async (request: Request) =>
+        request.url.endsWith("/shared") && !request.headers.has("cookie") ? stored() : refused(),
+      );
+      const memoryStore = createMemoryStore();
+      const visitOtherIsolate = createVisitor(true, undefined, memoryStore);
+      expect(await visitOtherIsolate("/orders/shared")).toMatchObject({ status: "MISS" });
+      // A new handler remembers nothing, as a new isolate doesn't.
+      const visit = createVisitor(true, undefined, memoryStore);
+
+      expect(await visit("/orders/1")).toMatchObject({ looksUp: true, status: "BYPASS" });
+      vi.setSystemTime(1_000_000 + 59_999);
+      expect(await visit("/orders/shared", cookie)).toMatchObject({ looksUp: false });
+      // The refusal above didn't start another minute.
+      vi.setSystemTime(1_000_000 + 60_000);
+      expect(await visit("/orders/shared", cookie)).toMatchObject({ looksUp: true, status: "HIT" });
+
+      // The route has a stored response, so no later refusal stops its lookups.
+      expect(await visit("/orders/1")).toMatchObject({ looksUp: true, status: "BYPASS" });
+      expect(await visit("/orders/shared", cookie)).toMatchObject({ looksUp: true, status: "HIT" });
+    });
+
+    it("skips a route that is still refused for another minute", async () => {
+      vi.useFakeTimers({ toFake: ["Date"], now: 1_000_000 });
+      const visit = createVisitor(true);
+      stages.response.mockImplementation(async () => refused());
+
+      await visit("/orders/1");
+      vi.setSystemTime(1_000_000 + 60_000);
+      expect(await visit("/orders/2")).toMatchObject({ looksUp: true });
+      expect(await visit("/orders/3")).toMatchObject({ looksUp: false });
+    });
+
+    it("keeps looking up a policy-only route whose response was stored", async () => {
+      const visit = createVisitor(true);
+      stages.response.mockImplementation(async () => stored());
+
+      expect(await visit("/orders/1")).toMatchObject({ looksUp: true, status: "MISS" });
+      expect(await visit("/orders/1")).toMatchObject({ looksUp: true, status: "HIT" });
+      expect(await visit("/orders/2")).toMatchObject({ looksUp: true, status: "MISS" });
+      expect(stages.response).toHaveBeenCalledTimes(2);
+    });
+
+    it.each([404, 500, 503, 206, 304])("learns nothing from a %s", async (status) => {
+      const visit = createVisitor(true);
+      stages.response.mockImplementation(
+        async () =>
+          new Response(status === 304 ? null : "answer", {
+            headers: { "Cache-Control": "private, no-store" },
+            status,
+          }),
+      );
+
+      await visit("/orders/1");
+      expect(await visit("/orders/1")).toMatchObject({ looksUp: true });
+    });
+
+    // Admission refuses an endpoint's response to these requests whatever policy
+    // it declares, but they are served the response an anonymous one stored.
+    it.each([
+      [true, "pages-api", undefined],
+      [true, "hybrid-pages", "api"],
+      [true, "app-route-handler", undefined],
+      [false, "app-route-handler", undefined],
+    ])(
+      "learns nothing from an endpoint's refusal of credentials (policy-only: %s, %s %s)",
+      async (policyOnly, kind, resourceKind) => {
+        const visit = createVisitor(policyOnly, { kind, resourceKind });
+        stages.response.mockImplementation(async (request: Request) =>
+          request.headers.has("cookie") ? refused() : stored(),
+        );
+
+        expect(await visit("/orders/1", { cookie: "a=1" })).toMatchObject({
+          looksUp: true,
+          status: "BYPASS",
+        });
+        expect(await visit("/orders/1", { cookie: "a=1" })).toMatchObject({ looksUp: true });
+        expect(await visit("/orders/1")).toMatchObject({ looksUp: true, status: "MISS" });
+        expect(await visit("/orders/1", { cookie: "a=1" })).toEqual({
+          body: "shared",
+          looksUp: true,
+          status: "HIT",
+        });
+      },
+    );
+
+    it.each([
+      ["pages-page", undefined],
+      ["hybrid-pages", "page"],
+    ])("learns from the refusal of a page with cookies (%s %s)", async (kind, resourceKind) => {
+      const visit = createVisitor(true, { kind, resourceKind });
+      stages.response.mockImplementation(async () => refused());
+
+      expect(await visit("/orders/1", { cookie: "a=1" })).toMatchObject({ looksUp: true });
+      expect(await visit("/orders/1", { cookie: "a=1" })).toMatchObject({ looksUp: false });
+    });
+
+    it("skips only the refused key, for a minute, without a policy-only route", async () => {
+      vi.useFakeTimers({ toFake: ["Date"], now: 1_000_000 });
+      const visit = createVisitor(false);
+      stages.response.mockImplementation(async () => refused());
+
+      expect(await visit("/orders/1")).toMatchObject({ looksUp: true });
+      vi.setSystemTime(1_000_000 + 59_999);
+      expect(await visit("/orders/1")).toMatchObject({ looksUp: false, status: "BYPASS" });
+      expect(await visit("/orders/2")).toMatchObject({ looksUp: true });
+
+      // The refusal above didn't start another minute.
+      vi.setSystemTime(1_000_000 + 60_000);
+      expect(await visit("/orders/1")).toMatchObject({ looksUp: true });
+
+      // A render that is stored is looked up at once.
+      stages.response.mockImplementation(async () => stored());
+      expect(await visit("/orders/1")).toMatchObject({ looksUp: false, status: "MISS" });
+      expect(await visit("/orders/1")).toMatchObject({ looksUp: true, status: "HIT" });
+    });
+
+    it("learns from a refused completed response", async () => {
+      const visit = createVisitor(false);
+      stages.response.mockImplementation(async () => {
+        const response = new Response("streamed", {
+          headers: { "Cache-Control": "public, max-age=60" },
+        });
+        return (
+          deferResponseStoreAdmission(response, async (admitted) => {
+            await admitted.arrayBuffer();
+            return refused();
+          }) ?? response
+        );
+      });
+
+      expect(await visit("/orders/1")).toMatchObject({ looksUp: true, status: "MISS" });
+      expect(await visit("/orders/1")).toEqual({
+        body: "streamed",
+        looksUp: false,
+        status: "MISS",
+      });
+    });
+
+    it.each([true, false])("always looks up a warm-up (policy-only: %s)", async (policyOnly) => {
+      const visit = createVisitor(policyOnly);
+      stages.response.mockImplementation(async () => refused());
+
+      await visit("/orders/1");
+      expect(await visit("/orders/1")).toMatchObject({ looksUp: false });
+      expect(
+        await visit("/orders/1", { "user-agent": "vinext-cloudflare-cdn-warm" }),
+      ).toMatchObject({ looksUp: true });
+    });
+  });
 });

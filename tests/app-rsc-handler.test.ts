@@ -154,6 +154,7 @@ type TestRoute = {
   isDynamic: boolean;
   layouts?: readonly unknown[];
   layoutTreePositions?: readonly number[];
+  neverStored?: boolean;
   params?: readonly string[];
   page?: { default?: unknown } | null;
   pattern: string;
@@ -2956,6 +2957,241 @@ describe("createAppRscHandler", () => {
     await expect(response.text()).resolves.toBe("dynamic stage");
     expect(dispatchResponseStage.mock.calls[0]?.[1]).toMatchObject({ forceDynamic: true });
     expect(dispatchResponseStage.mock.calls[0]?.[2]).toEqual({ cache: "bypass" });
+  });
+
+  describe("routes the build found never stored", () => {
+    const dispatchAbout = async (
+      overrides: Partial<TestHandlerOptions> = {},
+      { headers, path = "/docs/about" }: { headers?: Headers; path?: string } = {},
+    ) => {
+      const route = createPageRoute({ neverStored: true });
+      const matchRoute = (pathname: string) =>
+        pathname === "/about" ? { params: {}, route } : null;
+      const dispatchResponseStage = vi.fn<DispatchAppWorkerResponseStage>(
+        async () => new Response("stage"),
+      );
+      await createHandler({
+        configHeaders: [],
+        matchRequestRoute: matchRoute,
+        matchRoute,
+        ...overrides,
+      })(
+        new Request(`https://example.test${path}`, { headers }),
+        null,
+        false,
+        dispatchResponseStage,
+      );
+      expect(dispatchResponseStage).toHaveBeenCalledOnce();
+      return dispatchResponseStage.mock.calls[0]!;
+    };
+
+    it("dispatches a page past the cache", async () => {
+      const [, props, options] = await dispatchAbout();
+
+      expect(options).toEqual({ cache: "bypass" });
+      // Only the lookup is skipped: the render keeps its own fetch defaults.
+      expect(props).toMatchObject({ kind: "app-page", forceDynamic: false });
+      expect(props).not.toHaveProperty("neverStored");
+
+      const headers = createRscRequestHeaders();
+      const [, rscProps, rscOptions] = await dispatchAbout(
+        {},
+        { headers, path: await createRscRequestUrl("/docs/about", headers) },
+      );
+      expect(rscProps).toMatchObject({ kind: "app-page", isRscRequest: true });
+      expect(rscOptions).toEqual({ cache: "bypass" });
+    });
+
+    // Deploy warming skips a response labelled BYPASS, and takes a private one
+    // without any cache status for a failed fill.
+    it.each(["/docs/about", "/docs/missing"])("labels the response of %s BYPASS", async (path) => {
+      const respond = async (stageResponse: Response, neverStored = true) => {
+        const route = createPageRoute({ neverStored });
+        const matchRoute = (pathname: string) =>
+          pathname === "/about" ? { params: {}, route } : null;
+        const response = await createHandler({
+          configHeaders: [],
+          matchRequestRoute: matchRoute,
+          matchRoute,
+        })(
+          new Request(`https://example.test${path}`),
+          null,
+          false,
+          vi.fn<DispatchAppWorkerResponseStage>(async () => stageResponse),
+        );
+        return [response.headers.get("X-Vinext-Cache"), response.headers.get("X-Nextjs-Cache")];
+      };
+
+      expect(await respond(new Response("stage"))).toEqual(["BYPASS", "BYPASS"]);
+      // A transport can return a response with immutable headers.
+      expect(await respond(Response.redirect("https://example.test/login"))).toEqual([
+        "BYPASS",
+        "BYPASS",
+      ]);
+      // The status an adapter reports itself stays.
+      expect(
+        await respond(new Response("stage", { headers: { "X-Vinext-Cache": "DYNAMIC" } })),
+      ).toEqual(["DYNAMIC", null]);
+      if (path === "/docs/about") {
+        expect(await respond(new Response("stage"), false)).toEqual([null, null]);
+      }
+    });
+
+    it("keeps a page shared under a next.config public policy", async () => {
+      const [, , options] = await dispatchAbout({
+        configHeaders: [
+          { source: "/about", headers: [{ key: "Cache-Control", value: "public, s-maxage=60" }] },
+        ],
+      });
+
+      expect(options).toEqual({ cache: "shared" });
+    });
+
+    // Only a shared dispatch takes a provider policy or cache tags off the
+    // public response.
+    it.each(["/docs/about", "/docs/missing"])(
+      "keeps %s shared when middleware sets a provider policy or tags",
+      async (path) => {
+        useSplitPolicyAdapter();
+        const middleware = (name: string) => ({
+          default: () =>
+            new Response(null, { headers: { "x-middleware-next": "1", [name]: "max-age=60" } }),
+        });
+
+        const [, , provider] = await dispatchAbout(
+          { middlewareModule: middleware("CDN-Cache-Control") },
+          { path },
+        );
+        const [, , tagged] = await dispatchAbout(
+          { middlewareModule: middleware("Cache-Tag") },
+          { path },
+        );
+        const [, , browser] = await dispatchAbout(
+          { middlewareModule: middleware("Cache-Control") },
+          { path },
+        );
+
+        expect(provider).toEqual({ cache: "shared" });
+        expect(tagged).toEqual({ cache: "shared" });
+        expect(browser).toEqual({ cache: "bypass" });
+      },
+    );
+
+    it("keeps an intercepted render shared, whose tree isn't the matched route's", async () => {
+      const feedRoute = createPageRoute({
+        neverStored: true,
+        pattern: "/feed",
+        routeSegments: ["feed"],
+      });
+      const headers = createRscRequestHeaders({ interceptionContext: "/feed" });
+      const matchInterceptRoute: TestHandlerOptions["matchInterceptRoute"] = (target, source) =>
+        (target === "/about" || target === "/photos/1") && source === "/feed"
+          ? {
+              interceptionForceDynamic: false,
+              interceptionSourceIsConcrete: true,
+              params: {},
+              route: feedRoute,
+            }
+          : null;
+      const matchRoute = (pathname: string) => {
+        if (pathname === "/about") {
+          return { params: {}, route: createPageRoute({ neverStored: true }) };
+        }
+        return pathname === "/feed" ? { params: {}, route: feedRoute } : null;
+      };
+
+      // A target with its own route, and one that matches only as an interception.
+      for (const target of ["/docs/about", "/docs/photos/1"]) {
+        const [, , options] = await dispatchAbout(
+          {
+            matchInterceptRoute,
+            matchRequestRoute: (pathname) => (pathname === "/about" ? matchRoute(pathname) : null),
+            matchRoute,
+          },
+          { headers, path: await createRscRequestUrl(target, headers) },
+        );
+        expect(options).toEqual({ cache: "shared" });
+      }
+    });
+
+    it("dispatches an unmatched URL's 404 past the cache", async () => {
+      const [, props, options] = await dispatchAbout({}, { path: "/docs/missing" });
+
+      expect(props).toMatchObject({ kind: "app-not-found" });
+      expect(options).toEqual({ cache: "bypass" });
+    });
+
+    // An explicit provider policy can store a Route Handler's response, so its
+    // dispatch only names the route the adapter may skip a lookup for.
+    it("names a Route Handler only an explicit policy can store", async () => {
+      const route = createPageRoute({
+        __loadPage: undefined,
+        isDynamic: true,
+        neverStored: true,
+        page: null,
+        params: ["id"],
+        pattern: "/api/items/:id",
+        routeHandler: { GET: () => new Response("route") },
+        routeSegments: ["api", "items", "[id]"],
+      });
+      const matchRoute = () => ({ params: { id: "1" }, route });
+      const path = "/docs/api/items/1";
+
+      const [, props, options] = await dispatchAbout(
+        { matchRequestRoute: matchRoute, matchRoute },
+        { path },
+      );
+      expect(props).toMatchObject({ kind: "app-route-handler" });
+      expect(props).not.toHaveProperty("storedByPolicyOnlyRoute");
+      expect(options).toEqual({ cache: "shared", storedByPolicyOnlyRoute: "/api/items/:id" });
+
+      const [, , configured] = await dispatchAbout(
+        {
+          configHeaders: [
+            {
+              source: "/api/items/:id",
+              headers: [{ key: "Cache-Control", value: "public, s-maxage=60" }],
+            },
+          ],
+          matchRequestRoute: matchRoute,
+          matchRoute,
+        },
+        { path },
+      );
+      expect(configured).toEqual({ cache: "shared" });
+    });
+
+    it.each([
+      ["api", undefined, "/api/items/:id"],
+      ["page", "server", "/api/items/:id"],
+      ["page", "none", undefined],
+      ["page", "static", undefined],
+    ] as const)(
+      "names a hybrid Pages %s route with %s data only when it renders per request",
+      async (resourceKind, dataKind, expected) => {
+        const [, props, options] = await dispatchAbout(
+          {
+            renderPagesFallback: async (fallbackOptions) =>
+              fallbackOptions.dispatchPagesResponseStage?.(
+                fallbackOptions.request,
+                resourceKind,
+                dataKind,
+                false,
+                false,
+                undefined,
+                "/api/items/:id",
+              ) ?? null,
+          },
+          { path: "/docs/api/items/1" },
+        );
+
+        expect(props).toMatchObject({ kind: "hybrid-pages" });
+        expect(options).toEqual({
+          cache: "shared",
+          ...(expected === undefined ? {} : { storedByPolicyOnlyRoute: expected }),
+        });
+      },
+    );
   });
 
   // Next.js rewrites an intercepted request to the intercepting route's own app

@@ -25,6 +25,8 @@ import { parseSync } from "vite";
 import type { ESTree } from "vite";
 import type { Route } from "../routing/pages-router.js";
 import type { AppRoute } from "../routing/app-router.js";
+import { hasUseClientDirective } from "../plugins/app-segment-config-validation.js";
+import { collectBindingNames } from "../plugins/ast-utils.js";
 import { findDir } from "../utils/project.js";
 import type { PrerenderResult } from "./prerender.js";
 
@@ -168,6 +170,33 @@ export function hasExportedName(code: string, name: string): boolean {
 export function hasRuntimeExportedName(code: string, name: string): boolean {
   const program = parseRouteModule(code);
   return program !== null && hasRuntimeExportedNameInProgram(program, name);
+}
+
+/**
+ * Whether the built module may export one of `names`: it does by name, or a
+ * value-bearing `export *` or a source that can't be parsed hides what it
+ * exports.
+ */
+export function mayExportRuntimeName(code: string, names: readonly string[]): boolean {
+  const program = parseRouteModule(code);
+  if (program === null || hasRuntimeExportAllInProgram(program)) return true;
+  // `export const { GET, revalidate } = config` binds names the by-name check
+  // doesn't see.
+  const bindings = new Set<string>();
+  for (const node of program.body) {
+    if (node.type !== "ExportNamedDeclaration") continue;
+    if (node.declaration?.type !== "VariableDeclaration") continue;
+    for (const declarator of node.declaration.declarations) {
+      collectBindingNames(declarator.id, bindings);
+    }
+  }
+  return names.some((name) => bindings.has(name) || hasRuntimeExportedNameInProgram(program, name));
+}
+
+/** Whether the source is a `"use client"` module, which is built into client references. */
+export function isClientModule(code: string): boolean {
+  const program = parseRouteModule(code);
+  return program !== null && hasUseClientDirective(program);
 }
 
 function hasNamedExportInProgram(program: Program, name: string): boolean {
@@ -800,6 +829,20 @@ export function classifyAppRouteHandler(filePath: string): {
         (revalidateValue !== null && revalidateValue > 0) ||
         hasRuntimeExportedNameInProgram(program, "generateStaticParams")),
   };
+}
+
+/**
+ * Whether vinext itself never stores a Route Handler's responses, so only an
+ * explicit provider policy such as `CDN-Cache-Control` can: its source has no
+ * config that opts into static generation. False when that can't be read.
+ */
+export function isAppRouteHandlerStoredByPolicyOnly(code: string): boolean {
+  const dynamicValue = extractExportConstString(code, "dynamic");
+  return !mayExportRuntimeName(code, [
+    "generateStaticParams",
+    ...(dynamicValue === "auto" ? [] : ["dynamic"]),
+    ...(extractExportConstNumber(code, "revalidate") === 0 ? [] : ["revalidate"]),
+  ]);
 }
 
 // ─── Row building ─────────────────────────────────────────────────────────────
