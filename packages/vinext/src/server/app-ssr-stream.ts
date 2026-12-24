@@ -34,6 +34,13 @@ type ReplayableRscEmbedTransform = RscEmbedTransform & {
    * stream, whose omitted references stay suspended.
    */
   replay(options?: { keepOpen?: boolean }): ReadableStream<Uint8Array> | null;
+  /**
+   * Stop keeping the stream's bytes for replay(), once no render can ask for
+   * one. A raw buffer already asked for still gets them all, and a mirror that
+   * may still start keeps them until the stream ends: a render that has ended
+   * can't make its predicate true anymore.
+   */
+  endReplays(): void;
 };
 
 type RscEmbedTransformOptions = {
@@ -265,8 +272,10 @@ export function createRscEmbedTransform(
   // How many of rawChunks have been embedded, to replay them into a mirror
   // that starts mid-stream.
   let embeddedRawChunkCount = 0;
+  let rawBufferRequested = false;
   let rawBufferTaken = false;
   let rawChunksReleased = false;
+  let replaysEnded = false;
   let finalized = false;
   let reading = false;
   let readDone = false;
@@ -363,9 +372,13 @@ export function createRscEmbedTransform(
   // getRawBuffer() keeps its own copy, but a mirror that may still start
   // replays rawChunks, so they're released only once it can't.
   function releaseRawChunks(): void {
+    const mirror = options.mirrorNextFlight;
     const mayStartMirror =
-      typeof options.mirrorNextFlight === "function" && !mirroredNextFlightBootstrap && !finalized;
-    if (rawBufferTaken && !mayStartMirror) {
+      typeof mirror === "function" &&
+      !mirroredNextFlightBootstrap &&
+      !finalized &&
+      !(replaysEnded && readDone && !mirror());
+    if ((rawBufferTaken || (replaysEnded && !rawBufferRequested)) && !mayStartMirror) {
       rawChunks.length = 0;
       rawChunksReleased = true;
     }
@@ -375,7 +388,9 @@ export function createRscEmbedTransform(
   function startNextFlightMirror(): string {
     if (mirroredNextFlightBootstrap) return "";
     const mirror = options.mirrorNextFlight;
-    if (mirror !== true && (typeof mirror !== "function" || !mirror())) return "";
+    if (mirror !== true && (typeof mirror !== "function" || rawChunksReleased || !mirror())) {
+      return "";
+    }
     mirroredNextFlightBootstrap = true;
     let scripts =
       inlineScript(createNextFlightBootstrapScript()) +
@@ -401,7 +416,7 @@ export function createRscEmbedTransform(
       while (true) {
         const result = await reader.read();
         if (result.done) break;
-        rawChunks.push(result.value);
+        if (!rawChunksReleased) rawChunks.push(result.value);
         for (const replay of replays) replay.controller.enqueue(result.value);
         chunkDecoder.decode(result.value, pendingChunks);
         pendingRawChunkCount++;
@@ -410,6 +425,7 @@ export function createRscEmbedTransform(
       for (const replay of replays.splice(0)) {
         if (!replay.keepOpen) replay.controller.close();
       }
+      releaseRawChunks();
     } catch (error) {
       if (process.env.NODE_ENV !== "production") {
         console.warn("[vinext] RSC embed stream read error:", error);
@@ -497,6 +513,9 @@ export function createRscEmbedTransform(
     },
 
     async getRawBuffer(): Promise<ArrayBuffer> {
+      // The cache stores this buffer, so it's never one with bytes missing.
+      if (rawChunksReleased) throw new Error("[vinext] The RSC stream's bytes were released");
+      rawBufferRequested = true;
       await pumpPromise;
       const buffer = concatUint8Arrays(rawChunks);
       rawBufferTaken = true;
@@ -524,6 +543,11 @@ export function createRscEmbedTransform(
           if (index !== -1) replays.splice(index, 1);
         },
       });
+    },
+
+    endReplays(): void {
+      replaysEnded = true;
+      releaseRawChunks();
     },
   };
 }

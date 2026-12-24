@@ -1,5 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
+import v8 from "node:v8";
+import vm from "node:vm";
 import { createBuilder } from "vite";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import vinext from "../packages/vinext/src/index.js";
@@ -71,6 +74,62 @@ describe("App Router production Flight framing", () => {
       expect(payload).not.toContain("This page could not be accessed.");
       expect(payload).not.toContain("You're not authorized to access this page.");
     }
+  });
+
+  it("drops the Flight bytes it has embedded while the page still streams", async () => {
+    const { handleSsr } = (await import(
+      pathToFileURL(path.join(fixtureDir, "dist/server/ssr/index.js")).href
+    )) as typeof import("../packages/vinext/src/server/app-ssr-entry.js");
+    v8.setFlagsFromString("--expose-gc");
+    const gc = vm.runInNewContext("gc") as () => void;
+
+    // The copy of the payload the document embeds, which nothing captures for
+    // the cache. Any text does: only the browser decodes it.
+    const chunks = Array.from({ length: 8 }, (_, index) =>
+      new TextEncoder().encode(`embedded-${index};`),
+    );
+    // The suspended read loop may still hold the last chunk it read.
+    const embedded = chunks.slice(0, -1).map((chunk) => new WeakRef(chunk));
+    let sideController!: ReadableStreamDefaultController<Uint8Array>;
+    const sideStream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        sideController = controller;
+        for (const chunk of chunks.splice(0)) controller.enqueue(chunk);
+      },
+    });
+    const flightResponse = await fetchRsc(baseUrl, "/streaming");
+    expect(flightResponse.status).toBe(200);
+    const { htmlStream } = await handleSsr(
+      flightResponse.body!,
+      { pathname: "/streaming", searchParams: new URLSearchParams(), params: {} },
+      undefined,
+      { sideStream },
+    );
+
+    const reader = htmlStream.getReader();
+    const decoder = new TextDecoder();
+    let html = "";
+    const readUntil = async (text: string) => {
+      while (!html.includes(text)) {
+        const { done, value } = await reader.read();
+        if (done) throw new Error(`The document ended without ${text}`);
+        html += decoder.decode(value, { stream: true });
+      }
+    };
+    await readUntil("embedded-7;");
+    const countHeld = () => embedded.filter((chunk) => chunk.deref() !== undefined).length;
+    for (let round = 0; round < 5 && countHeld() > 0; round++) {
+      await new Promise((resolve) => setImmediate(resolve));
+      gc();
+    }
+    expect(countHeld()).toBe(0);
+    expect(html).not.toContain("<p>late</p>");
+
+    // The production server runs in this process.
+    (globalThis as { __finishStreamingPage?: () => void }).__finishStreamingPage!();
+    sideController.close();
+    await readUntil("</html>");
+    expect(html).toContain("<p>late</p>");
   });
 
   it("keeps long user text that resembles preload hints inert", async () => {
