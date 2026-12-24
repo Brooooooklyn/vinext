@@ -16,7 +16,12 @@ const ROUTE_OWNED_CLIENT_SHIMS = new Set([
   "compat-router",
   "dynamic",
   "dynamic-preload-chunks",
+  // Pages Router pages and components that import them. The App Router's own
+  // error UI is default-global-error, and next/router loads next/error lazily.
+  "error",
   "form",
+  "head",
+  "head-state",
   "image",
   // Only image-props imports it. A group also takes in its modules'
   // dependencies, so in "vinext" it would load ipaddr.js on every page.
@@ -54,35 +59,51 @@ const PAGE_OWNED_CLIENT_SHIMS = new Set([
   "error",
 ]);
 
-// The App Router navigation runtime: the prefetch cache, history writes and
-// navigation. Only the App Router browser entry imports it statically; next/link
-// loads it lazily and next/form imports it. Builds with Pages Router pages give
-// it a chunk of its own. In "vinext" it, and its server/ dependencies, would
-// load on every Pages Router page; left to graph-based chunking, Link's lazy App
-// Router imports would split it into many small chunks. App-only builds keep it
-// in "vinext": every page loads it, so its own chunk would be an extra request.
+// The App Router runtime: the prefetch cache, history writes and navigation,
+// and the components that render a route's tree (slots, error boundaries, the
+// default error page, streamed metadata). Only the App Router browser entry and
+// Flight rows need it; next/link loads the navigation part lazily and next/form
+// imports it. Builds with Pages Router pages give it a chunk of its own. In
+// "vinext" it, and its server/ dependencies, would load on every Pages Router
+// page; left to graph-based chunking, Link's lazy App Router imports would split
+// it into many small chunks. App-only builds keep it in "vinext": every page
+// loads it, so its own chunk would be an extra request.
 const APP_ROUTER_RUNTIME_SHIMS = new Set([
   "app-router-navigation",
+  "app-router-scroll",
   "app-router-scroll-state",
+  "caught-not-found-boundaries",
+  "client-page-root",
+  "default-global-error",
+  "error-boundary",
+  "error-boundary-navigation",
   "internal/app-prefetch-rsc-request",
+  "internal/client-reference-loader",
+  "internal/link-app-runtime",
+  "metadata-html",
+  "route-fonts",
+  "slot",
+  "streamed-icons",
 ]);
 
-// Modules the App Router navigation runtime shares with next/link, next/router
-// and the config matchers. A group also takes in its modules' dependencies, so
-// these would otherwise join "vinext-app-router" and every page using those
-// shims would load the runtime.
+// Modules the App Router runtime shares with next/link, next/router and the
+// config matchers. A group also takes in its modules' dependencies, so these
+// would otherwise join "vinext-app-router" and every page using those shims
+// would load the runtime. tests/client-bundle-boundaries.test.ts fails when a
+// new shared module is missing here.
 const APP_ROUTER_RUNTIME_SHARED_MODULES = new Set([
   "client/navigation-runtime",
+  "client/window-next",
   "server/headers",
   "utils/external-url",
   "utils/html-limited-bots",
 ]);
 
-// The next/navigation hooks and the client navigation state they read. A
-// Pages-only build gives them a chunk of their own, which loads only with the
-// pages that import next/navigation or next/error. They can't join the App
-// Router runtime's chunk, which imports them: those pages would load the
-// runtime too.
+// The next/navigation hooks and the client navigation state they read. Builds
+// with Pages Router pages give them a chunk of their own, which on that router
+// loads only with the pages that import next/navigation or next/error. They
+// can't join the App Router runtime's chunk, which imports them: those pages
+// would load the runtime too.
 const PAGES_NAVIGATION_SHIMS = new Set([
   "internal/navigation-untracked",
   "internal/pages-router-accessor",
@@ -157,9 +178,10 @@ function getPackageName(id: string): string | null {
 
 /**
  * The App Router client build module that registers the client references
- * whose modules are in the "vinext" chunk (see
- * plugins/rsc-client-reference-loaders.ts). It joins that chunk, so it loads
- * with the browser entry without adding to the entry's own chunk.
+ * whose modules are in the chunks every App Router page loads (see
+ * plugins/rsc-client-reference-loaders.ts). It joins the App Router runtime's
+ * chunk, so it loads with the browser entry without adding to the entry's own
+ * chunk, and Pages Router pages load neither.
  */
 export const RESOLVED_EAGER_CLIENT_REFERENCES_ID = "\0virtual:vinext-client-reference-eager";
 
@@ -169,9 +191,10 @@ export const RESOLVED_EAGER_CLIENT_REFERENCES_ID = "\0virtual:vinext-client-refe
  * Splits the client bundle into:
  * - "framework" — React, ReactDOM, and scheduler (loaded on every page)
  * - "vinext"    — shared vinext runtime shims
- * - "vinext-navigation" — the next/navigation hooks, in Pages Router builds
- * - "vinext-app-router" — the App Router navigation runtime, in builds with
- *   Pages Router pages
+ * - "vinext-navigation" — the next/navigation hooks, in builds with Pages
+ *   Router pages
+ * - "vinext-app-router" — the App Router runtime, in builds with Pages Router
+ *   pages
  *
  * Route-owned (App Router) or page-owned (Pages Router) client shims and all
  * other vendor code are left to the bundler's graph-based chunking so they
@@ -210,7 +233,9 @@ export function createClientManualChunks(
     //
     // `shimsDir` is slash-normalized with a trailing slash; the bundler-provided
     // id can carry native backslashes on Windows, so slash it before matching.
-    if (id === RESOLVED_EAGER_CLIENT_REFERENCES_ID) return "vinext";
+    if (id === RESOLVED_EAGER_CLIENT_REFERENCES_ID) {
+      return splitAppRouterRuntime ? "vinext-app-router" : "vinext";
+    }
     const slashedId = toSlash(id);
     if (slashedId.startsWith(shimsDir)) {
       const relativeId = slashedId.slice(shimsDir.length).split("?", 1)[0] ?? "";
@@ -223,7 +248,7 @@ export function createClientManualChunks(
       if (splitAppRouterRuntime && APP_ROUTER_RUNTIME_SHIMS.has(shimName)) {
         return "vinext-app-router";
       }
-      if (!preserveRouteBoundaries && PAGES_NAVIGATION_SHIMS.has(shimName)) {
+      if (splitAppRouterRuntime && PAGES_NAVIGATION_SHIMS.has(shimName)) {
         return "vinext-navigation";
       }
       return "vinext";

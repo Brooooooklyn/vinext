@@ -16,8 +16,10 @@ const FETCH_FORBIDDEN_STAND_INS = new Map([
   ["TRACK", "VINEXT-FORBIDDEN-TRACK"],
   ["CONNECT", "VINEXT-FORBIDDEN-CONNECT"],
 ]);
-const FETCH_FORBIDDEN_ORIGINALS = new Map(
-  [...FETCH_FORBIDDEN_STAND_INS].map(([method, standIn]) => [standIn, method]),
+// Marked pure so the browser, which bundles config-matchers.ts and through it
+// this module, drops it.
+const FETCH_FORBIDDEN_ORIGINALS = /* @__PURE__ */ new Map(
+  /* @__PURE__ */ Array.from(FETCH_FORBIDDEN_STAND_INS, ([method, standIn]) => [standIn, method]),
 );
 
 export function isFetchForbiddenMethod(method: string | undefined): boolean {

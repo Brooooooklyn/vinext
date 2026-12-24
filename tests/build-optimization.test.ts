@@ -45,6 +45,7 @@ import { setPagesClientAssets } from "../packages/vinext/src/server/pages-client
 import { computeClientRuntimeMetadata } from "../packages/vinext/src/utils/client-runtime-metadata.js";
 import {
   manifestFileWithBase,
+  SSR_MANIFEST_ERROR_PAGE_KEY,
   SSR_MANIFEST_SHARED_CHUNKS_KEY,
 } from "../packages/vinext/src/utils/manifest-paths.js";
 import { asyncHooksStubPlugin as _asyncHooksStubPlugin } from "../packages/vinext/src/plugins/async-hooks-stub.js";
@@ -182,7 +183,8 @@ describe("clientManualChunks", () => {
 
   it("keeps shared vinext shims in the runtime chunk", () => {
     expect(clientManualChunks("/vinext/shims/link.js")).toBe("vinext");
-    expect(appClientManualChunks("/vinext/shims/navigation.js")).toBe("vinext");
+    expect(appClientManualChunks("/vinext/shims/internal/router-context.js")).toBe("vinext");
+    expect(appOnlyClientManualChunks("/vinext/shims/navigation.js")).toBe("vinext");
   });
 
   it("leaves Pages Router page-owned client shims to the pages that import them", () => {
@@ -201,11 +203,23 @@ describe("clientManualChunks", () => {
     expect(clientManualChunks("/vinext/shims/head.ts")).toBe("vinext");
   });
 
-  it("gives the App Router navigation runtime its own chunk when there are Pages Router pages", () => {
+  it("gives the App Router runtime its own chunk when there are Pages Router pages", () => {
     for (const shim of [
       "app-router-navigation.ts",
+      "app-router-scroll.tsx",
       "app-router-scroll-state.ts",
+      "caught-not-found-boundaries.ts",
+      "client-page-root.tsx",
+      "default-global-error.tsx",
+      "error-boundary.tsx",
+      "error-boundary-navigation.ts",
       "internal/app-prefetch-rsc-request.ts",
+      "internal/client-reference-loader.ts",
+      "internal/link-app-runtime.ts",
+      "metadata-html.ts",
+      "route-fonts.tsx",
+      "slot.tsx",
+      "streamed-icons.tsx",
     ]) {
       expect(clientManualChunks(`/vinext/shims/${shim}`)).toBe("vinext-app-router");
       expect(appClientManualChunks(`/vinext/shims/${shim}`)).toBe("vinext-app-router");
@@ -216,6 +230,7 @@ describe("clientManualChunks", () => {
     // they stay out of the runtime chunk.
     for (const id of [
       "client/navigation-runtime.js",
+      "client/window-next.js",
       "server/headers.js",
       "utils/external-url.js",
       "utils/html-limited-bots.js",
@@ -226,7 +241,7 @@ describe("clientManualChunks", () => {
     expect(appClientManualChunks("/vinext/server/navigation-planner.js")).toBeUndefined();
   });
 
-  it("gives the next/navigation hooks their own chunk in Pages Router builds", () => {
+  it("gives the next/navigation hooks their own chunk when there are Pages Router pages", () => {
     for (const shim of [
       "internal/navigation-untracked.ts",
       "internal/pages-router-accessor.ts",
@@ -238,7 +253,9 @@ describe("clientManualChunks", () => {
       "unrecognized-action-error.ts",
     ]) {
       expect(clientManualChunks(`/vinext/shims/${shim}`)).toBe("vinext-navigation");
-      expect(appClientManualChunks(`/vinext/shims/${shim}`)).toBe("vinext");
+      expect(appClientManualChunks(`/vinext/shims/${shim}`)).toBe("vinext-navigation");
+      // Every App-only page loads the hooks, so they stay in "vinext".
+      expect(appOnlyClientManualChunks(`/vinext/shims/${shim}`)).toBe("vinext");
     }
     // next/error imports next/navigation, so it loads only with the pages that use it.
     expect(clientManualChunks("/vinext/shims/error.tsx")).toBeUndefined();
@@ -260,6 +277,9 @@ describe("clientManualChunks", () => {
     expect(appClientManualChunks("/vinext/shims/app-router-tree-context.js")).toBeUndefined();
     expect(appClientManualChunks("/vinext/shims/compat-router.js")).toBeUndefined();
     expect(appClientManualChunks("/vinext/shims/dynamic.js")).toBeUndefined();
+    expect(appClientManualChunks("/vinext/shims/error.tsx")).toBeUndefined();
+    expect(appClientManualChunks("/vinext/shims/head.ts")).toBeUndefined();
+    expect(appClientManualChunks("/vinext/shims/head-state.ts")).toBeUndefined();
     expect(appClientManualChunks("/vinext/shims/link.js")).toBeUndefined();
     expect(appClientManualChunks("/vinext/shims/router.ts")).toBeUndefined();
     expect(appClientManualChunks("/vinext/shims/image.tsx?client")).toBeUndefined();
@@ -314,11 +334,14 @@ describe("createClientManualChunks (installed layout)", () => {
   // copy's shims were swallowed by the node_modules early return.
   const installedShimsDir = "/app/node_modules/vinext/dist/shims/";
 
-  it("groups shims under node_modules into the vinext chunk", () => {
+  it("groups shims under node_modules into the vinext chunks", () => {
     const chunks = createClientManualChunks(installedShimsDir);
-    expect(chunks("/app/node_modules/vinext/dist/shims/slot.js")).toBe("vinext");
+    expect(chunks("/app/node_modules/vinext/dist/shims/slot.js")).toBe("vinext-app-router");
     expect(chunks("/app/node_modules/vinext/dist/shims/internal/router-context.js")).toBe("vinext");
-    expect(chunks("/app/node_modules/vinext/dist/shims/slot.js?v=abc")).toBe("vinext");
+    expect(chunks("/app/node_modules/vinext/dist/shims/slot.js?v=abc")).toBe("vinext-app-router");
+    const appOnlyChunks = createClientManualChunks(installedShimsDir, true, false);
+    expect(appOnlyChunks("/app/node_modules/vinext/dist/shims/slot.js")).toBe("vinext");
+    expect(appOnlyChunks("/app/node_modules/vinext/dist/shims/slot.js?v=abc")).toBe("vinext");
   });
 
   it("still excludes route-owned shims when preserving route boundaries", () => {
@@ -327,7 +350,7 @@ describe("createClientManualChunks (installed layout)", () => {
     expect(
       chunks("/app/node_modules/vinext/dist/shims/internal/hybrid-client-route-owner.js"),
     ).toBeUndefined();
-    expect(chunks("/app/node_modules/vinext/dist/shims/slot.js")).toBe("vinext");
+    expect(chunks("/app/node_modules/vinext/dist/shims/slot.js")).toBe("vinext-app-router");
   });
 
   it("leaves framework and vendor grouping untouched", () => {
@@ -3906,6 +3929,40 @@ describe("augmentSsrManifestFromBundle", () => {
     const augmented = _augmentSsrManifestFromBundle({}, bundle, "/app");
 
     expect(augmented).not.toHaveProperty([SSR_MANIFEST_SHARED_CHUNKS_KEY]);
+  });
+
+  it("records the chunks of the built-in error page of an installed vinext", () => {
+    const errorPage = "/app/node_modules/vinext/dist/shims/error.js";
+    const bundle = {
+      "assets/error.js": {
+        type: "chunk" as const,
+        fileName: "assets/error.js",
+        imports: ["assets/head.js"],
+        modules: { [errorPage]: {} },
+      },
+      "assets/head.js": {
+        type: "chunk" as const,
+        fileName: "assets/head.js",
+        imports: ["assets/framework.js"],
+        modules: { "/app/node_modules/vinext/dist/shims/head.js": {} },
+      },
+      // An App Router error boundary with the same file name.
+      "assets/boundary.js": {
+        type: "chunk" as const,
+        fileName: "assets/boundary.js",
+        modules: { "/app/app/shims/error.js": {} },
+      },
+    };
+
+    const augmented = _augmentSsrManifestFromBundle({}, bundle, "/app", "/docs/", errorPage);
+
+    expect(augmented[SSR_MANIFEST_ERROR_PAGE_KEY]).toEqual([
+      "docs/assets/error.js",
+      "docs/assets/head.js",
+      "docs/assets/framework.js",
+    ]);
+    // A build whose client never loads the page.
+    expect(_augmentSsrManifestFromBundle({}, {}, "/app", "/", errorPage)).toEqual({});
   });
 
   it("adds CSS and asset metadata from the containing chunk", () => {

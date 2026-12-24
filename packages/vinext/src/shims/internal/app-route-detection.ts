@@ -37,7 +37,11 @@
 import type { VinextLinkPrefetchRoute } from "../../client/vinext-next-data.js";
 import { stripBasePath, removeTrailingSlash } from "../../utils/base-path.js";
 import { getLocalePathPrefix } from "../../utils/domain-locale.js";
+import { canonicalizeHrefPathname } from "../url-utils.js";
+import { resolveDirectHybridClientRouteOwner } from "./hybrid-client-route-owner-direct.js";
 import { getPagesRouterComponentsMap } from "./pages-router-components.js";
+
+const HAS_CLIENT_REWRITES = process.env.__VINEXT_HAS_CLIENT_REWRITES !== "false";
 
 declare global {
   // oxlint-disable-next-line typescript-eslint/consistent-type-definitions
@@ -89,8 +93,12 @@ export async function markAppRouteDetectedOnPrefetch(
 ): Promise<void> {
   if (typeof window === "undefined") return;
   if (!window.__VINEXT_LINK_PREFETCH_ROUTES__?.length) return;
-  const { resolveHybridClientRouteOwner } = await import("./hybrid-client-route-owner.js");
-  if (resolveHybridClientRouteOwner(href, basePath) !== "app") return;
+  // Without config rewrites the route manifests alone decide, so the
+  // rewrite-aware module would load the config matchers for nothing.
+  const owner = HAS_CLIENT_REWRITES
+    ? (await import("./hybrid-client-route-owner.js")).resolveHybridClientRouteOwner(href, basePath)
+    : resolveDirectHybridClientRouteOwner(canonicalizeHrefPathname(href), basePath);
+  if (owner !== "app") return;
 
   const rawPathname = resolveSameOriginPathname(href, basePath);
   if (rawPathname === null) return;

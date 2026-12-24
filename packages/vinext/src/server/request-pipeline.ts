@@ -22,7 +22,9 @@ export {
 } from "./open-redirect.js";
 export { createStaticFileSignal };
 
-const PATHNAME_CANONICALIZATION_BASE = new URL("http://vinext.invalid/");
+// The browser bundles config-matchers.ts, which imports this module for the
+// server. Module-level values are marked pure so none of them stays there.
+const PATHNAME_CANONICALIZATION_BASE = /* @__PURE__ */ new URL("http://vinext.invalid/");
 
 /**
  * Apply the URL Standard's pathname canonicalization plus RFC 3986
@@ -536,7 +538,10 @@ export function processMiddlewareHeaders(headers: Headers): void {
  */
 export { INTERNAL_HEADERS, VINEXT_INTERNAL_HEADERS } from "./headers.js";
 
-const STRIPPED_INTERNAL_HEADERS = new Set([...INTERNAL_HEADERS, ...VINEXT_INTERNAL_HEADERS]);
+// `concat`, not a spread: a bundler can't drop the iteration a spread runs.
+const STRIPPED_INTERNAL_HEADERS = /* @__PURE__ */ new Set(
+  /* @__PURE__ */ INTERNAL_HEADERS.concat(VINEXT_INTERNAL_HEADERS),
+);
 
 type RequestInitWithCf = RequestInit & { cf?: unknown };
 

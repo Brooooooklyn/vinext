@@ -10446,6 +10446,7 @@ export const loadServerActionClient = ${
               bundle as Record<string, BundleBackfillChunk | { type: string }>,
               buildRoot,
               buildBase,
+              resolveShimModulePath(_shimsDir, "error"),
             );
             fs.writeFileSync(ssrManifestPath, JSON.stringify(augmentedManifest, null, 2));
           } catch (err) {
@@ -11047,11 +11048,12 @@ export const loadServerActionClient = ${
           : {
               isAlwaysLoadedClientModule(id) {
                 const chunkName = appClientManualChunks(id);
-                // The App Router browser entry imports the navigation runtime
-                // chunk, so every App Router page loads it too.
+                // The App Router browser entry imports the runtime and the
+                // next/navigation chunks, so every App Router page loads them.
                 return (
                   chunkName === "framework" ||
                   chunkName === "vinext" ||
+                  chunkName === "vinext-navigation" ||
                   chunkName === "vinext-app-router"
                 );
               },

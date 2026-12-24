@@ -1963,11 +1963,8 @@ async function resolveClientConfigRedirect(
   const redirects = window.__VINEXT_CLIENT_REDIRECTS__;
   if (!redirects || redirects.length === 0) return null;
 
-  const [{ matchClientRedirect }, { encodeRedirectLocation, preserveRedirectDestinationQuery }] =
-    await Promise.all([
-      import("../client/client-redirect-matcher.js"),
-      import("../config/config-matchers.js"),
-    ]);
+  const { encodeRedirectLocation, matchClientRedirect, preserveRedirectDestinationQuery } =
+    await import("../client/client-redirect-matcher.js");
   const redirect = matchClientRedirect(
     routeContext.pathname,
     redirects,
