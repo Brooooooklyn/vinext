@@ -12,6 +12,9 @@ Needs Linux with 4 CPUs, Postgres and pgbouncer, `wrk`, `oha`, and Node.js 26.15
 ```sh
 node harness/setup.mjs           # packs vinext from this repository, installs the projects in targets/
 node harness/build.mjs           # builds the four targets
+node harness/capture.mjs         # records the client navigation and the Server Action in a browser
+node harness/browsercheck.mjs    # every page works in a browser
+node harness/parity.mjs          # the targets do the same work
 ```
 
 | Target           | What runs                                                                              |
