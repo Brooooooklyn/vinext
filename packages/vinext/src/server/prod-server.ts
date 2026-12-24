@@ -431,17 +431,31 @@ export type ProdServerOptions = {
 };
 
 /**
- * Create a compression stream for the given encoding.
+ * Create a compression stream for the given encoding. `size` is the exact
+ * number of bytes that will be written, if it is known.
  */
 function createCompressor(
   encoding: "zstd" | "br" | "gzip" | "deflate",
   mode: "default" | "streaming" = "default",
+  size?: number,
 ): zlib.ZstdCompress | zlib.BrotliCompress | zlib.Gzip | zlib.Deflate {
   switch (encoding) {
     case "zstd":
       return zlib.createZstdCompress({
         ...(mode === "streaming" ? { flush: zlib.constants.ZSTD_e_flush } : {}),
-        params: { [zlib.constants.ZSTD_c_compressionLevel]: 3 }, // Fast for on-the-fly
+        // Level 3 on its own reserves 3.5 MB per response, however small the body is. Node.js
+        // reports that memory to V8, which then collects garbage again and again while a few
+        // dozen responses are compressed at once. These limits make it 1 MB, and less for a
+        // body under 128 KB whose size is known. A page repeats its HTML in the RSC payload at
+        // its end, and zstd finds that only within its window: a streamed page of up to 128 KB
+        // grows by less than 1%, one of 660 KB by 10%, which is still smaller than with gzip.
+        ...(size === undefined ? {} : { pledgedSrcSize: size }),
+        params: {
+          [zlib.constants.ZSTD_c_compressionLevel]: 3, // Fast for on-the-fly
+          [zlib.constants.ZSTD_c_windowLog]: size === undefined ? 17 : 18,
+          [zlib.constants.ZSTD_c_hashLog]: 14,
+          [zlib.constants.ZSTD_c_chainLog]: 13,
+        },
       });
     case "br":
       return zlib.createBrotliCompress({
@@ -469,8 +483,9 @@ function endCompressed(
   encoding: Parameters<typeof createCompressor>[0],
   body: string | Buffer,
 ): void {
-  const compressor = createCompressor(encoding);
-  compressor.end(body);
+  const bytes = typeof body === "string" ? Buffer.from(body) : body;
+  const compressor = createCompressor(encoding, "default", bytes.byteLength);
+  compressor.end(bytes);
   pipeline(compressor, res, () => {
     /* ignore pipeline errors on closed connections */
   });

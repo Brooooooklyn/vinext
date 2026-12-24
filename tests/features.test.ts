@@ -4889,6 +4889,40 @@ describe("production server compression", () => {
     expect(writtenHeaders["Vary"]).toBe("Accept-Encoding");
   });
 
+  it.skipIf(typeof zlib.createZstdCompress !== "function")(
+    "sendCompressed limits the memory of a zstd stream and keeps the body intact",
+    async () => {
+      const { sendCompressed } = await import("../packages/vinext/src/server/prod-server.js");
+      const { PassThrough } = await import("node:stream");
+      const create = vi.spyOn(zlib, "createZstdCompress");
+      try {
+        const body = `<html>é${Array.from({ length: 40_000 }, (_, i) => `<p>${i}</p>`).join("")}</html>`;
+        const res = Object.assign(new PassThrough(), { writeHead: vi.fn() });
+        const chunks: Buffer[] = [];
+        res.on("data", (chunk: Buffer) => chunks.push(chunk));
+        const ended = new Promise((resolve) => res.on("end", resolve));
+        const req = { headers: { "accept-encoding": "gzip, deflate, br, zstd" } };
+
+        sendCompressed(req as any, res as any, body, "text/html", 200, {}, true);
+        await ended;
+
+        expect(res.writeHead.mock.calls[0]?.[1]).toMatchObject({ "Content-Encoding": "zstd" });
+        expect(zlib.zstdDecompressSync(Buffer.concat(chunks)).toString()).toBe(body);
+        // Without a limit each open response holds 3.5 MB outside the V8 heap.
+        const params = create.mock.calls[0]?.[0]?.params;
+        expect(params?.[zlib.constants.ZSTD_c_windowLog]).toBeLessThanOrEqual(18);
+        expect(params?.[zlib.constants.ZSTD_c_hashLog]).toBeLessThanOrEqual(14);
+        expect(params?.[zlib.constants.ZSTD_c_chainLog]).toBeLessThanOrEqual(14);
+        // It reserves even less for a small body when it knows the size, in bytes.
+        expect(create.mock.calls[0]?.[0]).toMatchObject({
+          pledgedSrcSize: Buffer.byteLength(body),
+        });
+      } finally {
+        create.mockRestore();
+      }
+    },
+  );
+
   it("sendCompressed does not compress when disabled", async () => {
     const { sendCompressed } = await import("../packages/vinext/src/server/prod-server.js");
 
