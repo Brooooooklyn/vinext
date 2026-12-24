@@ -32,6 +32,10 @@ import type { AppPageRenderObservationState } from "../packages/vinext/src/serve
 import { applyCdnResponseHeaders } from "../packages/vinext/src/server/cache-control.js";
 import { applyRouteHandlerRevalidateHeader } from "../packages/vinext/src/server/app-route-handler-response.js";
 import { finalizeAppRscResponse } from "../packages/vinext/src/server/app-rsc-response-finalizer.js";
+import {
+  isFullyBufferedBody,
+  markFullyBufferedBody,
+} from "../packages/vinext/src/server/fully-buffered-response.js";
 import { requestContextFromRequest } from "../packages/vinext/src/config/request-context.js";
 import { CloudflareCdnCacheAdapter } from "../packages/cloudflare/src/cache/cdn-adapter.runtime.js";
 import {
@@ -883,6 +887,48 @@ describe("single-request cacheability admission", () => {
         credential === "none" ? "public, max-age=3600" : "no-store",
       );
       await expect(response.text()).resolves.toBe("public");
+    },
+  );
+
+  // The request stage wraps a body without the mark in a JavaScript stream to
+  // see it close, and the runtime then sends it chunked.
+  it.each(
+    (["app-route", "pages-api"] as const).flatMap((kind) => [
+      { kind, admitted: false },
+      { kind, admitted: true },
+    ]),
+  )(
+    "keeps the mark of a fully buffered $kind body (admitted: $admitted)",
+    async ({ kind, admitted }) => {
+      const adapter = new CloudflareCdnCacheAdapter();
+      setCdnCacheAdapter(adapter);
+      const finalize = (rendered: Response) => {
+        const context = createWorkerCacheabilityAdmissionContext(
+          { waitUntil() {} },
+          new Request("https://example.com/api/data", { headers: { Accept: "*/*" } }),
+          null,
+          "build-a",
+          true,
+        );
+        const state = cacheabilityState(context);
+        state.route = { kind, pattern: "/api/data" };
+        if (admitted) {
+          state.explicitResponseCachePolicy = true;
+          rendered.headers.set("Cloudflare-CDN-Cache-Control", "max-age=3600");
+        }
+        return finalizeWorkerCacheabilityResponse(rendered, context);
+      };
+
+      const buffered = await finalize(markFullyBufferedBody(new Response("data")));
+      expect(isFullyBufferedBody(buffered)).toBe(true);
+      const streamed = await finalize(new Response(new Response("data").body));
+      expect(isFullyBufferedBody(streamed)).toBe(false);
+      for (const response of [buffered, streamed]) {
+        expect(adapter.responsePolicy.readCacheControl(response.headers)).toContain(
+          admitted ? "public, max-age=3600" : "no-store",
+        );
+        await expect(response.text()).resolves.toBe("data");
+      }
     },
   );
 

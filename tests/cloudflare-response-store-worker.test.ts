@@ -10,6 +10,10 @@ import createResponseStoreDataCacheAdapter, {
 import createResponseStoreCdnCacheAdapter from "../packages/cloudflare/src/cache/response-store-cdn.runtime.js";
 import { createCanonicalRscRequestHeaders } from "../packages/vinext/src/server/app-rsc-cache-busting.js";
 import {
+  isFullyBufferedBody,
+  markFullyBufferedBody,
+} from "../packages/vinext/src/server/fully-buffered-response.js";
+import {
   VINEXT_RSC_VARY_HEADER,
   VINEXT_SPECIAL_ERROR_STATUS_HEADER,
 } from "../packages/vinext/src/server/headers.js";
@@ -434,6 +438,52 @@ describe("Cloudflare Response Store Worker", () => {
       expect(store.put).toHaveBeenCalledTimes(2);
     },
   );
+
+  // The request stage wraps a body without the mark in a JavaScript stream to
+  // see it close, and the runtime then sends it chunked.
+  it.each([
+    { answer: "a bypass", cache: "bypass", policy: "no-store", status: "BYPASS" },
+    { answer: "a refused response", cache: "shared", policy: "no-store", status: "BYPASS" },
+    { answer: "a stored miss", cache: "shared", policy: "public, max-age=60", status: "MISS" },
+  ])("hands over whether the body of $answer is fully buffered", async (expected) => {
+    const store = {
+      fetch: vi.fn(
+        async () =>
+          new Response(null, { headers: { "X-Workers-Response-Store": "MISS" }, status: 404 }),
+      ),
+      getTagExpiration: vi.fn(),
+      purge: vi.fn(),
+      put: vi.fn(),
+      invalidate: vi.fn(),
+      refresh: vi.fn(),
+    };
+    const handler = createVinextResponseStoreHandler(store);
+    const buffered: boolean[] = [];
+    stages.request.mockImplementation(async (request, _env, _context, dispatchResponseStage) => {
+      const response = await dispatchResponseStage(
+        request,
+        { kind: "app-route-handler" },
+        { cache: expected.cache },
+      );
+      buffered.push(isFullyBufferedBody(response));
+      return response;
+    });
+    const headers = { "Cache-Control": expected.policy };
+    for (const rendered of [
+      markFullyBufferedBody(new Response("rendered", { headers })),
+      new Response(new Response("rendered").body, { headers }),
+    ]) {
+      stages.response.mockResolvedValue(rendered);
+      const response = await handler.fetch(
+        new Request("https://example.com/api/data"),
+        {} as never,
+        { passThroughOnException: vi.fn(), waitUntil: vi.fn() },
+      );
+      expect(response.headers.get("X-Vinext-Cache")).toBe(expected.status);
+      expect(await response.text()).toBe("rendered");
+    }
+    expect(buffered).toEqual([true, false]);
+  });
 
   it("serializes response-stage props once on bypasses", async () => {
     const toJSON = vi.fn(() => ({ kind: "app-page" }));

@@ -45,6 +45,7 @@ import {
   type CacheabilityRouteKind,
   type CacheabilityRepresentation,
 } from "./cacheability-manifest.js";
+import { preserveFullyBufferedBodyMetadata } from "./fully-buffered-response.js";
 import { applyResponseStagePolicyHeaders } from "./response-stage-policy.js";
 import { isWebSocketUpgradeResponse } from "./websocket-upgrade-response.js";
 
@@ -655,11 +656,15 @@ function responseWithCachePolicy(
   if (completed === 401 || completed === 403 || completed === 404) {
     headers.set(VINEXT_SPECIAL_ERROR_STATUS_HEADER, String(completed));
   }
-  return new Response(body, {
-    headers,
-    status,
-    statusText: status === response.status ? response.statusText : "",
-  });
+  // `body` is the response's own or a copy of it, so it is complete if that is.
+  return preserveFullyBufferedBodyMetadata(
+    response,
+    new Response(body, {
+      headers,
+      status,
+      statusText: status === response.status ? response.statusText : "",
+    }),
+  );
 }
 
 async function stripSharedHtmlClientTraceMetadata(
