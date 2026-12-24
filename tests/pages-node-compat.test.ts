@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { once } from "node:events";
 import {
   createPagesApiReqRes,
@@ -102,6 +102,42 @@ describe("Pages Node compat response", () => {
       expect((res as unknown as { bufferedChunks: Buffer[] }).bufferedChunks).toHaveLength(0);
     },
   );
+
+  it("closes a streamed body once, and still fails it when the response fails late", async () => {
+    const close = vi.spyOn(ReadableStreamDefaultController.prototype, "close");
+    try {
+      const start = () =>
+        createPagesReqRes({
+          body: undefined,
+          query: {},
+          request: new Request("https://example.test/api/stream"),
+          url: "/api/stream",
+        });
+      const { res, responsePromise } = start();
+      const closed = once(res, "close");
+      res.write("one ");
+      res.end("two");
+      await expect((await responsePromise).text()).resolves.toBe("one two");
+      await closed;
+      expect(close).toHaveBeenCalledTimes(1);
+
+      close.mockClear();
+      const destroyed = start();
+      destroyed.res.destroy();
+      await expect((await destroyed.responsePromise).text()).resolves.toBe("");
+      expect(close).toHaveBeenCalledTimes(1);
+
+      const late = start();
+      late.res.on("error", () => {});
+      late.res.write("one ");
+      late.res.end("two");
+      const response = await late.responsePromise;
+      late.res.destroy(new Error("late failure"));
+      await expect(response.text()).rejects.toThrow("late failure");
+    } finally {
+      close.mockRestore();
+    }
+  });
 
   // Next.js only attaches res.revalidate() in apiResolver:
   // packages/next/src/server/api-utils/node/api-resolver.ts
