@@ -1,0 +1,46 @@
+Debugger listening on ws://127.0.0.1:9330/2e3d0853-d5c1-43fd-9af8-6631e42cb7c3
+For help, see: https://nodejs.org/learn/getting-started/debugging
+Debugger attached.
+Debugger ending on ws://127.0.0.1:9330/2e3d0853-d5c1-43fd-9af8-6631e42cb7c3
+For help, see: https://nodejs.org/learn/getting-started/debugging
+next-node admin-table: 128 requests, {"200":128}, sampled busy 64.23 ms/request
+ 20.3%  13068 us  (garbage collector) :0:0
+  8.3%   5343 us  ex next-server/app-page-turbo.runtime.prod.js:2:179871
+  7.2%   4618 us  e4 next-server/app-page-turbo.runtime.prod.js:15:60617
+  6.9%   4443 us  eK next-server/app-page-turbo.runtime.prod.js:15:49058
+  6.8%   4336 us  e next-server/app-page-turbo.runtime.prod.js:15:61263
+  5.2%   3313 us  eU next-server/app-page-turbo.runtime.prod.js:15:46661
+  3.7%   2354 us  e next-server/app-page-turbo.runtime.prod.js:2:179894
+  2.8%   1791 us  F next-server/app-page-turbo.runtime.prod.js:2:34663
+  2.0%   1302 us  (anonymous) ssr/_0tzx313p70iyk._.js:1:2657
+  1.7%   1107 us  encodeInto :0:0
+  1.5%    971 us  (anonymous) next-server/app-page-turbo.runtime.prod.js:11:1779
+  1.2%    802 us  af next-server/app-page-turbo.runtime.prod.js:2:87180
+  1.2%    754 us  (anonymous) ssr/_1cy7exzf49a72._.js:1:876
+  1.1%    735 us  eD next-server/app-page-turbo.runtime.prod.js:15:46156
+  1.1%    690 us  (anonymous) next-server/app-page-turbo.runtime.prod.js:2:88890
+  1.0%    651 us  (anonymous) ssr/_0tzx313p70iyk._.js:1:2632
+  1.0%    643 us  #encodeInto node:internal/encoding:365:14
+  0.9%    582 us  td next-server/app-page-turbo.runtime.prod.js:2:57850
+  0.9%    575 us  am next-server/app-page-turbo.runtime.prod.js:2:107951
+  0.8%    492 us  e_ next-server/app-page-turbo.runtime.prod.js:2:178343
+  0.7%    475 us  (anonymous) ssr/[turbopack]_runtime.js:427:12
+  0.7%    435 us  W next-server/app-page-turbo.runtime.prod.js:2:35812
+  0.6%    397 us  et next-server/app-page-turbo.runtime.prod.js:2:40096
+  0.6%    372 us  s next-server/app-page-turbo.runtime.prod.js:15:90164
+  0.5%    335 us  Date1 node-environment-extensions/date.js:30:19
+  0.5%    328 us  eK next-server/app-page-turbo.runtime.prod.js:2:51564
+  0.5%    316 us  I next-server/app-page-turbo.runtime.prod.js:15:31244
+  0.5%    299 us  aD next-server/app-page-turbo.runtime.prod.js:2:125338
+  0.5%    292 us  e next-server/app-page-turbo.runtime.prod.js:15:49475
+  0.5%    290 us  (anonymous) :0:0
+  0.4%    281 us  ap next-server/app-page-turbo.runtime.prod.js:2:107776
+  0.4%    276 us  (program) :0:0
+  0.4%    273 us  writev :0:0
+  0.4%    235 us  e2 next-server/app-page-turbo.runtime.prod.js:2:52647
+  0.3%    211 us  emit node:events:489:44
+  0.3%    203 us  e9 next-server/app-page-turbo.runtime.prod.js:15:62439
+  0.3%    200 us  structuredClone worker/js_transferable:101:25
+  0.3%    195 us  indexOfBuffer :0:0
+  0.3%    195 us  _ next-server/app-page-turbo.runtime.prod.js:15:30961
+  0.3%    183 us  tm next-server/app-page-turbo.runtime.prod.js:2:58180

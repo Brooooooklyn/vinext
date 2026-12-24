@@ -73,3 +73,27 @@ node live/static.mjs                          # a page from the Worker against t
 
 CPU time on Vercel is the process's own counter, read before and after each scenario. On Workers it is `cpuTimeMs` of the Worker and
 its cache Workers. Tracing is off when CPU is measured, and a second run with tracing on shows what a request waits for.
+
+## Results
+
+`results/` has the local measurements, and of the hosted runs only the two that compare builds of vinext (`relay-live.json`,
+`static-live.json`). `layers.json` compares each pull request with the one below it. The raw files of the hosted runs are not committed.
+
+## What to know before quoting a number
+
+- The lowest and the highest of three to five rounds of the same request differ by 22% in the median, and by more than 30% in a third of
+  the cases. Differences under about 20% for a single request mean nothing unless every round shows them.
+- The hosted runs are small: 34 to 40 requests for each page, so small differences in hosted CPU time between two builds of vinext
+  cannot be seen. The one in `relay-live.json` is large enough.
+- `app-src/` has no code for one framework only, except `lib/db.ts`: a pool on Node.js, one connection per request on workerd.
+- Locally, workerd is the npm release named in `harness/package.json`, and pgbouncer stands in for Hyperdrive.
+- vinext renders 57 pages fewer at build time than Next.js, so build times are not comparable.
+- Compression is off, except in `results/ab-compression.jsonl` and `results/ab-zstd.jsonl`.
+- Next.js also computes ETags, vinext does not. On the landing page that is about a quarter of Next.js's CPU time.
+- workerd runs with the 128 MB limit of Workers, Node.js without a limit.
+- `og-image` on `vinext-node` uses native `sharp`, the others a WebAssembly renderer: not comparable.
+- `isr-churn` depends on time as well as on requests: compare the calls to the mock API too.
+- Local cached pages come from memory. On Vercel the CDN answers them, and on Workers the Response Store does.
+- Over 128 MB, workerd stops the isolate with everything in flight; Cloudflare lets those requests finish. So `admin-table` runs with
+  8 connections.
+- Not covered: image optimisation, Partial Prerendering and Cache Components.

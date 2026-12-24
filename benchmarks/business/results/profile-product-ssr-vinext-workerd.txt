@@ -1,0 +1,46 @@
+Listening on http://127.0.0.1:8600
+[vinext] Server render error: [Error: Network connection lost.] {
+  retryable: true,
+  digest: '4061160903'
+}
+vinext-workerd product-ssr: 362 requests, {"200":362}, sampled busy 21.96 ms/request
+ 21.8%   4790 us  (garbage collector) :0:0
+  5.3%   1172 us  J ssr/index.js:2:10311
+  4.9%   1075 us  da static/framework~index~page~page~page~page~page~page~page~page~layout~page~not-found~page~page~page~actions-DzUunNFj.js:13:45
+  4.3%    940 us  decode :0:0
+  3.5%    773 us  so static/framework~index~page~page~page~page~page~page~page~page~layout~page~not-found~page~page~page~actions-DzUunNFj.js:19:693
+  3.4%    757 us  (program) :0:0
+  3.1%    675 us  (anonymous) :0:0
+  2.9%    639 us  at ssr/index.js:1:50465
+  2.8%    626 us  aa static/framework~index~page~page~page~page~page~page~page~page~layout~page~not-found~page~page~page~actions-DzUunNFj.js:10:2689
+  1.6%    354 us  pd ssr/index.js:34:28425
+  1.5%    337 us  read :0:0
+  1.4%    316 us  wn ssr/index.js:2:15611
+  1.0%    228 us  hu ssr/index.js:34:2973
+  1.0%    227 us  ot ssr/index.js:1:50523
+  0.9%    208 us  lo static/framework~index~page~page~page~page~page~page~page~page~layout~page~not-found~page~page~page~actions-DzUunNFj.js:19:1460
+  0.9%    202 us  enterSpan bundle/index.js:1:8393
+  0.9%    189 us  F ssr/index.js:1:36114
+  0.8%    185 us  it ssr/index.js:1:48535
+  0.8%    171 us  c ssr/index.js:72:52384
+  0.7%    149 us  ft ssr/index.js:2:8117
+  0.6%    140 us  fetch :0:0
+  0.6%    135 us  (anonymous) ssr/index.js:72:51982
+  0.5%    120 us  vu ssr/index.js:34:11673
+  0.5%    113 us  sa static/framework~index~page~page~page~page~page~page~page~page~layout~page~not-found~page~page~page~actions-DzUunNFj.js:11:19
+  0.5%    113 us  pull ssr/index.js:73:4004
+  0.5%    109 us  Request :0:0
+  0.5%    107 us  enqueue :0:0
+  0.5%    107 us  ReadableStream :0:0
+  0.5%    106 us  wt ssr/index.js:2:9253
+  0.5%    105 us  setTimeout :0:0
+  0.5%    104 us  r ssr/index.js:1:51828
+  0.5%    103 us  J static/framework~index~page~page~page~page~page~page~page~page~layout~page~not-found~page~page~page~actions-DzUunNFj.js:19:2490
+  0.4%     96 us  S static/unified-request-context-CvUeEXqr.js:1:4192
+  0.4%     96 us  tryParse url/ada-backend:234:13
+  0.4%     96 us  rr ssr/index.js:3:211
+  0.4%     89 us  si static/framework~index~page~page~page~page~page~page~page~page~layout~page~not-found~page~page~page~actions-DzUunNFj.js:10:50
+  0.4%     88 us  (anonymous) static/unified-request-context-CvUeEXqr.js:1:1621
+  0.4%     85 us  na static/framework~index~page~page~page~page~page~page~page~page~layout~page~not-found~page~page~page~actions-DzUunNFj.js:10:1412
+  0.3%     73 us  (anonymous) ssr/index.js:108:1270
+  0.3%     72 us  Response :0:0

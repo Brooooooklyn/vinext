@@ -1,0 +1,523 @@
+{
+  "note": "Native CPU profiles (perf, thread CPU clock), µs per request by group. One run per cell with perf attached and other jobs on other CPUs: use the shares, not the totals.",
+  "cells": {
+    "admin-table-next-node": {
+      "msPerRequest": 47.539,
+      "requests": 168,
+      "samples": 15907,
+      "groups": {
+        "V8 runtime (strings, objects, parsing, compiling)": 14037,
+        "V8 built-ins (regular expressions, promises, maps ...)": 10995,
+        "V8 garbage collection": 9710,
+        "JavaScript, compiled": 7621,
+        "memory allocation (malloc, free, memcpy)": 2014,
+        "kernel: network and files": 1258,
+        "other": 804,
+        "Node.js C++ and libuv": 499,
+        "C library": 424,
+        "HTTP server (Rust, hyper)": 155,
+        "URL parser (ada)": 21
+      }
+    },
+    "admin-table-vinext-node": {
+      "msPerRequest": 44.964,
+      "requests": 178,
+      "samples": 15897,
+      "groups": {
+        "V8 runtime (strings, objects, parsing, compiling)": 12581,
+        "V8 garbage collection": 10375,
+        "V8 built-ins (regular expressions, promises, maps ...)": 9577,
+        "JavaScript, compiled": 7592,
+        "memory allocation (malloc, free, memcpy)": 2036,
+        "kernel: network and files": 1250,
+        "other": 701,
+        "Node.js C++ and libuv": 447,
+        "C library": 371,
+        "URL parser (ada)": 34
+      }
+    },
+    "admin-table-vinext-workerd": {
+      "msPerRequest": 71.257,
+      "requests": 112,
+      "samples": 15894,
+      "groups": {
+        "V8 runtime (strings, objects, parsing, compiling)": 26577,
+        "V8 garbage collection": 17691,
+        "V8 built-ins (regular expressions, promises, maps ...)": 9289,
+        "JavaScript, compiled": 6761,
+        "memory allocation (malloc, free, memcpy)": 4667,
+        "kernel: network and files": 1466,
+        "workerd: JavaScript API glue (jsg)": 1157,
+        "workerd: HTTP, headers and other APIs": 1080,
+        "other": 1040,
+        "HTTP server (Rust, hyper)": 412,
+        "C library": 390,
+        "KJ (HTTP parser, promises, sockets)": 291,
+        "workerd: requests, I/O context and server": 229,
+        "workerd: streams": 166,
+        "URL parser (ada)": 40
+      }
+    },
+    "api-json-next-node": {
+      "msPerRequest": 1.37,
+      "requests": 5833,
+      "samples": 15944,
+      "groups": {
+        "V8 built-ins (regular expressions, promises, maps ...)": 404,
+        "JavaScript, compiled": 347,
+        "V8 runtime (strings, objects, parsing, compiling)": 313,
+        "memory allocation (malloc, free, memcpy)": 109,
+        "kernel: network and files": 65,
+        "V8 garbage collection": 63,
+        "Node.js C++ and libuv": 27,
+        "other": 19,
+        "URL parser (ada)": 12,
+        "C library": 10,
+        "KJ (HTTP parser, promises, sockets)": 1
+      }
+    },
+    "api-json-vinext-node": {
+      "msPerRequest": 1.366,
+      "requests": 5850,
+      "samples": 15948,
+      "groups": {
+        "V8 built-ins (regular expressions, promises, maps ...)": 366,
+        "JavaScript, compiled": 357,
+        "V8 runtime (strings, objects, parsing, compiling)": 336,
+        "memory allocation (malloc, free, memcpy)": 95,
+        "kernel: network and files": 75,
+        "V8 garbage collection": 68,
+        "Node.js C++ and libuv": 26,
+        "URL parser (ada)": 16,
+        "other": 16,
+        "C library": 10,
+        "KJ (HTTP parser, promises, sockets)": 1
+      }
+    },
+    "api-json-vinext-workerd": {
+      "msPerRequest": 2.019,
+      "requests": 3963,
+      "samples": 15927,
+      "groups": {
+        "V8 runtime (strings, objects, parsing, compiling)": 483,
+        "V8 built-ins (regular expressions, promises, maps ...)": 362,
+        "JavaScript, compiled": 214,
+        "V8 garbage collection": 188,
+        "workerd: JavaScript API glue (jsg)": 170,
+        "memory allocation (malloc, free, memcpy)": 140,
+        "workerd: HTTP, headers and other APIs": 96,
+        "KJ (HTTP parser, promises, sockets)": 75,
+        "kernel: network and files": 71,
+        "HTTP server (Rust, hyper)": 63,
+        "workerd: streams": 47,
+        "workerd: requests, I/O context and server": 43,
+        "other": 39,
+        "URL parser (ada)": 20,
+        "C library": 8
+      }
+    },
+    "isr-product-next-node": {
+      "msPerRequest": 1.174,
+      "requests": 6785,
+      "samples": 15934,
+      "groups": {
+        "JavaScript, compiled": 538,
+        "V8 built-ins (regular expressions, promises, maps ...)": 223,
+        "V8 runtime (strings, objects, parsing, compiling)": 195,
+        "kernel: network and files": 67,
+        "V8 garbage collection": 53,
+        "memory allocation (malloc, free, memcpy)": 43,
+        "Node.js C++ and libuv": 28,
+        "other": 13,
+        "C library": 7,
+        "URL parser (ada)": 7,
+        "HTTP server (Rust, hyper)": 1
+      }
+    },
+    "isr-product-vinext-node": {
+      "msPerRequest": 1.059,
+      "requests": 7540,
+      "samples": 15939,
+      "groups": {
+        "V8 runtime (strings, objects, parsing, compiling)": 320,
+        "JavaScript, compiled": 257,
+        "V8 built-ins (regular expressions, promises, maps ...)": 241,
+        "kernel: network and files": 91,
+        "V8 garbage collection": 57,
+        "memory allocation (malloc, free, memcpy)": 32,
+        "Node.js C++ and libuv": 27,
+        "other": 13,
+        "URL parser (ada)": 11,
+        "C library": 10
+      }
+    },
+    "isr-product-vinext-workerd": {
+      "msPerRequest": 2.749,
+      "requests": 2910,
+      "samples": 15942,
+      "groups": {
+        "V8 runtime (strings, objects, parsing, compiling)": 757,
+        "workerd: JavaScript API glue (jsg)": 286,
+        "kernel: network and files": 205,
+        "V8 garbage collection": 191,
+        "memory allocation (malloc, free, memcpy)": 182,
+        "workerd: HTTP, headers and other APIs": 174,
+        "V8 built-ins (regular expressions, promises, maps ...)": 172,
+        "workerd: streams": 170,
+        "HTTP server (Rust, hyper)": 142,
+        "JavaScript, compiled": 140,
+        "KJ (HTTP parser, promises, sockets)": 140,
+        "workerd: requests, I/O context and server": 94,
+        "other": 65,
+        "URL parser (ada)": 18,
+        "C library": 14
+      }
+    },
+    "landing-next-node": {
+      "msPerRequest": 0.793,
+      "requests": 9907,
+      "samples": 15904,
+      "groups": {
+        "JavaScript, compiled": 316,
+        "V8 runtime (strings, objects, parsing, compiling)": 169,
+        "V8 built-ins (regular expressions, promises, maps ...)": 154,
+        "kernel: network and files": 49,
+        "V8 garbage collection": 37,
+        "memory allocation (malloc, free, memcpy)": 23,
+        "Node.js C++ and libuv": 21,
+        "other": 11,
+        "C library": 7,
+        "URL parser (ada)": 5,
+        "HTTP server (Rust, hyper)": 0
+      }
+    },
+    "landing-vinext-node": {
+      "msPerRequest": 0.673,
+      "requests": 11872,
+      "samples": 15940,
+      "groups": {
+        "V8 runtime (strings, objects, parsing, compiling)": 192,
+        "JavaScript, compiled": 172,
+        "V8 built-ins (regular expressions, promises, maps ...)": 145,
+        "kernel: network and files": 58,
+        "V8 garbage collection": 42,
+        "Node.js C++ and libuv": 19,
+        "memory allocation (malloc, free, memcpy)": 19,
+        "other": 9,
+        "URL parser (ada)": 8,
+        "C library": 8
+      }
+    },
+    "landing-vinext-workerd": {
+      "msPerRequest": 1.222,
+      "requests": 6511,
+      "samples": 15933,
+      "groups": {
+        "V8 runtime (strings, objects, parsing, compiling)": 269,
+        "workerd: JavaScript API glue (jsg)": 152,
+        "V8 garbage collection": 98,
+        "memory allocation (malloc, free, memcpy)": 86,
+        "V8 built-ins (regular expressions, promises, maps ...)": 84,
+        "workerd: HTTP, headers and other APIs": 84,
+        "kernel: network and files": 82,
+        "KJ (HTTP parser, promises, sockets)": 76,
+        "HTTP server (Rust, hyper)": 68,
+        "workerd: streams": 65,
+        "JavaScript, compiled": 65,
+        "workerd: requests, I/O context and server": 45,
+        "other": 34,
+        "URL parser (ada)": 9,
+        "C library": 7
+      }
+    },
+    "listing-next-node": {
+      "msPerRequest": 15.523,
+      "requests": 515,
+      "samples": 16467,
+      "groups": {
+        "V8 runtime (strings, objects, parsing, compiling)": 4283,
+        "V8 built-ins (regular expressions, promises, maps ...)": 3786,
+        "V8 garbage collection": 2952,
+        "JavaScript, compiled": 2790,
+        "memory allocation (malloc, free, memcpy)": 825,
+        "kernel: network and files": 288,
+        "other": 229,
+        "Node.js C++ and libuv": 190,
+        "C library": 119,
+        "HTTP server (Rust, hyper)": 41,
+        "URL parser (ada)": 22
+      }
+    },
+    "listing-vinext-node": {
+      "msPerRequest": 14.796,
+      "requests": 541,
+      "samples": 16368,
+      "groups": {
+        "V8 runtime (strings, objects, parsing, compiling)": 4027,
+        "V8 built-ins (regular expressions, promises, maps ...)": 3286,
+        "V8 garbage collection": 2951,
+        "JavaScript, compiled": 2667,
+        "memory allocation (malloc, free, memcpy)": 869,
+        "other": 320,
+        "kernel: network and files": 296,
+        "Node.js C++ and libuv": 198,
+        "C library": 141,
+        "URL parser (ada)": 40,
+        "KJ (HTTP parser, promises, sockets)": 3
+      }
+    },
+    "listing-vinext-workerd": {
+      "msPerRequest": 24.948,
+      "requests": 320,
+      "samples": 16374,
+      "groups": {
+        "V8 runtime (strings, objects, parsing, compiling)": 7289,
+        "V8 garbage collection": 6491,
+        "V8 built-ins (regular expressions, promises, maps ...)": 2738,
+        "JavaScript, compiled": 2595,
+        "memory allocation (malloc, free, memcpy)": 1595,
+        "workerd: HTTP, headers and other APIs": 1534,
+        "workerd: JavaScript API glue (jsg)": 754,
+        "other": 449,
+        "KJ (HTTP parser, promises, sockets)": 379,
+        "kernel: network and files": 378,
+        "HTTP server (Rust, hyper)": 270,
+        "workerd: requests, I/O context and server": 207,
+        "C library": 114,
+        "workerd: streams": 114,
+        "URL parser (ada)": 40
+      }
+    },
+    "pages-api-next-node": {
+      "msPerRequest": 1.178,
+      "requests": 6784,
+      "samples": 15941,
+      "groups": {
+        "JavaScript, compiled": 337,
+        "V8 built-ins (regular expressions, promises, maps ...)": 332,
+        "V8 runtime (strings, objects, parsing, compiling)": 261,
+        "memory allocation (malloc, free, memcpy)": 91,
+        "kernel: network and files": 56,
+        "V8 garbage collection": 49,
+        "Node.js C++ and libuv": 20,
+        "other": 17,
+        "URL parser (ada)": 7,
+        "C library": 7,
+        "KJ (HTTP parser, promises, sockets)": 1
+      }
+    },
+    "pages-api-vinext-node": {
+      "msPerRequest": 1.346,
+      "requests": 5926,
+      "samples": 15942,
+      "groups": {
+        "V8 runtime (strings, objects, parsing, compiling)": 377,
+        "V8 built-ins (regular expressions, promises, maps ...)": 353,
+        "JavaScript, compiled": 339,
+        "memory allocation (malloc, free, memcpy)": 87,
+        "V8 garbage collection": 66,
+        "kernel: network and files": 61,
+        "Node.js C++ and libuv": 25,
+        "other": 14,
+        "URL parser (ada)": 13,
+        "C library": 9,
+        "KJ (HTTP parser, promises, sockets)": 1
+      }
+    },
+    "pages-api-vinext-workerd": {
+      "msPerRequest": 1.433,
+      "requests": 5559,
+      "samples": 15859,
+      "groups": {
+        "V8 runtime (strings, objects, parsing, compiling)": 338,
+        "V8 built-ins (regular expressions, promises, maps ...)": 290,
+        "JavaScript, compiled": 184,
+        "memory allocation (malloc, free, memcpy)": 106,
+        "workerd: JavaScript API glue (jsg)": 100,
+        "V8 garbage collection": 97,
+        "workerd: HTTP, headers and other APIs": 74,
+        "KJ (HTTP parser, promises, sockets)": 51,
+        "other": 46,
+        "HTTP server (Rust, hyper)": 44,
+        "kernel: network and files": 38,
+        "workerd: requests, I/O context and server": 31,
+        "URL parser (ada)": 14,
+        "workerd: streams": 12,
+        "C library": 8
+      }
+    },
+    "product-cached-next-node": {
+      "msPerRequest": 13.124,
+      "requests": 608,
+      "samples": 15976,
+      "groups": {
+        "V8 runtime (strings, objects, parsing, compiling)": 3774,
+        "V8 built-ins (regular expressions, promises, maps ...)": 3439,
+        "JavaScript, compiled": 2557,
+        "V8 garbage collection": 1920,
+        "memory allocation (malloc, free, memcpy)": 672,
+        "kernel: network and files": 214,
+        "other": 188,
+        "Node.js C++ and libuv": 181,
+        "C library": 117,
+        "HTTP server (Rust, hyper)": 32,
+        "URL parser (ada)": 30
+      }
+    },
+    "product-cached-vinext-node": {
+      "msPerRequest": 9.901,
+      "requests": 808,
+      "samples": 15712,
+      "groups": {
+        "V8 runtime (strings, objects, parsing, compiling)": 2622,
+        "V8 built-ins (regular expressions, promises, maps ...)": 2430,
+        "JavaScript, compiled": 1938,
+        "V8 garbage collection": 1585,
+        "memory allocation (malloc, free, memcpy)": 570,
+        "kernel: network and files": 292,
+        "other": 202,
+        "Node.js C++ and libuv": 132,
+        "C library": 103,
+        "URL parser (ada)": 27
+      }
+    },
+    "product-cached-vinext-workerd": {
+      "msPerRequest": 13.87,
+      "requests": 576,
+      "samples": 15864,
+      "groups": {
+        "V8 runtime (strings, objects, parsing, compiling)": 4529,
+        "V8 garbage collection": 2677,
+        "V8 built-ins (regular expressions, promises, maps ...)": 1826,
+        "JavaScript, compiled": 1521,
+        "workerd: HTTP, headers and other APIs": 903,
+        "memory allocation (malloc, free, memcpy)": 863,
+        "workerd: JavaScript API glue (jsg)": 535,
+        "other": 250,
+        "kernel: network and files": 187,
+        "KJ (HTTP parser, promises, sockets)": 171,
+        "HTTP server (Rust, hyper)": 117,
+        "workerd: requests, I/O context and server": 113,
+        "workerd: streams": 87,
+        "C library": 64,
+        "URL parser (ada)": 26
+      }
+    },
+    "product-ssr-next-node": {
+      "msPerRequest": 16.109,
+      "requests": 494,
+      "samples": 15936,
+      "groups": {
+        "V8 runtime (strings, objects, parsing, compiling)": 4513,
+        "V8 built-ins (regular expressions, promises, maps ...)": 4079,
+        "JavaScript, compiled": 3194,
+        "V8 garbage collection": 2585,
+        "memory allocation (malloc, free, memcpy)": 788,
+        "kernel: network and files": 274,
+        "other": 252,
+        "Node.js C++ and libuv": 215,
+        "C library": 159,
+        "URL parser (ada)": 30,
+        "HTTP server (Rust, hyper)": 20
+      }
+    },
+    "product-ssr-vinext-node": {
+      "msPerRequest": 16.351,
+      "requests": 486,
+      "samples": 16070,
+      "groups": {
+        "V8 runtime (strings, objects, parsing, compiling)": 4452,
+        "V8 built-ins (regular expressions, promises, maps ...)": 3953,
+        "JavaScript, compiled": 3155,
+        "V8 garbage collection": 2838,
+        "memory allocation (malloc, free, memcpy)": 864,
+        "kernel: network and files": 345,
+        "other": 311,
+        "Node.js C++ and libuv": 233,
+        "C library": 144,
+        "URL parser (ada)": 52,
+        "KJ (HTTP parser, promises, sockets)": 4
+      }
+    },
+    "product-ssr-vinext-workerd": {
+      "msPerRequest": 25.062,
+      "requests": 320,
+      "samples": 16320,
+      "groups": {
+        "V8 runtime (strings, objects, parsing, compiling)": 7488,
+        "V8 garbage collection": 4989,
+        "V8 built-ins (regular expressions, promises, maps ...)": 3074,
+        "JavaScript, compiled": 2614,
+        "memory allocation (malloc, free, memcpy)": 1685,
+        "workerd: HTTP, headers and other APIs": 1614,
+        "workerd: JavaScript API glue (jsg)": 978,
+        "other": 607,
+        "KJ (HTTP parser, promises, sockets)": 587,
+        "kernel: network and files": 422,
+        "HTTP server (Rust, hyper)": 413,
+        "workerd: requests, I/O context and server": 270,
+        "workerd: streams": 146,
+        "C library": 118,
+        "URL parser (ada)": 57
+      }
+    },
+    "rsc-nav-next-node": {
+      "msPerRequest": 8.029,
+      "requests": 994,
+      "samples": 15825,
+      "groups": {
+        "V8 built-ins (regular expressions, promises, maps ...)": 2134,
+        "V8 runtime (strings, objects, parsing, compiling)": 2110,
+        "V8 garbage collection": 1510,
+        "JavaScript, compiled": 1350,
+        "memory allocation (malloc, free, memcpy)": 401,
+        "kernel: network and files": 280,
+        "Node.js C++ and libuv": 100,
+        "other": 76,
+        "C library": 43,
+        "URL parser (ada)": 22,
+        "KJ (HTTP parser, promises, sockets)": 2
+      }
+    },
+    "rsc-nav-vinext-node": {
+      "msPerRequest": 8.016,
+      "requests": 987,
+      "samples": 15718,
+      "groups": {
+        "V8 runtime (strings, objects, parsing, compiling)": 2212,
+        "V8 garbage collection": 1760,
+        "V8 built-ins (regular expressions, promises, maps ...)": 1742,
+        "JavaScript, compiled": 1256,
+        "memory allocation (malloc, free, memcpy)": 432,
+        "kernel: network and files": 345,
+        "other": 106,
+        "Node.js C++ and libuv": 79,
+        "C library": 57,
+        "URL parser (ada)": 28,
+        "KJ (HTTP parser, promises, sockets)": 1
+      }
+    },
+    "rsc-nav-vinext-workerd": {
+      "msPerRequest": 6.984,
+      "requests": 1146,
+      "samples": 15902,
+      "groups": {
+        "V8 runtime (strings, objects, parsing, compiling)": 1915,
+        "V8 garbage collection": 1323,
+        "V8 built-ins (regular expressions, promises, maps ...)": 994,
+        "JavaScript, compiled": 653,
+        "workerd: JavaScript API glue (jsg)": 378,
+        "memory allocation (malloc, free, memcpy)": 374,
+        "workerd: HTTP, headers and other APIs": 329,
+        "KJ (HTTP parser, promises, sockets)": 271,
+        "kernel: network and files": 212,
+        "HTTP server (Rust, hyper)": 177,
+        "other": 127,
+        "workerd: requests, I/O context and server": 115,
+        "workerd: streams": 69,
+        "C library": 29,
+        "URL parser (ada)": 19
+      }
+    }
+  }
+}
