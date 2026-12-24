@@ -7,7 +7,9 @@ import {
   useErrorBoundaryPathname,
   useErrorBoundaryRouter,
 } from "./error-boundary-navigation.js";
+import BuiltInForbidden from "./default-forbidden.js";
 import DefaultGlobalError from "./default-global-error.js";
+import BuiltInUnauthorized from "./default-unauthorized.js";
 import { useAppRouterCommitId } from "./app-router-scroll.js";
 import { handleAppNavigationFailure } from "../client/app-nav-failure-handler.js";
 import { VINEXT_DEV_ERROR_RECOVERY_EVENT } from "../utils/dev-error-recovery-event.js";
@@ -537,6 +539,24 @@ export function HttpAccessFallbackPassthrough({ status }: { status: 401 | 403 | 
   if (status === 403) forbidden();
   if (status === 401) unauthorized();
   notFound();
+}
+
+/**
+ * The built-in forbidden and unauthorized pages as client references. Every
+ * route carries them as its root fallbacks, whether or not it calls
+ * forbidden() or unauthorized(), so Flight names them instead of repeating
+ * their markup in every page.
+ *
+ * They are components of this module, not re-exports: vinext's own bundler
+ * binds an import of a re-export to the module that defines it, which would
+ * bypass this client module in the published build.
+ */
+export function DefaultForbidden(): React.ReactElement {
+  return <BuiltInForbidden />;
+}
+
+export function DefaultUnauthorized(): React.ReactElement {
+  return <BuiltInUnauthorized />;
 }
 
 /**

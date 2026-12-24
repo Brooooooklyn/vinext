@@ -25,6 +25,8 @@ import {
   type AppElementsSlotBinding,
 } from "./app-elements.js";
 import {
+  DefaultForbidden,
+  DefaultUnauthorized,
   ErrorBoundary,
   ForbiddenBoundary,
   HttpAccessFallbackPassthrough,
@@ -35,9 +37,7 @@ import {
 } from "vinext/shims/error-boundary";
 import { AppRouterScrollLeaf, AppRouterScrollTarget } from "vinext/shims/app-router-scroll";
 import DefaultGlobalError from "vinext/shims/default-global-error";
-import DefaultForbidden from "vinext/shims/default-forbidden";
 import DefaultNotFound from "vinext/shims/default-not-found";
-import DefaultUnauthorized from "vinext/shims/default-unauthorized";
 import type { AppRouteSemanticIds } from "../routing/app-route-graph.js";
 import { LayoutSegmentProvider } from "vinext/shims/layout-segment-context";
 import { withUseCacheLayoutMarker } from "vinext/shims/internal/app-page-props-cache-key";

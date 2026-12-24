@@ -61,22 +61,25 @@ const PAGE_OWNED_CLIENT_SHIMS = new Set([
 
 // The App Router runtime: the prefetch cache, history writes and navigation,
 // and the components that render a route's tree (slots, error boundaries, the
-// default error page, streamed metadata). Only the App Router browser entry and
-// Flight rows need it; next/link loads the navigation part lazily and next/form
-// imports it. Builds with Pages Router pages give it a chunk of its own. In
-// "vinext" it, and its server/ dependencies, would load on every Pages Router
-// page; left to graph-based chunking, Link's lazy App Router imports would split
-// it into many small chunks. App-only builds keep it in "vinext": every page
-// loads it, so its own chunk would be an extra request.
+// built-in error pages, streamed metadata). Only the App Router browser entry
+// and Flight rows need it; next/link loads the navigation part lazily and
+// next/form imports it. Builds with Pages Router pages give it a chunk of its
+// own. In "vinext" it, and its server/ dependencies, would load on every Pages
+// Router page; left to graph-based chunking, Link's lazy App Router imports
+// would split it into many small chunks. App-only builds keep it in "vinext":
+// every page loads it, so its own chunk would be an extra request.
 const APP_ROUTER_RUNTIME_SHIMS = new Set([
   "app-router-navigation",
   "app-router-scroll",
   "app-router-scroll-state",
   "caught-not-found-boundaries",
   "client-page-root",
+  "default-forbidden",
   "default-global-error",
+  "default-unauthorized",
   "error-boundary",
   "error-boundary-navigation",
+  "http-access-error-fallback",
   "internal/app-prefetch-rsc-request",
   "internal/client-reference-loader",
   "internal/link-app-runtime",
