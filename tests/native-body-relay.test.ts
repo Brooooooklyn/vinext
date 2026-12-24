@@ -34,6 +34,8 @@ beforeAll(async () => {
     const { pathname } = new URL(req.url!, "http://upstream");
     res.writeHead(200, { "content-type": "text/event-stream" });
     res.flushHeaders();
+    if (pathname === "/empty") return void res.end();
+    if (pathname === "/headers") return;
     res.write("a");
     if (pathname.startsWith("/silent")) return;
     setTimeout(() => (pathname === "/broken" ? res.destroy() : res.end("b")), 20);
@@ -95,7 +97,8 @@ function handle(response: Response, request = new Request("http://localhost/")):
 async function respond(
   body: ReadableStream<Uint8Array>,
   options: {
-    canRelayNatively?: () => boolean;
+    canRelayNatively?: () => boolean | "after-first-chunk";
+    onStart?: () => void;
     onWrapped?: (wrapped: Response) => Response;
     request?: Request;
   } = { canRelayNatively: () => true },
@@ -103,7 +106,10 @@ async function respond(
   const events: string[] = [];
   const wrapped = new Response(
     streams.observeStreamConsumption(body, {
-      onStart: () => void events.push("start"),
+      onStart() {
+        events.push("start");
+        options.onStart?.();
+      },
       onFlush: () => void events.push("flush"),
       onError: (error) => void events.push(`error ${error instanceof Error}`),
       onCancel: () => void events.push("cancel"),
@@ -200,6 +206,103 @@ describe("relaying a native body", () => {
     expect(response.body).not.toBe(body);
     await response.text();
     expect(events).toEqual(["inner inner", "outer outer"]);
+  });
+});
+
+describe("relaying a native body after its first chunk", () => {
+  const canRelayNatively = () => "after-first-chunk" as const;
+
+  it("runs the start callbacks before the consumer sees the chunk", async () => {
+    const { events, relayed, response } = await respond((await fetchUpstream()).body!, {
+      canRelayNatively,
+    });
+    expect(relayed).toBe(true);
+    const reader = response.body!.getReader();
+    expect(new TextDecoder().decode((await reader.read()).value)).toBe("a");
+    expect(events).toEqual(["start"]);
+    expect(new TextDecoder().decode((await reader.read()).value)).toBe("b");
+    expect((await reader.read()).done).toBe(true);
+    expect(events).toEqual(["start", "flush"]);
+  });
+
+  it("does so if only one of the layers needs it", async () => {
+    const events: string[] = [];
+    let body: ReadableStream<Uint8Array> = (await fetchUpstream()).body!;
+    for (const answer of [true, "after-first-chunk", true] as const) {
+      body = streams.observeStreamConsumption(body, {
+        onStart: () => void events.push(`start ${answer}`),
+        onFlush: () => void events.push(`flush ${answer}`),
+        canRelayNatively: () => answer,
+      });
+    }
+    const response = await handle(new Response(body));
+    expect(response.body).not.toBe(body);
+    expect(await response.text()).toBe("ab");
+    expect(events).toEqual([
+      "start true",
+      "start after-first-chunk",
+      "start true",
+      "flush true",
+      "flush after-first-chunk",
+      "flush true",
+    ]);
+  });
+
+  it("runs no start callback for an empty body", async () => {
+    const { events, relayed, response } = await respond((await fetchUpstream("/empty")).body!, {
+      canRelayNatively,
+    });
+    expect(relayed).toBe(true);
+    expect(await response.text()).toBe("");
+    expect(events).toEqual(["flush"]);
+  });
+
+  it("breaks the body when the upstream connection breaks", async () => {
+    const { events, response } = await respond((await fetchUpstream("/broken")).body!, {
+      canRelayNatively,
+    });
+    await expect(response.text()).rejects.toThrow();
+    expect(events).toEqual(["start", "error true", "flush"]);
+  });
+
+  it("breaks the body when a start callback throws", async () => {
+    const { events, response } = await respond((await fetchUpstream("/silent")).body!, {
+      canRelayNatively,
+      onStart() {
+        throw new Error("start failed");
+      },
+    });
+    await expect(response.text()).rejects.toThrow("start failed");
+    expect(events).toEqual(["start", "error true", "flush"]);
+  });
+
+  it.each(["/headers", "/silent"])(
+    "runs the cancel callbacks when the client leaves (%s)",
+    async (pathname) => {
+      const client = new AbortController();
+      const { events, response } = await respond((await fetchUpstream(pathname)).body!, {
+        canRelayNatively,
+        request: new Request("http://localhost/", { signal: client.signal }),
+      });
+      const isSilent = pathname === "/silent";
+      if (isSilent) await response.body!.getReader().read();
+      const started = isSilent ? ["start"] : [];
+      expect(events).toEqual(started);
+      client.abort();
+      expect(events).toEqual([...started, "cancel", "flush"]);
+      // Its end runs none again.
+      upstream.closeAllConnections();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(events).toEqual([...started, "cancel", "flush"]);
+    },
+  );
+
+  it("runs the cancel callbacks when nothing takes the first chunk", async () => {
+    const { events, response } = await respond((await fetchUpstream("/silent")).body!, {
+      canRelayNatively,
+    });
+    await response.body!.cancel();
+    await vi.waitFor(() => expect(events).toEqual(["start", "cancel", "flush"]));
   });
 });
 

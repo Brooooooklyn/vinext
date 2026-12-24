@@ -7,12 +7,12 @@
  * Handler passes on from `fetch()`, such as a model provider's token stream,
  * that wrapper is most of the request's CPU time. workerd pipes such a body
  * into an `IdentityTransformStream` natively, and the pipe's promise tells when
- * it ended. Nothing tells when it started, so a layer that has to see the first
- * chunk, as the "start response" span does, keeps the wrapper.
+ * it ended. If a layer has to see the first chunk, as the "start response" span
+ * does, JavaScript passes on that one, and the runtime the others.
  *
- * So does everything unknown: a body that may be a JavaScript stream, a layer
- * that didn't agree, a runtime that isn't workerd or doesn't report that the
- * client left, and a Worker that calls vinext from its own handler.
+ * Everything unknown keeps the wrapper: a body that may be a JavaScript stream,
+ * a layer that didn't agree, a runtime that isn't workerd or doesn't report
+ * that the client left, and a Worker that calls vinext from its own handler.
  */
 
 export type StreamFailure = { error: unknown };
@@ -24,11 +24,17 @@ type NativeRelay = {
   /** Runs the layers' end callbacks, and returns the error the consumer sees. */
   finish(failure?: StreamFailure): StreamFailure | undefined;
   /**
+   * Runs the layers' start callbacks. If one throws, it runs the callbacks for
+   * that as well, and returns the error the consumer sees.
+   */
+  start(cancelSource: (error: unknown) => void): StreamFailure | undefined;
+  /**
    * Takes the source stream out of the wrapper, which nothing may read from
    * then on. Returns undefined, and changes nothing, when the wrapper was read
-   * already or one of its layers needs it.
+   * already or one of its layers needs it. With `needsStart`, `start()` has to
+   * be called for the first chunk.
    */
-  takeSource(): ReadableStream<Uint8Array> | undefined;
+  takeSource(): { needsStart: boolean; source: ReadableStream<Uint8Array> } | undefined;
 };
 
 type IdentityTransformStreamConstructor = new () => {
@@ -54,7 +60,9 @@ const relays = (shared[RELAYS_KEY] ??= new WeakMap()) as WeakMap<ReadableStream,
 const isWorkerd = "WebSocketPair" in globalThis;
 const responseUrl = isWorkerd ? responseProperty("url") : undefined;
 const responseBody = isWorkerd ? responseProperty("body") : undefined;
-const nativeGetReader: unknown = Reflect.get(ReadableStream.prototype, "getReader");
+const nativeGetReader = Reflect.get(ReadableStream.prototype, "getReader") as (
+  this: ReadableStream<Uint8Array>,
+) => ReadableStreamDefaultReader<Uint8Array>;
 const nativePipeTo = Reflect.get(
   ReadableStream.prototype,
   "pipeTo",
@@ -177,16 +185,20 @@ function relayNativeBody(
   if (!relay || request.method === "HEAD") return response;
   const { signal } = request;
   if (signal.aborted) return response;
-  const source = relay.takeSource();
-  if (!source) return response;
+  const taken = relay.takeSource();
+  if (!taken) return response;
 
+  const { needsStart, source } = taken;
   const { readable, writable } = new IdentityTransformStream();
   let settled = false;
+  let piping = false;
+  let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
   const onAbort = () => {
     if (settled) return;
     settled = true;
-    // The pipe has the signal as well, and cancels the source itself.
     relay.cancel();
+    // The pipe has the signal as well, and cancels the source itself.
+    if (!piping) (reader ?? source).cancel(signal.reason).catch(() => {});
   };
   const settle = (failure?: StreamFailure) => {
     if (settled) return;
@@ -197,7 +209,34 @@ function relayNativeBody(
     // Rejects when the consumer is gone, which leaves nobody to tell.
     (result ? writable.abort(result.error) : writable.close()).catch(() => {});
   };
+  /** Returns false if the body ended with it. */
+  const sendFirstChunk = async (): Promise<boolean> => {
+    reader = nativeGetReader.call(source);
+    const { done, value } = await reader.read();
+    if (done || settled) return false;
+    reader.releaseLock();
+    reader = undefined;
+    const failure = relay.start((error) => void source.cancel(error).catch(() => {}));
+    if (failure) {
+      settled = true;
+      signal.removeEventListener("abort", onAbort);
+      writable.abort(failure.error).catch(() => {});
+      return false;
+    }
+    const writer = writable.getWriter();
+    try {
+      await writer.write(value);
+    } catch {
+      // The consumer is gone.
+      onAbort();
+      return false;
+    }
+    writer.releaseLock();
+    return !settled;
+  };
   const send = async () => {
+    if (needsStart && !(await sendFirstChunk())) return;
+    piping = true;
     await nativePipeTo.call(source, writable, { preventAbort: true, preventClose: true, signal });
   };
   signal.addEventListener("abort", onAbort);

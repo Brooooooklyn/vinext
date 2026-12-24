@@ -11,11 +11,11 @@ export type StreamConsumptionCallbacks = {
   onCancel?: (reason: unknown) => void;
   /**
    * Asked before the body is sent, when the runtime could relay it without
-   * JavaScript (see `native-body-relay.ts`). Return true if the layer can do
-   * without `onStart`, which then never runs. The other callbacks do. A layer
-   * that leaves this out keeps the wrapper.
+   * JavaScript (see `native-body-relay.ts`). Return "after-first-chunk" if the
+   * layer needs `onStart`, and true if it can do without. The other callbacks
+   * run in both cases. A layer that leaves this out keeps the wrapper.
    */
-  canRelayNatively?: () => boolean;
+  canRelayNatively?: () => boolean | "after-first-chunk";
 };
 
 type StreamConsumptionLayer = StreamConsumptionCallbacks & {
@@ -148,17 +148,28 @@ export function observeStreamConsumption(
     return failure;
   };
 
-  // Returns the first layer whose start callback threw. As with separate
-  // layers, the chunk never reaches the layers outside it.
-  const start = (): (Failure & { index: number }) | undefined => {
+  // Runs the start callbacks. If one throws, its layer sees the error as a
+  // separate wrapper would, and cancels the layers inside it (which already
+  // passed the chunk on) and the source. The chunk never reaches the layers
+  // outside it, but the error does, and it is what the consumer sees.
+  const start = (
+    isCancelled: () => boolean,
+    cancelSource: (error: unknown) => void,
+  ): Failure | undefined => {
     for (const [index, current] of layers.entries()) {
       try {
         current.runInCreationContext(() => current.onStart?.());
       } catch (error) {
-        return { error, index };
+        // It may have cancelled the stream before it threw.
+        if (isCancelled()) return undefined;
+        settled = true;
+        const failure = finish({ error }, index, index + 1);
+        cancelLayers(error, index);
+        cancelSource(error);
+        return finish(failure, index + 1);
       }
       // A start callback may have cancelled the stream.
-      if (settled) return undefined;
+      if (isCancelled()) return undefined;
     }
     return undefined;
   };
@@ -185,27 +196,18 @@ export function observeStreamConsumption(
               if (!done) {
                 if (!started) {
                   started = true;
-                  const startFailure = start();
-                  // A start callback cancelled the stream, which already
+                  const failure = start(
+                    () => settled,
+                    (error) =>
+                      void layer
+                        .runInCreationContext(() => reader.cancel(error))
+                        .catch(() => {})
+                        .finally(release),
+                  );
+                  if (failure) controller.error(failure.error);
+                  // Or a start callback cancelled the stream, which already
                   // ran every layer's cancel and flush callbacks.
                   if (settled) return;
-                  if (startFailure) {
-                    // As a separate wrapper would, the failing layer sees
-                    // the error, cancels the layers inside it (which already
-                    // passed the chunk on) and the source, and then its
-                    // error reaches the layers outside it.
-                    settled = true;
-                    const { error, index } = startFailure;
-                    let failure = finish({ error }, index, index + 1);
-                    cancelLayers(error, index);
-                    layer
-                      .runInCreationContext(() => reader.cancel(error))
-                      .catch(() => {})
-                      .finally(release);
-                    failure = finish(failure, index + 1);
-                    controller.error(failure?.error);
-                    return;
-                  }
                 }
                 controller.enqueue(value);
                 return;
@@ -248,16 +250,17 @@ export function observeStreamConsumption(
     registerNativeRelay(wrapped, {
       cancel: () => void cancelLayers(undefined, layers.length),
       finish: (failure) => finish(failure),
+      start: (cancelSource) => start(() => false, cancelSource),
       takeSource() {
         if (!unreadWrappers.has(wrapped) || wrapped.locked) return undefined;
-        const canRelay = layers.every((current) =>
+        const answers = layers.map((current) =>
           current.runInCreationContext(() => current.canRelayNatively?.() ?? false),
         );
-        if (!canRelay) return undefined;
+        if (answers.includes(false)) return undefined;
         unreadWrappers.delete(wrapped);
         settled = true;
         release();
-        return stream;
+        return { needsStart: answers.includes("after-first-chunk"), source: stream };
       },
     });
   }
