@@ -6047,6 +6047,54 @@ describe("next/server shim", () => {
     await Promise.all(waitUntilCalls);
   });
 
+  it("runs an after() callback registered once a fully buffered response has returned", async () => {
+    // Middleware can call after() late in work it passed to event.waitUntil().
+    // That work isn't after() work, so nothing is registered when the response
+    // returns, and nothing observes its body closing.
+    const { after } = await import("../packages/vinext/src/shims/server.js");
+    const {
+      closeAfterResponseWithBody,
+      createRequestContext,
+      markFullyBufferedBody,
+      runWithRequestContext,
+    } = await import("../packages/vinext/src/shims/unified-request-context.js");
+    const waitUntilCalls: Promise<unknown>[] = [];
+    const requestContext = createRequestContext({
+      executionContext: {
+        waitUntil(promise: Promise<unknown>) {
+          waitUntilCalls.push(promise);
+        },
+      },
+    });
+    const original = markFullyBufferedBody(new Response("buffered"));
+    let releaseMiddleware!: () => void;
+    const middlewareGate = new Promise<void>((resolve) => {
+      releaseMiddleware = resolve;
+    });
+    let called = false;
+    let middlewareWork!: Promise<void>;
+
+    const response = await runWithRequestContext(requestContext, () => {
+      middlewareWork = middlewareGate.then(() => {
+        after(() => {
+          called = true;
+        });
+      });
+      return closeAfterResponseWithBody(original, requestContext);
+    });
+    expect(response).toBe(original);
+    expect(await response.text()).toBe("buffered");
+    expect(waitUntilCalls).toHaveLength(0);
+
+    releaseMiddleware();
+    await middlewareWork;
+    await vi.waitFor(() => expect(called).toBe(true));
+    // The host waits for this promise, so one that never settles would keep a
+    // Node server from shutting down.
+    expect(waitUntilCalls).toHaveLength(1);
+    await waitUntilCalls[0];
+  });
+
   it("wraps an unmarked response even with no after() work registered yet", async () => {
     // No fully-buffered marker (e.g. a hand-written Route Handler returning
     // new Response(stream), or a page render whose Suspense-wrapped async
