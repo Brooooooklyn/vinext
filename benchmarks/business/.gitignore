@@ -1,0 +1,50 @@
+# Everything that harness/setup.mjs and the builds generate.
+
+# Packed from this repository's packages
+/.tgz/
+
+# Copies of app-src (the list of names is SOURCES in harness/setup.mjs)
+/targets/*/app/
+/targets/*/pages/
+/targets/*/lib/
+/targets/*/components/
+/targets/*/public/
+/targets/*/styles/
+/targets/*/proxy.ts
+/targets/*/instrumentation.ts
+
+# Copies of whole projects
+/targets/next-vercel/
+/targets/vinext-node/
+
+# benchmarks/.gitignore leaves out every app/ folder, but these are sources
+!/app-src/app/
+!/live/probes/app/
+
+node_modules/
+package-lock.json
+
+# Build output and state
+.next/
+.vercel/
+.vinext/
+.cloudflare/
+dist/
+next-env.d.ts
+*.tsbuildinfo
+*.log
+
+# Hosted copies and the names of the deployments
+/targets/live-*/
+/live/state.json
+/live/backend/wrangler.json
+.wrangler/
+/live/results/
+/live/spent.json
+/live/captured-*.json
+
+# Raw data: the summaries are committed
+/results/profiles/
+/results/.*
+/.variants/
+__pycache__/

@@ -1,0 +1,15 @@
+{
+  // For editors and linters: app-src has no node_modules, so use those of targets/next.
+  "extends": "./targets/next/tsconfig.json",
+  "compilerOptions": {
+    "incremental": false,
+    "plugins": [],
+    "typeRoots": ["./targets/next/node_modules/@types"],
+    "types": ["node", "react", "react-dom"],
+    "paths": {
+      "@/*": ["./app-src/*"],
+      "*": ["./targets/next/node_modules/@types/*", "./targets/next/node_modules/*"]
+    }
+  },
+  "include": ["app-src"]
+}

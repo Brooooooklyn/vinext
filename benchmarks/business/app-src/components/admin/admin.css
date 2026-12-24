@@ -1,0 +1,211 @@
+/* The back office: /dashboard and /admin/*. Tokens and elements come from styles/globals.css. */
+.admin {
+  font-size: 0.9rem;
+}
+
+.admin-nav {
+  display: flex;
+  gap: var(--space-1);
+  margin-bottom: var(--space-5);
+  border-bottom: 1px solid var(--line);
+}
+
+.admin-nav a {
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 2px solid transparent;
+  color: var(--ink-soft);
+  text-decoration: none;
+}
+
+.admin-nav a[aria-current="page"] {
+  border-color: var(--brand);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.admin-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-4);
+  margin-bottom: var(--space-4);
+}
+
+.admin-header h1 {
+  margin: 0;
+  font-size: 1.8rem;
+}
+
+.admin-header p {
+  margin: var(--space-1) 0 0;
+  color: var(--ink-soft);
+}
+
+.admin-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-3);
+}
+
+.admin-toolbar[aria-busy="true"] {
+  opacity: 0.6;
+}
+
+/* Orders table */
+.admin-table-scroll {
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-m);
+  background: var(--surface);
+}
+
+.admin-table {
+  font-size: inherit;
+  white-space: nowrap;
+}
+
+.admin-table thead th {
+  background: var(--surface-sunken);
+  color: var(--ink-soft);
+  font-size: 0.8rem;
+}
+
+.admin-table tbody tr:hover {
+  background: var(--surface-sunken);
+}
+
+.admin-table tbody a {
+  color: inherit;
+}
+
+.admin-table tfoot :is(th, td) {
+  border-bottom: 0;
+  font-weight: 600;
+}
+
+.admin-table .numeric {
+  text-align: right;
+}
+
+/* Dashboard */
+.widget-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+  gap: var(--space-4);
+}
+
+.widget {
+  display: flex;
+  flex-direction: column;
+  min-height: 21.5rem;
+  padding: var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-m);
+  background: var(--surface);
+}
+
+.widget h2 {
+  margin: 0;
+  color: var(--ink-soft);
+  font: inherit;
+}
+
+.widget-value {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-3);
+  margin: var(--space-1) 0 var(--space-3);
+}
+
+.widget-value strong {
+  font-size: 1.8rem;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.widget-change {
+  color: var(--ink-soft);
+  font-size: 0.75rem;
+}
+
+.widget-change-good {
+  color: var(--good);
+}
+
+.widget-change-bad {
+  color: var(--bad);
+}
+
+.widget-chart {
+  width: 100%;
+  height: auto;
+  fill: #a9cfbb;
+}
+
+.widget-chart .latest,
+.widget-chart rect:hover {
+  fill: var(--brand);
+}
+
+.widget-range {
+  margin: var(--space-1) 0 var(--space-3);
+  color: var(--ink-soft);
+  font-size: 0.8rem;
+}
+
+.widget-breakdown {
+  margin-top: auto;
+  font-size: inherit;
+}
+
+.widget-breakdown :is(th, td) {
+  padding-inline: 0;
+  font-weight: 400;
+}
+
+.widget-breakdown tr:last-child :is(th, td) {
+  border-bottom: 0;
+}
+
+.widget-breakdown .numeric {
+  text-align: right;
+}
+
+.widget-skeleton {
+  gap: var(--space-3);
+}
+
+.skeleton-line {
+  height: 0.9rem;
+  border-radius: var(--radius-s);
+  background: var(--surface-sunken);
+  animation: skeleton-pulse 1.4s ease-in-out infinite;
+}
+
+.skeleton-title {
+  width: 40%;
+}
+
+.skeleton-value {
+  width: 65%;
+  height: 2rem;
+}
+
+.skeleton-chart {
+  height: 3.5rem;
+}
+
+@keyframes skeleton-pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton-line {
+    animation: none;
+  }
+}
