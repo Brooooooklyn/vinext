@@ -570,6 +570,22 @@ export function filterInternalHeaders(headers: Headers): Headers {
   return filtered;
 }
 
+const requestsWithFilteredHeaders = new WeakSet<Request>();
+
+/**
+ * Record that a Worker entry has just dropped the internal headers of the
+ * request it built, so the App Router handler it passes it to needn't drop them
+ * again. The request itself carries the record: a header could be forged.
+ */
+export function markInternalHeadersFiltered(request: Request): void {
+  requestsWithFilteredHeaders.add(request);
+}
+
+/** Whether an entry marked the request. The mark holds for one use. */
+export function takeInternalHeadersFilteredMark(request: Request): boolean {
+  return requestsWithFilteredHeaders.delete(request);
+}
+
 function getRequestCf(request: Request): unknown {
   const cf = Reflect.get(request, "cf");
   return cf === undefined ? undefined : cf;
@@ -708,6 +724,11 @@ export function cloneRequestWithUrl(request: Request, url: string): Request {
     cloned = new Request(url, init);
   }
   return attachRequestCfMetadata(cloned, request);
+}
+
+/** `cloneRequestWithUrl`, except that a request with that URL is returned as is. */
+export function withRequestUrl(request: Request, url: string): Request {
+  return request.url === url ? request : cloneRequestWithUrl(request, url);
 }
 
 /**

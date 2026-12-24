@@ -161,10 +161,18 @@ function createNavigationRuntimeRscChunkScript(chunk: RscEmbeddedChunk): string 
 // matched as their UTF-8 sequences, E2 80 A8 and E2 80 A9.
 const SCRIPT_UNSAFE_BYTE_STRING_RE =
   /<(?=!--|\/?[Ss][Cc][Rr][Ii][Pp][Tt])|\u00e2\u0080[\u00a8\u00a9]/g;
+/** The same for safeJsonStringify(decodedText). */
+const HTML_UNSAFE_BYTE_STRING_RE = /[<>&]|\u00e2\u0080[\u00a8\u00a9]/g;
+const BYTE_STRING_ESCAPES: Readonly<Record<string, string>> = {
+  "<": "\\u003c",
+  ">": "\\u003e",
+  "&": "\\u0026",
+  "\u00e2\u0080\u00a8": "\\u2028",
+  "\u00e2\u0080\u00a9": "\\u2029",
+};
 
-function escapeScriptUnsafeByteString(match: string): string {
-  if (match === "<") return "\\u003c";
-  return match.charCodeAt(2) === 0xa8 ? "\\u2028" : "\\u2029";
+function escapeUnsafeByteString(match: string): string {
+  return BYTE_STRING_ESCAPES[match];
 }
 
 function bytesToByteString(bytes: Uint8Array): string {
@@ -193,7 +201,7 @@ const NAVIGATION_RUNTIME_RSC_PUSH_PREFIX = textToByteString(
 function createNavigationRuntimeRscTextChunkByteScript(text: Uint8Array): string {
   const json = JSON.stringify(bytesToByteString(text)).replace(
     SCRIPT_UNSAFE_BYTE_STRING_RE,
-    escapeScriptUnsafeByteString,
+    escapeUnsafeByteString,
   );
   return NAVIGATION_RUNTIME_RSC_PUSH_PREFIX + json + ")";
 }
@@ -225,9 +233,16 @@ function createNextFlightBootstrapScript(): string {
   return "(self.__next_f=self.__next_f||[]).push([0])";
 }
 
-function createNextFlightChunkScript(chunk: RscEmbeddedChunk): string {
-  const nextChunk = typeof chunk === "string" ? [1, chunk] : chunk;
-  return "self.__next_f.push(" + safeJsonStringify(nextChunk) + ")";
+/** The script that mirrors a chunk, as a byte string. */
+function createNextFlightChunkByteScript(chunk: PendingChunk): string {
+  const json =
+    chunk instanceof Uint8Array
+      ? JSON.stringify([1, bytesToByteString(chunk)]).replace(
+          HTML_UNSAFE_BYTE_STRING_RE,
+          escapeUnsafeByteString,
+        )
+      : safeJsonStringify(chunk);
+  return "self.__next_f.push(" + json + ")";
 }
 
 function createNextFlightCleanupScript(): string {
@@ -283,7 +298,6 @@ export function createRscEmbedTransform(
   const replays: { controller: ReadableStreamDefaultController<Uint8Array>; keepOpen: boolean }[] =
     [];
   let mirroredNextFlightBootstrap = false;
-  const textDecoder = new TextDecoder("utf-8", { ignoreBOM: true });
   const nonceAttribute = textToByteString(createNonceAttribute(options.scriptNonce));
 
   function toBinaryChunk(bytes: Uint8Array): Exclude<RscEmbeddedChunk, string> {
@@ -402,8 +416,7 @@ export function createRscEmbedTransform(
     }
     replayDecoder.flush(embeddedChunks);
     for (const chunk of embeddedChunks) {
-      const nextChunk = chunk instanceof Uint8Array ? textDecoder.decode(chunk) : chunk;
-      scripts += inlineScript(textToByteString(createNextFlightChunkScript(nextChunk)));
+      scripts += inlineScript(createNextFlightChunkByteScript(chunk));
     }
     releaseRawChunks();
     return scripts;
@@ -465,9 +478,7 @@ export function createRscEmbedTransform(
       textBytes = 0;
       scripts += inlineScript(createNavigationRuntimeRscTextChunkByteScript(text));
       if (mirroredNextFlightBootstrap) {
-        scripts += inlineScript(
-          textToByteString(createNextFlightChunkScript(textDecoder.decode(text))),
-        );
+        scripts += inlineScript(createNextFlightChunkByteScript(text));
       }
     };
     for (const chunk of chunks) {
@@ -484,7 +495,7 @@ export function createRscEmbedTransform(
         flushTextChunks();
         scripts += inlineScript(textToByteString(createNavigationRuntimeRscChunkScript(chunk)));
         if (mirroredNextFlightBootstrap) {
-          scripts += inlineScript(textToByteString(createNextFlightChunkScript(chunk)));
+          scripts += inlineScript(createNextFlightChunkByteScript(chunk));
         }
       }
     }
@@ -824,49 +835,34 @@ const HEAD_OPEN_RE = /<head\b[^>]*>/;
  * (see `createMoveSuffixStream` and `CLOSE_TAG`)
  */
 const DOCUMENT_CLOSE_SUFFIX = "</body></html>";
-const DOCUMENT_CLOSE_SUFFIX_BYTES = new TextEncoder().encode(DOCUMENT_CLOSE_SUFFIX);
-const HEAD_CLOSE_BYTES = new TextEncoder().encode("</head>");
+
+const encoder = new TextEncoder();
+const textDecoder = new TextDecoder("utf-8", { ignoreBOM: true });
 
 /**
- * Whether `chunks` end partway through a UTF-8 character, i.e. whether a
- * streaming TextDecoder may still be holding back their last bytes. Errs
- * towards true: when the batch has too few bytes to tell, the previous
- * batch's answer carries over.
+ * Join a stream's chunks, batch by batch, into the bytes that decoding and
+ * encoding them would give: no byte order mark at the start, U+FFFD for what
+ * isn't UTF-8, and whole characters only. HTML nearly always is like that
+ * already and is returned as it is: on workerd, TextDecoder takes about 40 µs
+ * for 4 KB with a character that isn't ASCII.
  */
-function endsWithIncompleteUtf8Character(
-  chunks: readonly Uint8Array[],
-  previousBatchEndedIncomplete: boolean,
-): boolean {
-  let continuationBytes = 0;
-  for (let chunkIndex = chunks.length - 1; chunkIndex >= 0; chunkIndex--) {
-    const chunk = chunks[chunkIndex];
-    for (let index = chunk.byteLength - 1; index >= 0; index--) {
-      const byte = chunk[index];
-      if ((byte & 0xc0) !== 0x80) {
-        const length = byte >= 0xf0 ? 4 : byte >= 0xe0 ? 3 : byte >= 0xc0 ? 2 : 1;
-        return continuationBytes + 1 < length;
-      }
-      // A character has at most three continuation bytes.
-      if (++continuationBytes === 3) return false;
+function createUtf8BatchReader(): (chunks: readonly Uint8Array[], final: boolean) => Uint8Array {
+  let decoder: TextDecoder | null = null;
+  let atStart = true;
+  return (chunks, final) => {
+    let bytes = chunks.length === 1 ? chunks[0] : concatUint8Arrays(chunks);
+    if (decoder || !isUtf8(bytes)) {
+      // Invalid, or a character that the next batch completes. React ends each
+      // flush on a whole character, so this is rare enough to stay with it.
+      decoder ??= new TextDecoder("utf-8", { ignoreBOM: true });
+      bytes = encoder.encode(decoder.decode(bytes, { stream: !final }));
     }
-  }
-  return previousBatchEndedIncomplete;
-}
-
-/**
- * Find an ASCII `pattern` in UTF-8 `bytes`, starting at `from`. ASCII bytes
- * never occur inside a multi-byte character, so every byte match is a match
- * in the decoded text too.
- */
-function indexOfAsciiBytes(bytes: Uint8Array, pattern: Uint8Array, from: number): number {
-  const last = bytes.byteLength - pattern.byteLength;
-  search: for (let index = from; index <= last; index++) {
-    for (let offset = 0; offset < pattern.byteLength; offset++) {
-      if (bytes[index + offset] !== pattern[offset]) continue search;
+    if (atStart && bytes.byteLength > 0) {
+      atStart = false;
+      if (bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) return bytes.subarray(3);
     }
-    return index;
-  }
-  return -1;
+    return bytes;
+  };
 }
 
 /**
@@ -905,19 +901,14 @@ export function createTickBufferedTransform(
   inlineCssPrependFallbackHTML = "",
   inlineCssScriptNonce?: string,
 ): TransformStream<Uint8Array, Uint8Array> {
-  const decoder = new TextDecoder();
-  const encoder = new TextEncoder();
   const insertsPerFlush = typeof injectHTML === "function";
   let injected = false;
   let preHeadInjected = false;
   let suffixStripped = false;
   let precedenceAnchorStripped = false;
-  let buffered: string[] = [];
-  // Fizz's bytes for `buffered`, kept so text the transform leaves unchanged
-  // can be forwarded without re-encoding it. Unused with inline CSS, which
-  // may rewrite any batch.
-  let bufferedBytes: Uint8Array[] = [];
-  let decoderMayHoldBytes = false;
+  let buffered: Uint8Array[] = [];
+  const readUtf8Batch = createUtf8BatchReader();
+  // Text held back for the next batch, with inline CSS only.
   let pendingHtml = "";
   let timeoutId: ReturnType<typeof setTimeout> | null = null;
   // Computed once at transform creation: every flush is a hot path, so we
@@ -926,67 +917,6 @@ export function createTickBufferedTransform(
   const hasInlineCssManifest =
     inlineCssManifest !== undefined && Object.keys(inlineCssManifest).length > 0;
 
-  /**
-   * Return this batch's bytes when they are exactly the UTF-8 encoding of its
-   * decoded text, so they can stand in for re-encoding that text. That needs
-   * the batch to start and end on character boundaries (the decoder holds no
-   * bytes across it) and to contain no invalid UTF-8, which the decoder would
-   * have replaced with U+FFFD.
-   */
-  const takeBufferedBytes = (html: string): Uint8Array | null => {
-    if (hasInlineCssManifest) return null;
-    const chunks = bufferedBytes;
-    bufferedBytes = [];
-    const startsMidCharacter = decoderMayHoldBytes;
-    decoderMayHoldBytes = endsWithIncompleteUtf8Character(chunks, decoderMayHoldBytes);
-    if (startsMidCharacter || decoderMayHoldBytes || html.includes("\uFFFD")) return null;
-    return chunks.length === 1 ? chunks[0] : concatUint8Arrays(chunks);
-  };
-
-  /**
-   * Byte form of `stripDocumentCloseSuffix(html.slice(htmlStart))` for a batch
-   * whose bytes encode `html`: returns the bytes from `byteStart` (the byte
-   * offset of `htmlStart`) with the first suffix removed.
-   */
-  const stripDocumentCloseSuffixBytes = (
-    bytes: Uint8Array,
-    byteStart: number,
-    html: string,
-    htmlStart: number,
-  ): Uint8Array => {
-    const rest = bytes.subarray(byteStart);
-    if (suffixStripped) return rest;
-    const index = html.indexOf(DOCUMENT_CLOSE_SUFFIX, htmlStart);
-    if (index === -1) return rest;
-    suffixStripped = true;
-    // UTF-8 never takes fewer bytes than UTF-16 code units, so the suffix's
-    // byte offset is at least this, and the first byte match from here is it.
-    const byteIndex = indexOfAsciiBytes(
-      bytes,
-      DOCUMENT_CLOSE_SUFFIX_BYTES,
-      byteStart + index - htmlStart,
-    );
-    const before = bytes.subarray(byteStart, byteIndex);
-    const after = bytes.subarray(byteIndex + DOCUMENT_CLOSE_SUFFIX_BYTES.byteLength);
-    // React writes the suffix last, so usually nothing follows it.
-    return after.byteLength === 0 ? before : concatUint8Arrays([before, after]);
-  };
-
-  /**
-   * Strip the first occurrence of `</body></html>` from `chunk` so it can be
-   * re-emitted at the very end of the stream. Returns the rewritten chunk and
-   * a flag indicating whether a suffix was found. If `suffixStripped` is
-   * already true (i.e. an earlier chunk contained the suffix), this is a
-   * no-op — additional matches in later chunks shouldn't happen in practice,
-   * but we leave them alone to avoid corrupting unexpected output.
-   */
-  const stripDocumentCloseSuffix = (chunk: string): string => {
-    if (suffixStripped) return chunk;
-    const index = chunk.indexOf(DOCUMENT_CLOSE_SUFFIX);
-    if (index === -1) return chunk;
-    suffixStripped = true;
-    return chunk.slice(0, index) + chunk.slice(index + DOCUMENT_CLOSE_SUFFIX.length);
-  };
   const readInsertion = (): string =>
     typeof injectHTML === "function" ? injectHTML() : injectHTML;
   const readPreHeadInsertion = (): string =>
@@ -1005,52 +935,28 @@ export function createTickBufferedTransform(
     }
   };
 
-  /**
-   * Splice the pre-head insertion (typically captured beforeInteractive inline
-   * scripts) immediately after the `<head ...>` opening tag. Returns the
-   * rewritten chunk and a flag indicating whether the splice happened, so the
-   * caller can mark `preHeadInjected` and stop scanning further chunks.
-   *
-   * NOTE: This is called only when `<head ...>` lies fully inside the current
-   * tick-buffered batch. We deliberately avoid retaining arbitrary output until
-   * a future chunk completes `<head ...>`, which would delay TTFB and complicate
-   * the existing `</head>` injection path. In practice React Fizz emits the
-   * opening shell as a single batch.
-   */
-  const spliceAfterHeadOpen = (
-    chunk: string,
-  ): { chunk: string; spliced: boolean; insertionEnd: number } => {
-    if (preHeadInjected) return { chunk, spliced: false, insertionEnd: 0 };
-    const insertion = readPreHeadInsertion();
-    if (!insertion) return { chunk, spliced: false, insertionEnd: 0 };
-    const match = HEAD_OPEN_RE.exec(chunk);
-    if (!match) return { chunk, spliced: false, insertionEnd: 0 };
-    const insertAt = match.index + match[0].length;
-    return {
-      chunk: chunk.slice(0, insertAt) + insertion + chunk.slice(insertAt),
-      spliced: true,
-      insertionEnd: insertAt + insertion.length,
-    };
-  };
-
   const flushBuffered = (
     controller: TransformStreamDefaultController<Uint8Array>,
     final = false,
   ): void => {
-    if (buffered.length === 0 && !pendingHtml) return;
-    const rawHtml = pendingHtml + buffered.join("");
+    const bytes = readUtf8Batch(buffered, final);
     buffered = [];
-    pendingHtml = "";
-    const rawBytes = takeBufferedBytes(rawHtml);
 
-    const split =
-      final || !hasInlineCssManifest
-        ? { complete: rawHtml, trailing: "" }
-        : splitTrailingInlineCssRewriteBoundary(rawHtml);
-    if (split.trailing) {
+    // The batch as a byte string, like the Flight text above. The markup
+    // searched for is ASCII, whose bytes never occur inside another character.
+    // Only the inline CSS rewrite below needs the text itself.
+    let html: string;
+    if (hasInlineCssManifest) {
+      const text = pendingHtml + textDecoder.decode(bytes);
+      const split = final
+        ? { complete: text, trailing: "" }
+        : splitTrailingInlineCssRewriteBoundary(text);
       pendingHtml = split.trailing;
+      html = split.complete;
+    } else {
+      html = bytesToByteString(bytes);
     }
-    if (!split.complete) return;
+    if (!html) return;
 
     if (injected && insertsPerFlush) {
       // Emit newly collected server-inserted HTML before the next Fizz HTML
@@ -1058,93 +964,91 @@ export function createTickBufferedTransform(
       emitInsertion(controller);
     }
 
-    let complete = split.complete;
-    // Whether this batch's only edit to Fizz's text so far is dropping the
-    // anchor ahead of `</head>`, which the head splice below re-encodes anyway.
-    let strippedOnlyAnchorInHead = false;
+    // The length of the end of `html` that no edit has reached. It is also the
+    // end of `bytes`, which is forwarded instead of encoding it again.
+    let unchangedLength = html.length;
+    const replaceHtml = (from: number, to: number, replacement: string): void => {
+      unchangedLength = Math.min(unchangedLength, html.length - to);
+      html = html.slice(0, from) + replacement + html.slice(to);
+    };
+    const enqueueHtml = (from: number, to: number): void => {
+      const unchangedStart = Math.max(from, Math.min(to, html.length - unchangedLength));
+      if (from < unchangedStart) {
+        controller.enqueue(byteStringToBytes(html.slice(from, unchangedStart)));
+      }
+      if (unchangedStart < to) {
+        const byteOffset = bytes.byteLength - html.length;
+        controller.enqueue(bytes.subarray(byteOffset + unchangedStart, byteOffset + to));
+      }
+    };
+
     if (!precedenceAnchorStripped) {
-      const anchorIndex = complete.indexOf(STYLESHEET_PRECEDENCE_ANCHOR_HTML);
-      if (anchorIndex !== -1) {
+      const anchorStart = html.indexOf(STYLESHEET_PRECEDENCE_ANCHOR_HTML);
+      if (anchorStart !== -1) {
         precedenceAnchorStripped = true;
-        complete =
-          complete.slice(0, anchorIndex) +
-          complete.slice(anchorIndex + STYLESHEET_PRECEDENCE_ANCHOR_HTML.length);
-        strippedOnlyAnchorInHead =
-          !injected &&
-          split.complete === rawHtml &&
-          complete.indexOf("</head>", anchorIndex) !== -1;
+        replaceHtml(anchorStart, anchorStart + STYLESHEET_PRECEDENCE_ANCHOR_HTML.length, "");
       }
     }
 
-    const inlineCssResult = hasInlineCssManifest
-      ? rewriteInlineCssStylesheetLinks(
-          complete,
-          inlineCssManifest,
-          inlineCssPrependCss,
-          inlineCssScriptNonce,
-        )
-      : { html: complete, consumedPrependCss: false };
-    if (inlineCssResult.consumedPrependCss) {
-      inlineCssPrependCss = "";
+    if (hasInlineCssManifest) {
+      const inlineCssResult = rewriteInlineCssStylesheetLinks(
+        html,
+        inlineCssManifest,
+        inlineCssPrependCss,
+        inlineCssScriptNonce,
+      );
+      if (inlineCssResult.consumedPrependCss) {
+        inlineCssPrependCss = "";
+      }
+      html = textToByteString(inlineCssResult.html);
+      unchangedLength = 0;
     }
 
-    let working = inlineCssResult.html;
-    // While `working` is still Fizz's text, its bytes are forwarded instead of
-    // re-encoding it; only HTML the transform splices in is encoded. Dropping
-    // the anchor from the head leaves the bytes from `</head>` on as they are,
-    // and the head's offset arithmetic below accounts for its length.
-    const unchangedBytes =
-      working === rawHtml || (strippedOnlyAnchorInHead && working === complete) ? rawBytes : null;
-    // Where Fizz's text resumes in `working` after a pre-head splice.
-    let rawTextStart = 0;
+    // Splice the pre-head insertion (typically captured beforeInteractive
+    // inline scripts) immediately after the `<head ...>` opening tag.
+    //
+    // NOTE: This only works when `<head ...>` lies fully inside the current
+    // tick-buffered batch. We deliberately avoid retaining arbitrary output
+    // until a future chunk completes `<head ...>`, which would delay TTFB and
+    // complicate the `</head>` injection below. In practice React Fizz emits
+    // the opening shell as a single batch.
     if (!preHeadInjected) {
-      const result = spliceAfterHeadOpen(working);
-      if (result.spliced) {
-        working = result.chunk;
+      const insertion = readPreHeadInsertion();
+      const match = insertion ? HEAD_OPEN_RE.exec(html) : null;
+      if (match) {
+        const insertAt = match.index + match[0].length;
+        replaceHtml(insertAt, insertAt, textToByteString(insertion));
         preHeadInjected = true;
-        rawTextStart = result.insertionEnd;
       }
     }
+
+    let start = 0;
     if (!injected) {
-      const headEnd = working.indexOf("</head>");
+      const headEnd = html.indexOf("</head>");
       if (headEnd !== -1) {
-        const before = working.slice(0, headEnd);
-        if (unchangedBytes && headEnd >= rawTextStart) {
-          // Encode the head with its insertions; forward the bytes from
-          // `</head>` on. A text offset is a lower bound for its byte offset
-          // (see stripDocumentCloseSuffixBytes).
-          const rawHeadEnd = headEnd - (working.length - rawHtml.length);
-          const byteHeadEnd = indexOfAsciiBytes(unchangedBytes, HEAD_CLOSE_BYTES, rawHeadEnd);
-          controller.enqueue(
-            encoder.encode(before + readInlineCssPrependFallback() + readInsertion()),
-          );
-          controller.enqueue(
-            stripDocumentCloseSuffixBytes(unchangedBytes, byteHeadEnd, rawHtml, rawHeadEnd),
-          );
-          injected = true;
-          return;
-        }
-        const after = stripDocumentCloseSuffix(working.slice(headEnd));
-        controller.enqueue(
-          encoder.encode(before + readInlineCssPrependFallback() + readInsertion() + after),
-        );
+        const insertion = readInlineCssPrependFallback() + readInsertion();
+        controller.enqueue(byteStringToBytes(html.slice(0, headEnd) + textToByteString(insertion)));
         injected = true;
-        return;
+        start = headEnd;
       }
-    } else if (unchangedBytes && rawTextStart === 0) {
-      // Only after `</head>`: earlier batches stay on the text path, which
-      // drops a leading byte order mark the way the decoder does.
-      controller.enqueue(stripDocumentCloseSuffixBytes(unchangedBytes, 0, rawHtml, 0));
-      return;
     }
-    working = stripDocumentCloseSuffix(working);
-    controller.enqueue(encoder.encode(working));
+
+    // Drop the document's closing tags, which are emitted at the very end of
+    // the stream instead. Matches in later batches shouldn't happen in
+    // practice, but are left alone to avoid corrupting unexpected output.
+    const suffixStart = suffixStripped ? -1 : html.indexOf(DOCUMENT_CLOSE_SUFFIX, start);
+    if (suffixStart === -1) {
+      enqueueHtml(start, html.length);
+    } else {
+      suffixStripped = true;
+      enqueueHtml(start, suffixStart);
+      enqueueHtml(suffixStart + DOCUMENT_CLOSE_SUFFIX.length, html.length);
+    }
   };
 
   return new TransformStream<Uint8Array, Uint8Array>({
     transform(chunk, controller) {
-      buffered.push(decoder.decode(chunk, { stream: true }));
-      if (!hasInlineCssManifest) bufferedBytes.push(chunk);
+      buffered.push(chunk);
 
       if (timeoutId !== null) return;
 
@@ -1171,11 +1075,6 @@ export function createTickBufferedTransform(
         clearTimeout(timeoutId);
         timeoutId = null;
       }
-      const remainder = decoder.decode();
-      if (remainder) {
-        buffered.push(remainder);
-      }
-
       flushBuffered(controller, true);
 
       if (!injected) {

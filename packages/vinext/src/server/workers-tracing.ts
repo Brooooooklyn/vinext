@@ -55,14 +55,21 @@ function normalizeException(error: unknown): WorkersTracingException {
   }
 }
 
+/** The span of work that isn't traced. A span that starts untraced stays so. */
+const UNTRACED_SPAN: FrameworkTracingBackendSpan = { setAttribute() {} };
+
 export function createWorkersTracingIntegration(
   tracing: WorkersTracing,
 ): FrameworkTracingIntegration {
+  // workerd converts an attribute to native strings before it drops it for a
+  // span that isn't traced, so only traced spans are given any.
   const backendSpan = (span: WorkersTracingSpan): FrameworkTracingBackendSpan => ({
     recordException: (error) => {
       if (span.isTraced) span.recordException?.(normalizeException(error));
     },
-    setAttribute: (key, value) => span.setAttribute(key, value),
+    setAttribute: (key, value) => {
+      if (span.isTraced) span.setAttribute(key, value);
+    },
     setErrorStatus: (message) => span.setStatus?.({ code: "error", message }),
     updateName: (name) => span.updateName?.(name),
   });
@@ -75,6 +82,7 @@ export function createWorkersTracingIntegration(
     },
     enterSpan(descriptor, callback) {
       return tracing.enterSpan(descriptor.name, (span) => {
+        if (!span.isTraced) return callback(UNTRACED_SPAN);
         for (const [key, value] of Object.entries(descriptor.attributes)) {
           span.setAttribute(key, value);
         }

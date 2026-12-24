@@ -125,7 +125,11 @@ import {
   resolveAppPageNavigationParams,
   type AppPageNavigationParamSlot,
 } from "./app-page-navigation-params.js";
-import { buildNextDataNotFoundResponse, normalizePagesDataRequest } from "./pages-data-route.js";
+import {
+  buildNextDataNotFoundResponse,
+  isNextDataPathname,
+  normalizePagesDataRequest,
+} from "./pages-data-route.js";
 import {
   isLocaleRedirect,
   normalizeDefaultLocalePathname,
@@ -183,6 +187,8 @@ import {
   normalizeTrailingSlashPathname,
   resolvePublicFileRoute,
   canonicalizeRequestUrl,
+  takeInternalHeadersFilteredMark,
+  withRequestUrl,
 } from "./request-pipeline.js";
 import {
   matchPrerenderRouteParamsPayload,
@@ -245,6 +251,7 @@ import {
 } from "./request-tracing.js";
 import { isWebSocketUpgradeResponse } from "./websocket-upgrade-response.js";
 import { takeAppRouteHandlerOwnCachePolicyMarker } from "./route-handler-cache-policy-marker.js";
+import { lazyModule } from "../utils/lazy-module.js";
 
 type AppPageParams = Record<string, string | string[]>;
 type RequestContext = ReturnType<typeof requestContextFromRequest>;
@@ -364,6 +371,11 @@ function requestOptsOutOfWorkerResponseStage(
   if (request.headers.has(VINEXT_PRERENDER_ROUTE_PARAMS_HEADER)) return true;
   return false;
 }
+
+const loadFetchCache = lazyModule(async () => {
+  const { ensureFetchPatch, setCurrentFetchSoftTags } = await import("vinext/shims/fetch-cache");
+  return { ensureFetchPatch, setCurrentFetchSoftTags };
+});
 
 let parsedCacheabilityRequestProjection:
   | { buildId: string; manifest: CacheabilityManifest | null; raw: string }
@@ -1122,6 +1134,7 @@ async function applyConfigHeadersToMiddlewareRedirect(
 }
 
 function requestWithoutRscCacheBustingSearchParam(request: Request): Request {
+  if (!request.url.includes("?")) return request;
   const url = new URL(request.url);
   // `hasRscCacheBustingSearchParam` and `stripRscCacheBustingSearchParam` share
   // the same encoding-aware matcher (`isRscCacheBustingSearchPair`), so the
@@ -3758,7 +3771,7 @@ async function handleAppRscRequest<TRoute extends AppRscHandlerRoute>(
           request.method,
         );
       }
-      const { setCurrentFetchSoftTags } = await import("vinext/shims/fetch-cache");
+      const { setCurrentFetchSoftTags } = await loadFetchCache();
       setCurrentFetchSoftTags(
         buildPageCacheTags(cleanPathname, [], [...route.routeSegments], "route"),
       );
@@ -3783,7 +3796,7 @@ async function handleAppRscRequest<TRoute extends AppRscHandlerRoute>(
             setRootParams({});
             return renderUnmatchedRoute();
           },
-          request: cloneRequestWithUrl(routeHandlerRequest, routeHandlerUrl.toString()),
+          request: withRequestUrl(routeHandlerRequest, routeHandlerUrl.toString()),
           route,
           resumeRoutingAfterMiss,
           searchParams: resolvedSearchParams,
@@ -4053,6 +4066,7 @@ export function createAppRscRequestHandler<TRoute extends AppRscHandlerRoute>(
     // connection signal only until a clone materializes its native Request,
     // whose signal merely follows it.
     const rawRequestSignal = hostRequest.signal;
+    const headersAreFiltered = takeInternalHeadersFilteredMark(hostRequest);
     // srvx (Nitro, `vite preview`) keeps a `#fragment` sent on the request line,
     // and `/%61dmin` must reach middleware and config rules as `/admin`.
     const rawRequest = canonicalizeRequestUrl(hostRequest);
@@ -4071,24 +4085,28 @@ export function createAppRscRequestHandler<TRoute extends AppRscHandlerRoute>(
       rawRequest.headers.get(VINEXT_MW_CTX_HEADER),
       options.devForwardedMiddlewareContextKey,
     );
-    const pagesDataUrl = new URL(rawRequest.url);
-    const pagesDataInScope =
-      !options.basePath || hasBasePath(pagesDataUrl.pathname, options.basePath);
-    if (pagesDataInScope) {
-      pagesDataUrl.pathname = stripBasePath(pagesDataUrl.pathname, options.basePath);
+    // Shared by everything below that only reads the request's URL.
+    const rawUrl = new URL(rawRequest.url);
+    let pagesDataCandidate: Request | null = null;
+    if (
+      options.renderPagesFallback &&
+      (!options.basePath || hasBasePath(rawUrl.pathname, options.basePath))
+    ) {
+      const pagesDataPathname = stripBasePath(rawUrl.pathname, options.basePath);
+      if (isNextDataPathname(pagesDataPathname)) {
+        const pagesDataUrl = new URL(rawUrl);
+        pagesDataUrl.pathname = pagesDataPathname;
+        pagesDataCandidate = cloneRequestWithUrl(rawRequest, pagesDataUrl.toString());
+      }
     }
-    const pagesDataCandidate = pagesDataInScope
-      ? cloneRequestWithUrl(rawRequest, pagesDataUrl.toString())
+    const pagesDataNormalization = pagesDataCandidate
+      ? normalizePagesDataRequest(
+          pagesDataCandidate,
+          options.buildId,
+          "",
+          typeof options.runMiddleware === "function" && options.trailingSlash,
+        )
       : null;
-    const pagesDataNormalization =
-      options.renderPagesFallback && pagesDataCandidate
-        ? normalizePagesDataRequest(
-            pagesDataCandidate,
-            options.buildId,
-            "",
-            typeof options.runMiddleware === "function" && options.trailingSlash,
-          )
-        : null;
     if (pagesDataNormalization?.notFoundResponse) {
       return pagesDataNormalization.notFoundResponse;
     }
@@ -4119,35 +4137,42 @@ export function createAppRscRequestHandler<TRoute extends AppRscHandlerRoute>(
           : null;
     const prerenderRouteParamsPayload = trustedPrerenderState?.routeParams ?? null;
     const isTrustedSpeculativePrerender = trustedPrerenderState?.speculative === true;
-    const filteredHeaders = executionContext?.isInternalPagesRevalidation
-      ? new Headers(rawRequest.headers)
-      : filterInternalHeaders(rawRequest.headers);
-    filteredHeaders.delete(VINEXT_REVALIDATE_HOST_HEADER);
+    const trustedHeaders: [name: string, value: string][] = [];
     if (isForwardedActionContext(ctx)) {
-      filteredHeaders.set("x-action-forwarded", "1");
+      trustedHeaders.push(["x-action-forwarded", "1"]);
     }
     if (mwCtx !== null) {
-      filteredHeaders.set(VINEXT_MW_CTX_HEADER, mwCtx);
+      trustedHeaders.push([VINEXT_MW_CTX_HEADER, mwCtx]);
     }
     const prerenderRouteParamsHeader = serializePrerenderRouteParamsHeader(
       prerenderRouteParamsPayload,
     );
     if (prerenderRouteParamsHeader !== null) {
-      filteredHeaders.set(VINEXT_PRERENDER_ROUTE_PARAMS_HEADER, prerenderRouteParamsHeader);
+      trustedHeaders.push([VINEXT_PRERENDER_ROUTE_PARAMS_HEADER, prerenderRouteParamsHeader]);
     }
     if (isTrustedSpeculativePrerender) {
-      filteredHeaders.set(VINEXT_PRERENDER_SPECULATIVE_HEADER, "1");
+      trustedHeaders.push([VINEXT_PRERENDER_SPECULATIVE_HEADER, "1"]);
     }
-    let appRequest = rawRequest;
-    if (pagesDataNormalization?.isDataReq) {
-      const appRequestUrl = new URL(pagesDataNormalization.request.url);
-      appRequestUrl.pathname = restoreBasePath(appRequestUrl.pathname, options.basePath);
-      appRequest = cloneRequestWithUrl(pagesDataCandidate!, appRequestUrl.toString());
+    let request = rawRequest;
+    let pagesDataRequest: Request | null = null;
+    // A Worker entry's request is already the one to route, unless its URL or
+    // headers still change here.
+    if (!headersAreFiltered || trustedHeaders.length > 0 || isPagesDataRequest) {
+      const filteredHeaders = executionContext?.isInternalPagesRevalidation
+        ? new Headers(rawRequest.headers)
+        : filterInternalHeaders(rawRequest.headers);
+      filteredHeaders.delete(VINEXT_REVALIDATE_HOST_HEADER);
+      for (const [name, value] of trustedHeaders) filteredHeaders.set(name, value);
+      if (pagesDataNormalization?.isDataReq) {
+        const appRequestUrl = new URL(pagesDataNormalization.request.url);
+        appRequestUrl.pathname = restoreBasePath(appRequestUrl.pathname, options.basePath);
+        request = cloneRequestWithUrl(pagesDataCandidate!, appRequestUrl.toString());
+      }
+      request = cloneRequestWithHeaders(request, filteredHeaders);
+      if (isPagesDataRequest) {
+        pagesDataRequest = cloneRequestWithHeaders(pagesDataCandidate!, filteredHeaders);
+      }
     }
-    const request = cloneRequestWithHeaders(appRequest, filteredHeaders);
-    const pagesDataRequest = pagesDataNormalization?.isDataReq
-      ? cloneRequestWithHeaders(pagesDataCandidate!, filteredHeaders)
-      : null;
 
     const headersContext = headersContextFromRequest(request, {
       draftModeSecret: options.draftModeSecret,
@@ -4174,10 +4199,14 @@ export function createAppRscRequestHandler<TRoute extends AppRscHandlerRoute>(
           // execution. Keep its fetch runtime out of the request-stage startup
           // graph; single-stage handlers still install it before user code runs.
           if (!dispatchResponseStage) {
-            const { ensureFetchPatch } = await import("vinext/shims/fetch-cache");
+            const { ensureFetchPatch } = await loadFetchCache();
             ensureFetchPatch();
           }
-          const preMiddlewareRequestContext = requestContextFromRequest(request);
+          const preMiddlewareRequestContext = requestContextFromRequest(
+            request,
+            // A `/_next/data` request was given its page's URL.
+            isPagesDataRequest ? undefined : rawUrl,
+          );
           const middlewareContext: AppRscMiddlewareContext = {
             headers: null,
             requestHeaders: null,
@@ -4225,7 +4254,7 @@ export function createAppRscRequestHandler<TRoute extends AppRscHandlerRoute>(
             // Read the raw URL: `request` already has a `/_next/data`
             // pathname rewritten to its page path.
             restoreLocaleRootTrailingSlash: shouldRestoreLocaleRootTrailingSlash(
-              new URL(rawRequest.url).pathname,
+              rawUrl.pathname,
               options,
             ),
             middlewareHeaders: middlewareContext.headers,
@@ -4273,7 +4302,6 @@ export function createAppRscRequestHandler<TRoute extends AppRscHandlerRoute>(
     options.registerCacheAdapters();
     await options.ensureInstrumentation?.(isExecutionContextLike(ctx) ? ctx : null);
 
-    const traceUrl = new URL(rawRequest.url);
     return traceFrameworkRequest({
       callback: () =>
         handleAppRscRequestLifecycle(
@@ -4289,7 +4317,11 @@ export function createAppRscRequestHandler<TRoute extends AppRscHandlerRoute>(
       headers: rawRequest.headers,
       isRsc: rawRequest.headers.get(RSC_HEADER) === "1",
       method: rawRequest.method,
-      target: traceUrl.pathname + traceUrl.search,
+      // Only read when no Worker entry traces the request already.
+      get target() {
+        const { pathname, search } = new URL(rawRequest.url);
+        return pathname + search;
+      },
     });
   };
 

@@ -14,6 +14,8 @@ import {
   type PagesEntry,
 } from "../packages/vinext/src/server/app-pages-bridge.js";
 import {
+  INTERNAL_HEADERS,
+  VINEXT_INTERNAL_HEADERS,
   VINEXT_PAGES_NO_FALLBACK_HEADER,
   NEXT_ROUTER_PREFETCH_HEADER,
   NEXT_ROUTER_SEGMENT_PREFETCH_HEADER,
@@ -28,6 +30,7 @@ import {
   VINEXT_SPECIAL_ERROR_STATUS_HEADER,
 } from "../packages/vinext/src/server/headers.js";
 import { pagesNoFallbackHeaderValue } from "../packages/vinext/src/server/pages-no-fallback.js";
+import { markInternalHeadersFiltered } from "../packages/vinext/src/server/request-pipeline.js";
 import { createTrackedAppRouteRequest } from "../packages/vinext/src/server/app-route-handler-runtime.js";
 import { readActionFormDataWithLimit } from "../packages/vinext/src/server/app-server-action-execution.js";
 import { getRequestContext } from "../packages/vinext/src/shims/unified-request-context.js";
@@ -13586,6 +13589,281 @@ describe("createAppRscHandler", () => {
         process.env.VINEXT_PRERENDER = previousPrerender;
       }
     }
+  });
+
+  describe("internal request headers", () => {
+    const forgedHeaders = {
+      ...Object.fromEntries([...INTERNAL_HEADERS, ...VINEXT_INTERNAL_HEADERS].map((n) => [n, "1"])),
+      "x-client-header": "kept",
+    };
+    const forgedRequest = (url = "https://example.test/docs/about") =>
+      new Request(url, { headers: forgedHeaders });
+    const internalNames = new Set([...INTERNAL_HEADERS, ...VINEXT_INTERNAL_HEADERS]);
+    const createCapturingHandler = (overrides: Partial<TestHandlerOptions> = {}) => {
+      const requests: Request[] = [];
+      const handler = createHandler({
+        configHeaders: [],
+        async dispatchMatchedPage({ request }) {
+          requests.push(request);
+          return new Response("page");
+        },
+        ...overrides,
+      });
+      return { handler, requests };
+    };
+    const expectFiltered = (request: Request | undefined) => {
+      const names = [...request!.headers.keys()];
+      expect(names).toContain("x-client-header");
+      expect(names.filter((name) => internalNames.has(name))).toEqual([]);
+    };
+
+    it.each([
+      "https://example.test/docs/about",
+      "https://example.test/docs/about?query=1",
+      "https://example.test/docs/%61bout",
+    ])("drops forged ones from a request no Worker entry filtered: %s", async (url) => {
+      const { handler, requests } = createCapturingHandler();
+
+      await handler(forgedRequest(url), null);
+
+      expect(requests).toHaveLength(1);
+      expectFiltered(requests[0]);
+    });
+
+    it("routes the request a Worker entry filtered without rebuilding it", async () => {
+      const { handler, requests } = createCapturingHandler();
+      const request = new Request("https://example.test/docs/about", {
+        headers: { "x-client-header": "kept" },
+      });
+      markInternalHeadersFiltered(request);
+
+      await handler(request, null);
+
+      expect(requests).toEqual([request]);
+      expect(requests[0]).toBe(request);
+    });
+
+    it("trusts a Worker entry's filtering for one dispatch only", async () => {
+      const { handler, requests } = createCapturingHandler();
+      const request = new Request("https://example.test/docs/about", {
+        headers: { "x-client-header": "kept" },
+      });
+      markInternalHeadersFiltered(request);
+      await handler(request, null);
+      for (const [name, value] of Object.entries(forgedHeaders)) request.headers.set(name, value);
+
+      await handler(request, null);
+
+      expect(requests).toHaveLength(2);
+      expect(requests[1]).not.toBe(request);
+      expectFiltered(requests[1]);
+    });
+
+    it("doesn't take a client's header for a Worker entry's filtering", async () => {
+      const { handler, requests } = createCapturingHandler();
+      const request = new Request("https://example.test/docs/about", {
+        headers: { ...forgedHeaders, "x-vinext-internal-headers-filtered": "1" },
+      });
+
+      await handler(request, null);
+
+      expectFiltered(requests[0]);
+    });
+
+    it("adds its own headers to a copy of a filtered request", async () => {
+      const { handler, requests } = createCapturingHandler();
+      const request = new Request("https://example.test/docs/about", {
+        headers: { "x-client-header": "kept" },
+      });
+      markInternalHeadersFiltered(request);
+
+      await handler(request, { actionForwarded: true, waitUntil() {} });
+
+      expect(requests[0]?.headers.get("x-action-forwarded")).toBe("1");
+      expect(requests[0]?.headers.get("x-client-header")).toBe("kept");
+      expect(request.headers.has("x-action-forwarded")).toBe(false);
+    });
+
+    it("normalizes a filtered Pages data request like any other", async () => {
+      const seen: { dataUrl: string | undefined; url: string }[] = [];
+      const handler = createHandler({
+        configHeaders: [],
+        matchRoute: () => null,
+        async renderPagesFallback({ pagesDataRequest, request }) {
+          seen.push({ dataUrl: pagesDataRequest?.url, url: request.url });
+          return new Response("{}");
+        },
+      });
+      const request = () =>
+        new Request("https://example.test/docs/_next/data/build-id/pages.json?a=1");
+      const filteredRequest = request();
+      markInternalHeadersFiltered(filteredRequest);
+
+      await handler(filteredRequest, null);
+      const filtered = seen.splice(0);
+      await handler(request(), null);
+
+      expect(filtered[0]).toEqual({
+        dataUrl: "https://example.test/_next/data/build-id/pages.json?a=1",
+        url: "https://example.test/docs/pages?a=1",
+      });
+      expect(filtered).toEqual(seen);
+    });
+
+    it("leaves the body of a filtered request readable for the route handler", async () => {
+      const route = createPageRoute({
+        __loadPage: undefined,
+        page: null,
+        pattern: "/api",
+        routeHandler: {},
+        routeSegments: ["api"],
+      });
+      const seen: { body: string; same: boolean; url: string }[] = [];
+      let request!: Request;
+      const handler = createHandler({
+        configHeaders: [],
+        async dispatchMatchedRouteHandler(options) {
+          seen.push({
+            body: await options.request.text(),
+            same: options.request === request,
+            url: options.request.url,
+          });
+          return new Response("route");
+        },
+        matchRoute: () => ({ params: {}, route }),
+      });
+      for (const search of ["", "?a=1&b=2", "?a=%7E&&b"]) {
+        request = new Request(`https://example.test/docs/api${search}`, {
+          body: "payload",
+          method: "POST",
+        });
+        markInternalHeadersFiltered(request);
+        await handler(request, null);
+      }
+
+      // The last query is rewritten to its normalized form, on a copy.
+      expect(seen).toEqual([
+        { body: "payload", same: true, url: "https://example.test/docs/api" },
+        { body: "payload", same: true, url: "https://example.test/docs/api?a=1&b=2" },
+        { body: "payload", same: false, url: "https://example.test/docs/api?a=%7E&b=" },
+      ]);
+    });
+  });
+
+  describe("request URL", () => {
+    // One parsed URL serves the config rules, the Pages data check and the
+    // trailing slash of a locale root, so none may change it for another.
+    const i18nConfig = { locales: ["en", "fr"], defaultLocale: "en" };
+    const createUrlHandler = async (basePath: string) => {
+      const { applyLocaleToRoutes } =
+        await import("../packages/vinext/src/config/config-matchers.js");
+      const pages: { data: string | undefined; pathname: string | undefined; url: string }[] = [];
+      const handler = createHandler({
+        basePath,
+        configHeaders: applyLocaleToRoutes(
+          [
+            { source: "/", headers: [{ key: "x-locale-root", value: "1" }] },
+            {
+              source: "/:path*",
+              has: [
+                { type: "host" as const, key: "host", value: "example.test" },
+                { type: "query" as const, key: "from", value: "(?<from>.*)" },
+              ],
+              headers: [{ key: "x-from", value: ":from" }],
+            },
+          ],
+          i18nConfig,
+          "header",
+          { trailingSlash: true },
+        ),
+        configRewrites: {
+          afterFiles: [],
+          beforeFiles: applyLocaleToRoutes(
+            [
+              {
+                source: "/old/:slug",
+                has: [{ type: "query" as const, key: "from", value: "(?<from>.*)" }],
+                destination: "/products/:slug?via=:from",
+              },
+            ],
+            i18nConfig,
+            "rewrite",
+            { trailingSlash: true },
+          ),
+          fallback: [],
+        },
+        i18nConfig,
+        matchRequestRoute: () => null,
+        matchRoute: () => null,
+        async renderPagesFallback({ pagesDataRequest, pathname, request }) {
+          pages.push({ data: pagesDataRequest?.url, pathname, url: request.url });
+          return new Response("page");
+        },
+        trailingSlash: true,
+      });
+      return { handler, pages };
+    };
+
+    for (const basePath of ["", "/docs"]) {
+      const origin = "https://example.test";
+      it.each([
+        { from: null, page: "/", root: true, target: "/" },
+        { from: null, page: "/fr/", root: true, target: "/fr/" },
+        { from: "mail", page: "/fr/", root: true, target: "/fr/?from=mail" },
+        { from: "a b", page: "/en/products/7", root: false, target: "/old/7/?from=a%20b" },
+        { from: "é", page: "/fr/products/7", root: false, target: "/fr/old/7/?from=%C3%A9" },
+        {
+          from: null,
+          page: "/",
+          root: false,
+          target: "/_next/data/build-id/index.json",
+        },
+        {
+          from: "mail",
+          page: "/fr/products/7",
+          root: false,
+          target: "/_next/data/build-id/fr/old/7.json?from=mail",
+        },
+      ])(`applies every rule to ${basePath}$target`, async ({ from, page, root, target }) => {
+        const url = `${origin}${basePath}${target}`;
+        const { handler, pages } = await createUrlHandler(basePath);
+        const response = await handler(new Request(url), null);
+        const dispatched = pages.splice(0);
+
+        expect(response.status).toBe(200);
+        expect(response.headers.get("x-locale-root")).toBe(root ? "1" : null);
+        expect(response.headers.get("x-from")).toBe(from);
+        expect(dispatched.at(-1)?.pathname).toContain(page);
+        const isData = target.startsWith("/_next/data/");
+        expect(dispatched.at(-1)?.data).toBe(isData ? `${origin}${target}` : undefined);
+
+        // A request that a Worker entry filtered takes the same way.
+        const filteredRequest = new Request(url);
+        markInternalHeadersFiltered(filteredRequest);
+        const filteredResponse = await handler(filteredRequest, null);
+        expect([...filteredResponse.headers]).toEqual([...response.headers]);
+        expect(pages).toEqual(dispatched);
+      });
+    }
+
+    it("traces the target of a request that no Worker entry traces", async () => {
+      const handler = createHandler({
+        configHeaders: [],
+        dispatchMatchedPage: async () => new Response("page"),
+      });
+      capturedNotFoundSpans.length = 0;
+      captureNotFoundSpans = true;
+      try {
+        await handler(new Request("https://example.test/docs/about?a=1#hash"), null);
+        expect(
+          capturedNotFoundSpans.find(
+            ({ descriptor }) => descriptor.type === "BaseServer.handleRequest",
+          )?.descriptor.attributes["http.target"],
+        ).toBe("/docs/about?a=1");
+      } finally {
+        captureNotFoundSpans = false;
+      }
+    });
   });
 
   it("returns config redirects before route dispatch and skips finalization", async () => {

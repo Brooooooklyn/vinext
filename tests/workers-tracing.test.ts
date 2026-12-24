@@ -320,7 +320,7 @@ describe("Workers framework tracing integration", () => {
       createWorkersTracingIntegration({
         enterSpan: (_name, callback) =>
           callback({
-            isTraced: false,
+            isTraced: true,
             setAttribute: (key, value) => {
               attributes[key] = value;
             },
@@ -342,6 +342,69 @@ describe("Workers framework tracing integration", () => {
       tracer.trace({ type: "AppRender.getBodyResult" }, () => Promise.reject(failure)),
     ).rejects.toBe(failure);
     expect(attributes["error.type"]).toBe("Error");
+  });
+
+  it.each([
+    { isTraced: true, title: "gives a traced span its attributes" },
+    { isTraced: false, title: "gives an untraced span none, but still enters it" },
+  ])("$title", async ({ isTraced }) => {
+    const calls: string[] = [];
+    const nativeSpan = (name: string): WorkersTracingSpan => ({
+      isTraced,
+      recordException: () => calls.push(`${name} exception`),
+      setAttribute: (key, value) => calls.push(`${name} ${key}=${value}`),
+      setStatus: () => calls.push(`${name} status`),
+      updateName: () => calls.push(`${name} name`),
+    });
+    const active = new AsyncLocalStorage<WorkersTracingSpan>();
+    const entered: WorkersTracingSpan[] = [];
+    const tracer = createFrameworkTracer([
+      createWorkersTracingIntegration({
+        getActiveSpan: () => active.getStore(),
+        enterSpan(_name, callback) {
+          const span = nativeSpan("child");
+          entered.push(span);
+          return active.run(span, () => callback(span));
+        },
+      }),
+    ]);
+
+    await active.run(nativeSpan("parent"), async () => {
+      const parent = tracer.getActiveScopeSpan();
+      const result = await tracer.trace(
+        { attributes: { "http.method": "GET" }, type: "BaseServer.handleRequest" },
+        async (span) => {
+          await Promise.resolve();
+          // User code reads the active span itself, traced or not.
+          expect(active.getStore()).toBe(entered[0]);
+          span.setAttributes({ "http.status_code": 500 });
+          span.updateName("GET /");
+          span.setErrorStatus("failed");
+          span.recordException(new Error("failed"));
+          parent?.setAttribute("http.route", "/");
+          return "ok";
+        },
+      );
+      expect(result).toBe("ok");
+    });
+
+    expect(entered).toHaveLength(1);
+    expect(calls).toEqual(
+      isTraced
+        ? [
+            "child next.span_category=nextjs",
+            "child next.span_name=BaseServer.handleRequest",
+            "child next.span_type=BaseServer.handleRequest",
+            "child http.method=GET",
+            "child http.status_code=500",
+            "child name",
+            "child next.span_name=GET /",
+            "child status",
+            "child exception",
+            "parent http.route=/",
+          ]
+        : [],
+    );
   });
 
   it("executes unsampled work without inspecting or recording exception metadata", async () => {

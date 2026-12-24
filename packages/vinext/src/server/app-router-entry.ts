@@ -50,6 +50,7 @@ import {
   cloneRequestWithUrl,
   filterInternalHeaders,
   guardProtocolRelativeUrl,
+  markInternalHeadersFiltered,
 } from "./request-pipeline.js";
 import {
   NEXT_ACTION_HEADER,
@@ -115,7 +116,7 @@ export default {
       const url = new URL(request.url);
       return traceFrameworkRequest({
         callback: async () =>
-          applyCdnResponseIdentityHeaders(await handleRequest(request, env, ctx), request),
+          applyCdnResponseIdentityHeaders(await handleRequest(request, env, ctx, url), request),
         getStatus: (response) => response?.status,
         headers: request.headers,
         isRsc: request.headers.get(RSC_HEADER) === "1",
@@ -131,6 +132,7 @@ async function handleRequest(
   request: Request,
   env: WorkerAssetEnv | undefined,
   platformCtx: (ExecutionContextLike & VinextRequestStageContext) | undefined,
+  url = new URL(request.url),
 ): Promise<Response> {
   // The Node production server calls this Worker-style entry with a
   // server-owned loopback origin and must retain its HTTP revalidation path.
@@ -176,6 +178,7 @@ async function handleRequest(
       if (probeUrl.searchParams.has(VINEXT_CACHEABILITY_PROBE_QUERY_PARAM)) {
         probeUrl.searchParams.delete(VINEXT_CACHEABILITY_PROBE_QUERY_PARAM);
         request = cloneRequestWithUrl(request, probeUrl.href);
+        url = probeUrl;
       }
     }
   }
@@ -208,8 +211,6 @@ async function handleRequest(
 
   const cdnValidationResponse = await validateCdnRequest(request);
   if (cdnValidationResponse) return cdnValidationResponse;
-
-  const url = new URL(request.url);
 
   // Redirect repeated slashes / backslashes like Next.js (//evil.com/ →
   // /evil.com/) and block encoded protocol-relative shapes (/%5Cevil.com/,
@@ -276,6 +277,10 @@ async function handleRequest(
       filteredHeaders.set(VINEXT_PRERENDER_ROUTE_PARAMS_HEADER, prerenderRouteParamsHeader);
     }
     request = cloneRequestWithHeaders(request, filteredHeaders);
+    // The handler needn't filter again, unless internal headers were kept.
+    if (!ctx.isInternalPagesRevalidation && prerenderRouteParamsHeader === null) {
+      markInternalHeadersFiltered(request);
+    }
   }
 
   // Do NOT decode/normalize the pathname here. The RSC handler

@@ -3166,7 +3166,9 @@ describe("App Router entry templates", () => {
     expect(routeCode.indexOf("app-route-request-built-ins.js")).toBeLessThan(
       routeCode.indexOf("/tmp/test/app/api/route.ts"),
     );
-    expect(code).toContain('const __loadAppRouteHandlerDispatch = () => import("');
+    expect(code).toMatch(
+      /const __loadAppRouteHandlerDispatch = __lazyModule\(async \(\) => \{\s*const \{ dispatchAppRouteHandler \} = await import\("/,
+    );
     expect(code).toContain('const __loadAppServerActionExecution = () => import("');
     expect(code).toContain("/server/app-server-action-execution.js");
     expect(code).toContain("/server/app-action-forwarding.js");

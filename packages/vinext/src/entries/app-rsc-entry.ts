@@ -128,6 +128,7 @@ const instrumentationRuntimePath = resolveEntryPath(
   "../server/instrumentation-runtime.js",
   import.meta.url,
 );
+const lazyModulePath = resolveEntryPath("../utils/lazy-module.js", import.meta.url);
 const isolateSharedPromisePath = resolveEntryPath(
   "../server/isolate-shared-promise.js",
   import.meta.url,
@@ -1085,7 +1086,11 @@ ${
 } from ${JSON.stringify(appRouteHandlerResponsePath)};`
     : ""
 }
-const __loadAppRouteHandlerDispatch = () => import(${JSON.stringify(appRouteHandlerDispatchPath)});
+import { lazyModule as __lazyModule } from ${JSON.stringify(lazyModulePath)};
+const __loadAppRouteHandlerDispatch = __lazyModule(async () => {
+  const { dispatchAppRouteHandler } = await import(${JSON.stringify(appRouteHandlerDispatchPath)});
+  return dispatchAppRouteHandler;
+});
 ${
   hasServerActions
     ? `const __loadAppServerActionExecution = () => import(${JSON.stringify(appServerActionExecutionPath)});
@@ -1821,6 +1826,9 @@ ${responseStageOnly ? "const __responseStageOptions = {" : "const __appRscHandle
         );
       },
       isrSet: __isrSet,
+      // No __lazyModule here: without the ticks import() takes, the HTML render
+      // starts to read the payload before Flight has written the rows that its
+      // first row refers to, which costs another flush and more work.
       loadSsrHandler() {
         return import.meta.viteRsc.loadModule("ssr", "index");
       },
@@ -1918,8 +1926,7 @@ ${responseStageOnly ? "const __responseStageOptions = {" : "const __appRscHandle
     route,
     searchParams,
   }) {
-    const { dispatchAppRouteHandler: __dispatchAppRouteHandler } =
-      await __loadAppRouteHandlerDispatch();
+    const __dispatchAppRouteHandler = await __loadAppRouteHandlerDispatch();
     return __dispatchAppRouteHandler({
       basePath: __basePath,
       bypassSharedCache: bypassInterceptionContextCache,

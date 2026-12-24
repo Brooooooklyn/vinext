@@ -51,6 +51,7 @@ import {
   cloneRequestWithHeaders,
   cloneRequestWithUrl,
   filterInternalHeaders,
+  withRequestUrl,
 } from "./request-pipeline.js";
 
 type AppPageParams = Record<string, string | string[]>;
@@ -438,7 +439,7 @@ export async function renderAppWorkerResponseStage<TRoute extends AppRscHandlerR
               middlewareContext,
               params: route.isDynamic ? renderParams : null,
               renderNotFound,
-              request: cloneRequestWithUrl(routeHandlerRequest, routeHandlerUrl.toString()),
+              request: withRequestUrl(routeHandlerRequest, routeHandlerUrl.toString()),
               route,
               resumeRoutingAfterMiss,
               searchParams,

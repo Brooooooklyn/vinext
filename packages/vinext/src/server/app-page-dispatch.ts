@@ -155,6 +155,12 @@ import { SIBLING_PAGE_INTERCEPT_SLOT_KEY } from "./app-rsc-route-matching.js";
 import { isUnknownRecord } from "../utils/record.js";
 import { isRscErrorReported } from "./app-rsc-errors.js";
 import { toWholeInterceptingRouteRender } from "./app-page-whole-intercepting-route.js";
+import { lazyModule } from "../utils/lazy-module.js";
+
+const loadReadAppPageCacheResponse = lazyModule(async () => {
+  const { readAppPageCacheResponse } = await import("./app-page-cache.js");
+  return readAppPageCacheResponse;
+});
 
 type AppPageParams = Record<string, string | string[]>;
 type AppPageElement = ReactNode | Readonly<Record<string, ReactNode>>;
@@ -1156,7 +1162,7 @@ async function dispatchAppPageInner<TRoute extends AppPageDispatchRoute>(
       isKnownPrerenderedRoute: options.renderedConcreteUrlPaths !== undefined,
       isPrerender,
     });
-    const { readAppPageCacheResponse } = await import("./app-page-cache.js");
+    const readAppPageCacheResponse = await loadReadAppPageCacheResponse();
     // Errors a regeneration's SSR or fallback document render already reported.
     const reportedRevalidationErrors = new Set<unknown>();
     let revalidationRscErrorTracker: ReturnType<typeof createAppPageRscErrorTracker> | null = null;
