@@ -155,6 +155,7 @@ const projectServers = {
       "app-router/tsconfig-exact-path.spec.ts",
       "app-router/nextjs-compat/segment-cache-dynamic-params.spec.ts",
       "app-router/nextjs-compat/client-reference-side-effects.spec.ts",
+      "app-router/nextjs-compat/image-cdn.spec.ts",
     ],
     use: { baseURL: "http://localhost:4198" },
     server: {

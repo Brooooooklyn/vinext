@@ -3,10 +3,10 @@
 /**
  * next/image shim
  *
- * Translates Next.js Image props to @unpic/react Image component.
- * @unpic/react auto-detects CDN from URL and uses native transforms.
- * For local images (relative paths), routes through `/_next/image`
- * for server-side optimization (resize, format negotiation, quality).
+ * Local images (relative paths) go through `/_next/image` for server-side
+ * optimization (resize, format negotiation, quality). Remote images load from
+ * their own URL. For those on an image CDN that @unpic/react recognizes from
+ * the URL, it adds a srcSet in the CDN's own URL format.
  *
  * Remote images are validated against `images.remotePatterns` and
  * `images.domains` from next.config.js. Unmatched URLs are blocked
@@ -18,13 +18,13 @@
  */
 import React, { forwardRef, useEffect, useLayoutEffect, useRef, useState } from "react";
 import * as ReactDOM from "react-dom";
-import { Image as UnpicImage } from "@unpic/react";
 import type {
   ImageLoader,
   ImageProps as UpstreamImageProps,
   StaticImageData,
   StaticRequire,
 } from "@vinext/types/next/upstream/dist/shared/lib/get-img-props";
+import { useRemoteImageUrls } from "./image-cdn.js";
 import { isImageCdnUrl } from "./image-cdn-url.js";
 import {
   __dangerouslyAllowSVG,
@@ -32,6 +32,7 @@ import {
   __isDev,
   RESPONSIVE_WIDTHS,
   generateImageAttributes,
+  getCdnImageLayout,
   getImageStyle,
   imageOptimizationUrl,
   isDataOrBlobUrl,
@@ -170,6 +171,20 @@ export type InternalImageProps = ImageProps & {
   legacyAttributes?: LegacyImageAttributes;
 };
 
+type RemoteImageProps = React.ComponentProps<"img"> & {
+  src: string;
+  width: number;
+  height: number;
+  isOnCdn: boolean;
+};
+
+/** One component for all hosts, so that the <img> stays when its host changes. */
+function RemoteImage({ ref, src, isOnCdn, ...rest }: RemoteImageProps) {
+  const props = isOnCdn ? getCdnImageLayout(rest) : rest;
+  const urls = useRemoteImageUrls(isOnCdn, src, rest.width, rest.height, props.sizes);
+  return <img {...props} {...urls} ref={ref} />;
+}
+
 const ImageImpl = forwardRef<HTMLImageElement, InternalImageProps>(function Image(
   {
     src: srcProp,
@@ -294,8 +309,10 @@ const ImageImpl = forwardRef<HTMLImageElement, InternalImageProps>(function Imag
   useNonWarningLayoutEffect(() => {
     if (!didInsertRef.current && imgElementRef.current !== null) {
       const img = imgElementRef.current;
+      // An image without a `src` gets it later (see image-cdn.browser.ts).
+      const hasSource = Boolean(img.src);
       // Replay error events lost during SSR/hydration.
-      if (onErrorRef.current) {
+      if (onErrorRef.current && hasSource) {
         // eslint-disable-next-line no-self-assign
         img.src = img.src;
       }
@@ -308,7 +325,7 @@ const ImageImpl = forwardRef<HTMLImageElement, InternalImageProps>(function Imag
       // fetching, regardless of outcome). We must check naturalWidth > 0 to
       // distinguish success from error — a failed image has naturalWidth === 0.
       // Ported from Next.js: https://github.com/vercel/next.js/pull/93209
-      if (img.complete && img.naturalWidth > 0) {
+      if (hasSource && img.complete && img.naturalWidth > 0) {
         markBlurComplete();
         const currentOnLoad = onLoadRef.current;
         const currentOnLoadingComplete = onLoadingCompleteRef.current;
@@ -440,9 +457,9 @@ const ImageImpl = forwardRef<HTMLImageElement, InternalImageProps>(function Imag
     );
   }
 
-  // For remote URLs, validate against remotePatterns. Non-fill images use
-  // @unpic/react for CDN URL transforms; fill uses a plain img so the DOM
-  // element keeps Next.js's absolute-positioned fill contract.
+  // For remote URLs, validate against remotePatterns. Non-fill images on an
+  // image CDN use its URL transforms; fill uses a plain img so the DOM element
+  // keeps Next.js's absolute-positioned fill contract.
   if (isRemoteUrl(src) && !legacyAttributes) {
     const validation = validateRemoteUrl(src);
     if (!validation.allowed) {
@@ -497,24 +514,20 @@ const ImageImpl = forwardRef<HTMLImageElement, InternalImageProps>(function Imag
         />
       );
     }
-    // constrained layout requires width+height or aspectRatio
+    // The CDN's transforms need both dimensions
     if (imgWidth && imgHeight) {
-      // @unpic/react forwards additional image props through transformProps and
-      // merges `style` with generated layout styles at runtime, but its public
-      // React type omits `style`.
-      const unpicRuntimeStyleProps: { style?: React.CSSProperties } = {
-        style: getImageStyle(false, style, blurStyle, undefined, showAltText),
-      };
+      const isOnCdn = isImageCdnUrl(src);
       preloadImageResource({
         // On a CDN the browser loads one of the srcSet, never `src`. React
         // preloads that itself.
-        shouldPreload: shouldPreload && !isImageCdnUrl(src),
+        shouldPreload: shouldPreload && !isOnCdn,
         src,
         sizes,
         fetchPriority: priorityFetchPriority,
       });
       return (
-        <UnpicImage
+        <RemoteImage
+          decoding="async"
           // Forward unconsumed props (`id`, `title`, `data-*`, `aria-*`, ...)
           // first, as Next.js does in get-img-props.ts, so the explicit props
           // below still win.
@@ -523,17 +536,16 @@ const ImageImpl = forwardRef<HTMLImageElement, InternalImageProps>(function Imag
           alt={alt}
           width={imgWidth}
           height={imgHeight}
-          layout="constrained"
-          // Same translation as above — never pass `priority` to the DOM. unpic
-          // makes an image lazy by default, and React preloads no lazy image.
-          loading={imageLoading ?? "eager"}
+          isOnCdn={isOnCdn}
+          // Same translation as above — never pass `priority` to the DOM.
+          loading={imageLoading}
           // A caller's `fetchPriority` wins, as it does in the other branches
           // (where `rest` is spread after it) and in Next.js.
           fetchPriority={rest.fetchPriority ?? priorityFetchPriority}
           sizes={sizes}
           className={className}
           data-nimg="1"
-          {...unpicRuntimeStyleProps}
+          style={getImageStyle(false, style, blurStyle, undefined, showAltText)}
           onLoad={handleLoad}
           onError={handleError}
           ref={mergedRef}
@@ -541,7 +553,6 @@ const ImageImpl = forwardRef<HTMLImageElement, InternalImageProps>(function Imag
       );
     }
     // Fall through to basic <img> if dimensions not provided
-    // (unpic requires them for constrained layout)
   }
 
   // Route local images through the /_next/image optimization endpoint.

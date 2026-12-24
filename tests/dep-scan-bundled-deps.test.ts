@@ -286,7 +286,8 @@ try {
     return imports.find((specifier) => specifier.includes(imported)) ?? null;
   };
   const imageImports = {
-    unpic: await imageImport("image", "unpic"),
+    unpic: await imageImport("image-unpic", "unpic"),
+    cdnImage: await imageImport("image", "image-cdn."),
     privateIp: await imageImport("image-props", "image-private-ip"),
   };
   // Server environments pre-bundle with platform "node" (or "neutral" on
@@ -382,7 +383,7 @@ describe("client dependency scan", () => {
     const { deps, libraries, imageImports, navigationUrls } = await runProbe<{
       deps: string[];
       libraries: Record<string, string | null>;
-      imageImports: Record<"unpic" | "privateIp", string | null>;
+      imageImports: Record<"unpic" | "cdnImage" | "privateIp", string | null>;
       navigationUrls: { app: string | null; runtime: string | null };
     }>(createInstalledVinextProject());
     expect(deps).toEqual(expect.arrayContaining(["esm-nav-lib", "cjs-link-lib"]));
@@ -402,8 +403,9 @@ describe("client dependency scan", () => {
       expect(code).not.toMatch(/\.\/(?:navigation|link)-[\w-]+\.js/);
     }
     // The raw next/image shim's dependency must still be pre-bundled, and the
-    // browser gets the module that doesn't import ipaddr.js.
+    // browser gets the modules that don't import ipaddr.js or unpic at once.
     expect(imageImports.unpic).toContain("/.vite/deps/");
+    expect(imageImports.cdnImage).toContain("/dist/shims/image-cdn.browser.js");
     expect(imageImports.privateIp).toContain("/dist/shims/image-private-ip.browser.js");
     // One browser module instance: the same URL, version query included.
     expect(navigationUrls.app).toMatch(/\/dist\/shims\/navigation\.js\?v=/);

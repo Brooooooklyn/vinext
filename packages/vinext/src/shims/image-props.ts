@@ -217,6 +217,34 @@ export function getImageStyle(
 }
 
 /**
+ * The props unpic gives an image on an image CDN besides its URLs, for a box
+ * that shrinks with its container. The browser needs them before it has unpic.
+ * tests/image-cdn.test.ts compares them with unpic's.
+ */
+export function getCdnImageLayout({
+  width,
+  height,
+  ...props
+}: React.ComponentProps<"img"> & {
+  width: number;
+  height: number;
+}): React.ComponentProps<"img"> {
+  return {
+    ...props,
+    role: props.role || (props.alt === "" ? "presentation" : undefined),
+    sizes: props.sizes || `(min-width: ${width}px) ${width}px, 100vw`,
+    style: {
+      objectFit: "cover",
+      maxWidth: `${width}px`,
+      maxHeight: `${height}px`,
+      aspectRatio: `${width / height}`,
+      width: "100%",
+      ...props.style,
+    },
+  };
+}
+
+/**
  * Resolve src, width, height, blurDataURL from Image props (string or StaticImageData).
  * Shared by the Image component and getImageProps to keep behavior in sync.
  */
