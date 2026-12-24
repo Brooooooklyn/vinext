@@ -200,6 +200,17 @@ export type VinextMultiStageOutput = {
     response: string;
   };
   type: "multi-stage";
+  /**
+   * Experimental. The stages the Worker entry imports statically, so that they
+   * are evaluated when the isolate starts instead of inside its first request:
+   * the request stage only, or both. Set it only when `entry` runs both stages
+   * in its own process. Without it `entry` loads each stage with `import()`.
+   *
+   * "all" also evaluates the root layout and the metadata routes outside any
+   * request, as a single-stage Worker does. Module code there can't see that the
+   * deploy is asking for static params: `process.env.NEXT_PHASE` is unset.
+   */
+  eagerStages?: "request" | "all";
   /** Decide whether the current build host supports this adapter's transport. */
   matchesBuild?: (build: { plugins: readonly { name?: string }[] }) => boolean;
   /** Decorate a host entry without exposing transport-specific exports to core. */
@@ -258,4 +269,9 @@ export type VinextResponseStageModule<Env = unknown, Context = unknown> = {
     context: Context,
     dispatchRequestStage: VinextRequestStageTransport,
   ) => Promise<void>;
+  /**
+   * Load the App Router's SSR bundle ahead of a render that writes HTML.
+   * Only exported when the output sets `eagerStages`.
+   */
+  preloadRenderer?: () => Promise<unknown>;
 };

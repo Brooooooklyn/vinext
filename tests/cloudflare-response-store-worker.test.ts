@@ -14,7 +14,11 @@ import {
   VINEXT_SPECIAL_ERROR_STATUS_HEADER,
 } from "../packages/vinext/src/server/headers.js";
 
-const stages = vi.hoisted(() => ({ request: vi.fn(), response: vi.fn() }));
+const stages = vi.hoisted(() => ({
+  preloadRenderer: vi.fn(),
+  request: vi.fn(),
+  response: vi.fn(),
+}));
 
 vi.mock("virtual:vinext-request-stage", () => ({
   handleRequestStage: stages.request,
@@ -22,6 +26,7 @@ vi.mock("virtual:vinext-request-stage", () => ({
 
 vi.mock("virtual:vinext-response-stage", () => ({
   handleResponseStage: stages.response,
+  preloadRenderer: stages.preloadRenderer,
 }));
 
 describe("Cloudflare Response Store Worker", () => {
@@ -1399,5 +1404,194 @@ describe("Cloudflare Response Store Worker query-free cache identity", () => {
         await visit("/orders/1", { "user-agent": "vinext-cloudflare-cdn-warm" }),
       ).toMatchObject({ looksUp: true });
     });
+  });
+});
+
+// The cold-start experiment, VINEXT_EXPERIMENT_EAGER=a|b.
+describe("Cloudflare Response Store Worker eager stages", () => {
+  const htmlPage = { isRscRequest: false, kind: "app-page" };
+  const miss = () =>
+    new Response(null, { headers: { "X-Workers-Response-Store": "MISS" }, status: 404 });
+  const hit = () =>
+    new Response("stored", { headers: { "Cache-Control": "public, max-age=60" }, status: 200 });
+  const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+  beforeEach(() => {
+    vi.stubEnv("__VINEXT_EAGER_STAGES", "request");
+    stages.preloadRenderer.mockReset();
+    stages.request.mockReset();
+    stages.response.mockReset();
+    stages.preloadRenderer.mockResolvedValue({});
+    stages.response.mockImplementation(
+      async () => new Response("rendered", { headers: { "Cache-Control": "no-store" } }),
+    );
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllEnvs();
+  });
+
+  /** A handler in a new isolate: one that hasn't loaded any render modules. */
+  async function createIsolate(
+    lookup: () => Promise<Response>,
+    props: unknown,
+    cache: "bypass" | "shared" = "shared",
+  ) {
+    vi.resetModules();
+    const adapter =
+      await import("../packages/cloudflare/src/cache/response-store-adapter.worker.js");
+    stages.request.mockImplementation((request, _env, _context, dispatchResponseStage) =>
+      dispatchResponseStage(request, props, { cache }),
+    );
+    const handler = adapter.createVinextResponseStoreHandler({
+      fetch: vi.fn(lookup),
+      getTagExpiration: vi.fn(),
+      invalidate: vi.fn(),
+      purge: vi.fn(),
+      put: vi.fn(),
+      refresh: vi.fn(),
+    });
+    return () =>
+      handler.fetch(new Request("https://example.com/page"), {} as never, {
+        passThroughOnException: vi.fn(),
+        waitUntil: vi.fn(),
+      });
+  }
+
+  it("loads the renderer while a slow page lookup waits", async () => {
+    let answerLookup!: (response: Response) => void;
+    const lookup = new Promise<Response>((resolve) => {
+      answerLookup = resolve;
+    });
+    // The lookup is answered only once the renderer loads, so this request
+    // never finishes if the load waits for the miss.
+    stages.preloadRenderer.mockImplementation(async () => {
+      expect(stages.response).not.toHaveBeenCalled();
+      answerLookup(miss());
+    });
+    const request = await createIsolate(() => lookup, htmlPage);
+
+    const response = await request();
+
+    expect(await response.text()).toBe("rendered");
+    expect(stages.preloadRenderer).toHaveBeenCalledOnce();
+  });
+
+  it("loads the renderer once per isolate", async () => {
+    const request = await createIsolate(async () => {
+      await wait(60);
+      return miss();
+    }, htmlPage);
+
+    await request();
+    await request();
+
+    expect(stages.response).toHaveBeenCalledTimes(2);
+    expect(stages.preloadRenderer).toHaveBeenCalledOnce();
+  });
+
+  it("loads the renderer while a page that bypasses the store waits", async () => {
+    let rendererLoaded!: () => void;
+    const loaded = new Promise<void>((resolve) => {
+      rendererLoaded = resolve;
+    });
+    stages.preloadRenderer.mockImplementation(async () => rendererLoaded());
+    stages.response.mockImplementation(async () => {
+      await loaded;
+      return new Response("rendered");
+    });
+    const lookup = vi.fn(async () => miss());
+    const request = await createIsolate(lookup, htmlPage, "bypass");
+
+    expect(await (await request()).text()).toBe("rendered");
+    expect(lookup).not.toHaveBeenCalled();
+  });
+
+  it("doesn't load the renderer for a stored page that answers in time", async () => {
+    const request = await createIsolate(async () => hit(), htmlPage);
+    vi.useFakeTimers({ toFake: ["clearTimeout", "setTimeout"] });
+
+    const response = await request();
+
+    // A timer left behind would load the response stage, which a hit never needs.
+    expect(vi.getTimerCount()).toBe(0);
+    await vi.advanceTimersByTimeAsync(60);
+    expect(await response.text()).toBe("stored");
+    expect(stages.preloadRenderer).not.toHaveBeenCalled();
+  });
+
+  it("doesn't load the renderer for a stored page that answers while the stage loads", async () => {
+    let answerLookup!: (response: Response) => void;
+    let lookupStarted!: () => void;
+    const started = new Promise<void>((resolve) => {
+      lookupStarted = resolve;
+    });
+    const request = await createIsolate(() => {
+      lookupStarted();
+      return new Promise<Response>((resolve) => {
+        answerLookup = resolve;
+      });
+    }, htmlPage);
+    vi.useFakeTimers({ toFake: ["clearTimeout", "setTimeout"] });
+
+    const pending = request();
+    await started;
+    // The lookup outlasts the preload delay, so the response stage loads.
+    await vi.advanceTimersByTimeAsync(15);
+    await vi.dynamicImportSettled();
+    // An answer that came in meanwhile reaches JavaScript only after timers that
+    // are already due; response-store-eager-stages-worker.test.ts shows it.
+    setTimeout(() => answerLookup(hit()), 2);
+    await vi.advanceTimersByTimeAsync(2);
+    const response = await pending;
+    await vi.advanceTimersByTimeAsync(60);
+
+    expect(await response.text()).toBe("stored");
+    expect(stages.preloadRenderer).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["an RSC navigation", { isRscRequest: true, kind: "app-page" }, "shared"],
+    ["a route handler", { isRscRequest: false, kind: "app-route-handler" }, "shared"],
+    ["an RSC navigation that bypasses the store", { ...htmlPage, isRscRequest: true }, "bypass"],
+    ["an API route that bypasses the store", { kind: "app-route-handler" }, "bypass"],
+  ] as const)("doesn't load the renderer for %s", async (_name, props, cache) => {
+    const request = await createIsolate(
+      async () => {
+        await wait(60);
+        return miss();
+      },
+      props,
+      cache,
+    );
+
+    const response = await request();
+    await wait(20);
+
+    expect(await response.text()).toBe("rendered");
+    expect(stages.preloadRenderer).not.toHaveBeenCalled();
+  });
+
+  it("answers when the renderer can't be loaded early", async () => {
+    stages.preloadRenderer.mockRejectedValue(new Error("module evaluation failed"));
+    const request = await createIsolate(async () => {
+      await wait(60);
+      return miss();
+    }, htmlPage);
+
+    expect(await (await request()).text()).toBe("rendered");
+    expect(stages.preloadRenderer).toHaveBeenCalledOnce();
+  });
+
+  it("loads nothing early when the experiment is off", async () => {
+    vi.stubEnv("__VINEXT_EAGER_STAGES", "");
+    const request = await createIsolate(async () => {
+      await wait(60);
+      return miss();
+    }, htmlPage);
+
+    expect(await (await request()).text()).toBe("rendered");
+    expect(stages.preloadRenderer).not.toHaveBeenCalled();
   });
 });

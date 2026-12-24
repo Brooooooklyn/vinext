@@ -3,6 +3,10 @@ import os from "node:os";
 import path from "node:path";
 import { createServer, type ViteDevServer } from "vite-plus";
 import { describe, expect, it } from "vite-plus/test";
+import {
+  generateMultiStageWorkerEntry,
+  generateResponseStageEntry,
+} from "../packages/vinext/src/entries/multi-stage-worker-entry.js";
 import { resolveRuntimeEntryModule } from "../packages/vinext/src/entries/runtime-entry-module.js";
 import vinext, { type VinextOptions } from "../packages/vinext/src/index.js";
 
@@ -259,4 +263,35 @@ describe("unified Worker fetch handler", () => {
       }
     },
   );
+});
+
+describe("multi-stage Worker entry", () => {
+  const entry = "/adapter/stage-gateway.js";
+  const adapter = `export { default } from "${entry}";\nexport * from "${entry}";\n`;
+
+  it("leaves both stages to the adapter by default", () => {
+    expect(generateMultiStageWorkerEntry({ entry })).toBe(adapter);
+  });
+
+  it("imports the eager stages after the adapter, request stage first", () => {
+    expect(generateMultiStageWorkerEntry({ eagerStages: "request", entry })).toBe(
+      `${adapter}import "virtual:vinext-request-stage";\n`,
+    );
+    expect(generateMultiStageWorkerEntry({ eagerStages: "all", entry })).toBe(
+      `${adapter}import "virtual:vinext-request-stage";\nimport "virtual:vinext-response-stage";\n`,
+    );
+  });
+
+  it("exports a loader for the App Router's SSR bundle only with eager stages", () => {
+    const stage = 'export * from "/server/stage.js";\n';
+    const options = { entry: "/server/stage.js", hasAppDir: true };
+    expect(generateResponseStageEntry(options)).toBe(stage);
+    expect(generateResponseStageEntry({ ...options, eagerStages: "request" })).toBe(
+      `${stage}export function preloadRenderer() { return import.meta.viteRsc.loadModule("ssr", "index"); }\n`,
+    );
+    // The Pages Router renders inside its response stage.
+    expect(generateResponseStageEntry({ ...options, eagerStages: "all", hasAppDir: false })).toBe(
+      stage,
+    );
+  });
 });
