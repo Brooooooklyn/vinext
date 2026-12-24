@@ -466,7 +466,6 @@ const ImageImpl = forwardRef<HTMLImageElement, InternalImageProps>(function Imag
           backgroundPosition: "center",
         }
       : undefined;
-    const bg = showBlur ? `url(${sanitizedBlur})` : undefined;
 
     if (fill) {
       const imageSizes = sizes ?? "100vw";
@@ -504,7 +503,7 @@ const ImageImpl = forwardRef<HTMLImageElement, InternalImageProps>(function Imag
       // merges `style` with generated layout styles at runtime, but its public
       // React type omits `style`.
       const unpicRuntimeStyleProps: { style?: React.CSSProperties } = {
-        style: getImageStyle(false, style, undefined, undefined, showAltText),
+        style: getImageStyle(false, style, blurStyle, undefined, showAltText),
       };
       preloadImageResource({
         // On a CDN the browser loads one of the srcSet, never `src`. React
@@ -535,7 +534,6 @@ const ImageImpl = forwardRef<HTMLImageElement, InternalImageProps>(function Imag
           className={className}
           data-nimg="1"
           {...unpicRuntimeStyleProps}
-          background={bg}
           onLoad={handleLoad}
           onError={handleError}
           ref={mergedRef}
