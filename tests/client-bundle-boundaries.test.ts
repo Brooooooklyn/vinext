@@ -1,9 +1,10 @@
 /**
  * What the browser downloads on a first visit to an app with both routers.
  *
- * The client bundle imports modules the server uses too, so one new import can
- * add server code to every page. Nothing breaks when that happens, so these tests
- * read the chunk graph.
+ * The client bundle imports modules the server uses too, so one new import, or
+ * one shim missing from the chunk lists in build/client-build-config.ts, can add
+ * server code or the other router's runtime to every page. Nothing breaks when
+ * that happens, so these tests read the chunk graph.
  */
 import fs from "node:fs/promises";
 import type { Server } from "node:http";
@@ -243,6 +244,15 @@ describe.each([
       ).toEqual([]);
     }
     expect(modules.filter(({ module }) => SERVER_ONLY_MODULES.includes(module))).toEqual([]);
+  });
+
+  it("loads no Pages Router shims with the App Router entry and next/link", () => {
+    const loaded = bundle.loadedWith(appEntry(), bundle.chunkOf("shims/link"));
+    expect(
+      loaded.filter((module) =>
+        ["shims/error", "shims/head", "shims/head-state", "shims/router"].includes(module),
+      ),
+    ).toEqual([]);
   });
 
   it("gives next/link the App Router runtime the entry has already loaded", () => {

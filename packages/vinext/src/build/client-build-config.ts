@@ -16,7 +16,12 @@ const ROUTE_OWNED_CLIENT_SHIMS = new Set([
   "compat-router",
   "dynamic",
   "dynamic-preload-chunks",
+  // Pages Router pages and components that import them. The App Router's own
+  // error UI is default-global-error, and next/router loads next/error lazily.
+  "error",
   "form",
+  "head",
+  "head-state",
   "image",
   // Only image-props imports it. A group also takes in its modules'
   // dependencies, so in "vinext" it would load ipaddr.js on every page.
