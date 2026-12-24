@@ -125,7 +125,11 @@ import {
   resolveAppPageNavigationParams,
   type AppPageNavigationParamSlot,
 } from "./app-page-navigation-params.js";
-import { buildNextDataNotFoundResponse, normalizePagesDataRequest } from "./pages-data-route.js";
+import {
+  buildNextDataNotFoundResponse,
+  isNextDataPathname,
+  normalizePagesDataRequest,
+} from "./pages-data-route.js";
 import {
   isLocaleRedirect,
   normalizeDefaultLocalePathname,
@@ -183,6 +187,7 @@ import {
   normalizeTrailingSlashPathname,
   resolvePublicFileRoute,
   canonicalizeRequestUrl,
+  withRequestUrl,
 } from "./request-pipeline.js";
 import {
   matchPrerenderRouteParamsPayload,
@@ -3789,7 +3794,7 @@ async function handleAppRscRequest<TRoute extends AppRscHandlerRoute>(
             setRootParams({});
             return renderUnmatchedRoute();
           },
-          request: cloneRequestWithUrl(routeHandlerRequest, routeHandlerUrl.toString()),
+          request: withRequestUrl(routeHandlerRequest, routeHandlerUrl.toString()),
           route,
           resumeRoutingAfterMiss,
           searchParams: resolvedSearchParams,
@@ -4077,24 +4082,27 @@ export function createAppRscRequestHandler<TRoute extends AppRscHandlerRoute>(
       rawRequest.headers.get(VINEXT_MW_CTX_HEADER),
       options.devForwardedMiddlewareContextKey,
     );
-    const pagesDataUrl = new URL(rawRequest.url);
-    const pagesDataInScope =
-      !options.basePath || hasBasePath(pagesDataUrl.pathname, options.basePath);
-    if (pagesDataInScope) {
-      pagesDataUrl.pathname = stripBasePath(pagesDataUrl.pathname, options.basePath);
+    const rawUrl = new URL(rawRequest.url);
+    let pagesDataCandidate: Request | null = null;
+    if (
+      options.renderPagesFallback &&
+      (!options.basePath || hasBasePath(rawUrl.pathname, options.basePath))
+    ) {
+      const pagesDataPathname = stripBasePath(rawUrl.pathname, options.basePath);
+      if (isNextDataPathname(pagesDataPathname)) {
+        const pagesDataUrl = new URL(rawUrl);
+        pagesDataUrl.pathname = pagesDataPathname;
+        pagesDataCandidate = cloneRequestWithUrl(rawRequest, pagesDataUrl.toString());
+      }
     }
-    const pagesDataCandidate = pagesDataInScope
-      ? cloneRequestWithUrl(rawRequest, pagesDataUrl.toString())
+    const pagesDataNormalization = pagesDataCandidate
+      ? normalizePagesDataRequest(
+          pagesDataCandidate,
+          options.buildId,
+          "",
+          typeof options.runMiddleware === "function" && options.trailingSlash,
+        )
       : null;
-    const pagesDataNormalization =
-      options.renderPagesFallback && pagesDataCandidate
-        ? normalizePagesDataRequest(
-            pagesDataCandidate,
-            options.buildId,
-            "",
-            typeof options.runMiddleware === "function" && options.trailingSlash,
-          )
-        : null;
     if (pagesDataNormalization?.notFoundResponse) {
       return pagesDataNormalization.notFoundResponse;
     }

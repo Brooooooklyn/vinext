@@ -710,6 +710,11 @@ export function cloneRequestWithUrl(request: Request, url: string): Request {
   return attachRequestCfMetadata(cloned, request);
 }
 
+/** `cloneRequestWithUrl`, except that a request with that URL is returned as is. */
+export function withRequestUrl(request: Request, url: string): Request {
+  return request.url === url ? request : cloneRequestWithUrl(request, url);
+}
+
 /**
  * Drop a `#fragment` the host kept from the request line. Next.js rebuilds
  * request URLs from pathname + search, so neither middleware nor handlers

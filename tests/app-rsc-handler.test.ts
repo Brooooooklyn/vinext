@@ -13588,6 +13588,58 @@ describe("createAppRscHandler", () => {
     }
   });
 
+  it("copies a Route Handler's request for another URL only when the URL changes", async () => {
+    const route = createPageRoute({
+      __loadPage: undefined,
+      page: null,
+      pattern: "/api",
+      routeHandler: {},
+      routeSegments: ["api"],
+    });
+    const seen: { body: string; copies: number; url: string }[] = [];
+    let copies = 0;
+    const handler = createHandler({
+      configHeaders: [],
+      async dispatchMatchedRouteHandler({ request }) {
+        seen.push({ body: await request.text(), copies, url: request.url });
+        return new Response("route");
+      },
+      matchRoute: () => ({ params: {}, route }),
+      renderPagesFallback: async () => null,
+    });
+    const NativeRequest = Request;
+    vi.stubGlobal(
+      "Request",
+      class extends NativeRequest {
+        constructor(input: RequestInfo | URL, init?: RequestInit) {
+          super(input, init);
+          if (init instanceof NativeRequest) copies++;
+        }
+      },
+    );
+    try {
+      for (const search of ["", "?a=1&b=2", "?a=%7E&&b"]) {
+        copies = 0;
+        await handler(
+          new Request(`https://example.test/docs/api${search}`, {
+            body: "payload",
+            method: "POST",
+          }),
+          null,
+        );
+      }
+    } finally {
+      vi.unstubAllGlobals();
+    }
+
+    // The last query is rewritten to its normalized form, on a copy.
+    expect(seen).toEqual([
+      { body: "payload", copies: 0, url: "https://example.test/docs/api" },
+      { body: "payload", copies: 0, url: "https://example.test/docs/api?a=1&b=2" },
+      { body: "payload", copies: 1, url: "https://example.test/docs/api?a=%7E&b=" },
+    ]);
+  });
+
   it("returns config redirects before route dispatch and skips finalization", async () => {
     const dispatchMatchedPage = vi.fn(async () => new Response("page", { status: 200 }));
     const handler = createHandler({
