@@ -135,7 +135,7 @@ if (has("results/coldstart.json")) {
   write(
     "cold-local",
     json("results/coldstart.json"),
-    "Process start to the end of the first response, on one core. Medians of 16 starts each.",
+    "Process start to the end of the first response, on one core. ms is the average of two medians of 8 starts each.",
   );
 }
 

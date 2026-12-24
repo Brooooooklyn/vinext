@@ -1,7 +1,7 @@
 Subject: [PATCH] Decode valid UTF-8 with simdutf in TextDecoder
 
 TextDecoder decodes ASCII in one step, but a chunk with a single other
-character goes through ICU, code unit by code unit: 38 us for 4 KiB
+character goes through ICU, code unit by code unit: 40 us for 4 KiB
 against 0.4 us for ASCII. Most HTML and JSON that isn't in English is
 like this.
 

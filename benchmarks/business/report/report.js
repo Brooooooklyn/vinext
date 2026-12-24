@@ -1,12 +1,12 @@
 // --- Numbers and tables -------------------------------------------------------------------------
 const FORMAT = {
   int: d3.format(",.0f"),
-  n1: d3.format(",.1f"),
+  n1: (v) => d3.format(v >= 100 ? ",.0f" : ",.1f")(v),
   n2: (v) =>
     v >= 100 ? d3.format(",.0f")(v) : v >= 10 ? d3.format(".1f")(v) : d3.format(".2f")(v),
   ms: (v) => `${d3.format(",.0f")(v)} ms`,
   times: (v) => `${d3.format(v >= 10 ? ".0f" : v >= 3 ? ".1f" : ".2f")(v)}×`,
-  usd: (v) => `$${d3.format(".2f")(v)}`,
+  usd: (v) => `$${d3.format(v >= 10 ? ",.0f" : ".2f")(v)}`,
 };
 const show = (value, format) =>
   value == null ? null : format ? FORMAT[format](Number(value)) : String(value);

@@ -1,31 +1,58 @@
 diff --git a/packages/vinext/src/server/prod-server.ts b/packages/vinext/src/server/prod-server.ts
-index 1d26df0..b9e33d4 100644
+index 1d26df0..cee9de7 100644
 --- a/packages/vinext/src/server/prod-server.ts
 +++ b/packages/vinext/src/server/prod-server.ts
-@@ -441,7 +441,17 @@ function createCompressor(
+@@ -431,17 +431,31 @@ export type ProdServerOptions = {
+ };
+ 
+ /**
+- * Create a compression stream for the given encoding.
++ * Create a compression stream for the given encoding. `size` is the exact
++ * number of bytes that will be written, if it is known.
+  */
+ function createCompressor(
+   encoding: "zstd" | "br" | "gzip" | "deflate",
+   mode: "default" | "streaming" = "default",
++  size?: number,
+ ): zlib.ZstdCompress | zlib.BrotliCompress | zlib.Gzip | zlib.Deflate {
+   switch (encoding) {
      case "zstd":
        return zlib.createZstdCompress({
          ...(mode === "streaming" ? { flush: zlib.constants.ZSTD_e_flush } : {}),
 -        params: { [zlib.constants.ZSTD_c_compressionLevel]: 3 }, // Fast for on-the-fly
-+        // Level 3 on its own reserves 3.5 MB per response, because zstd does not know how
-+        // large the body will be. Node.js reports that memory to V8, which then collects
-+        // garbage again and again while a few dozen responses are compressed at once. These
-+        // sizes need far less. An 80 KB page gets 1% larger and a 760 KB page 10%, which is
-+        // still smaller than with gzip.
++        // Level 3 on its own reserves 3.5 MB per response, however small the body is. Node.js
++        // reports that memory to V8, which then collects garbage again and again while a few
++        // dozen responses are compressed at once. With the size, zstd reserves only what the
++        // body needs, and these limits hold for all others. A page repeats its HTML in the RSC
++        // payload at its end: the window of 128 KB is as long as it has to be to find most of
++        // that again. A page of 660 KB gets 10% larger, which is still smaller than with gzip.
++        ...(size === undefined ? {} : { pledgedSrcSize: size }),
 +        params: {
 +          [zlib.constants.ZSTD_c_compressionLevel]: 3, // Fast for on-the-fly
-+          [zlib.constants.ZSTD_c_windowLog]: 16,
++          [zlib.constants.ZSTD_c_windowLog]: 17,
 +          [zlib.constants.ZSTD_c_hashLog]: 14,
 +          [zlib.constants.ZSTD_c_chainLog]: 13,
 +        },
        });
      case "br":
        return zlib.createBrotliCompress({
+@@ -469,8 +483,9 @@ function endCompressed(
+   encoding: Parameters<typeof createCompressor>[0],
+   body: string | Buffer,
+ ): void {
+-  const compressor = createCompressor(encoding);
+-  compressor.end(body);
++  const bytes = typeof body === "string" ? Buffer.from(body) : body;
++  const compressor = createCompressor(encoding, "default", bytes.byteLength);
++  compressor.end(bytes);
+   pipeline(compressor, res, () => {
+     /* ignore pipeline errors on closed connections */
+   });
 diff --git a/tests/features.test.ts b/tests/features.test.ts
-index 04ec5da..b08d3cc 100644
+index 04ec5da..42cd765 100644
 --- a/tests/features.test.ts
 +++ b/tests/features.test.ts
-@@ -4889,6 +4889,36 @@ describe("production server compression", () => {
+@@ -4889,6 +4889,40 @@ describe("production server compression", () => {
      expect(writtenHeaders["Vary"]).toBe("Accept-Encoding");
    });
  
@@ -36,7 +63,7 @@ index 04ec5da..b08d3cc 100644
 +      const { PassThrough } = await import("node:stream");
 +      const create = vi.spyOn(zlib, "createZstdCompress");
 +      try {
-+        const body = `<html>${Array.from({ length: 40_000 }, (_, i) => `<p>${i}</p>`).join("")}</html>`;
++        const body = `<html>é${Array.from({ length: 40_000 }, (_, i) => `<p>${i}</p>`).join("")}</html>`;
 +        const res = Object.assign(new PassThrough(), { writeHead: vi.fn() });
 +        const chunks: Buffer[] = [];
 +        res.on("data", (chunk: Buffer) => chunks.push(chunk));
@@ -53,6 +80,10 @@ index 04ec5da..b08d3cc 100644
 +        expect(params?.[zlib.constants.ZSTD_c_windowLog]).toBeLessThanOrEqual(17);
 +        expect(params?.[zlib.constants.ZSTD_c_hashLog]).toBeLessThanOrEqual(14);
 +        expect(params?.[zlib.constants.ZSTD_c_chainLog]).toBeLessThanOrEqual(14);
++        // It reserves even less for a small body when it knows the size, in bytes.
++        expect(create.mock.calls[0]?.[0]).toMatchObject({
++          pledgedSrcSize: Buffer.byteLength(body),
++        });
 +      } finally {
 +        create.mockRestore();
 +      }

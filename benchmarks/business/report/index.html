@@ -196,8 +196,8 @@
   .vb-words th {
     text-align: left;
   }
-  .vb-words td:last-child,
-  .vb-words th:last-child {
+  .vb-words td:not(:first-child),
+  .vb-words th:not(:first-child) {
     min-width: 180px;
   }
   .vb-num {
@@ -284,7 +284,8 @@
 <main class="vb">
   <h1 class="vb-title" id="title">vinext on Workers against Next.js on Vercel</h1>
   <p class="vb-lead" id="lead">
-    On one CPU core at full load, today's vinext on workerd needs
+    The same Next.js app, a shop with a back office and APIs, was built with vinext and with
+    Next.js. On one CPU core at full load, today's vinext on workerd needs
     <span
       class="vb-num"
       data-draw="num"
@@ -324,7 +325,7 @@
       data-format="times"
       >—</span
     >
-    for all others. On the hosts, Workers cost less for all
+    for all others. On the two hosts, Cloudflare and Vercel, Workers cost less for all
     <span
       class="vb-num"
       data-draw="num"
@@ -469,7 +470,7 @@
     <h2 class="vb-h2">Where vinext is ahead, and where it is not</h2>
     <p class="vb-p">
       Smaller is better in every row. The last two columns compare Next.js with the patched vinext,
-      and name what would help next.
+      and give the reason or what would help next.
     </p>
     <div class="vb-card" id="score-table">
       <div class="vb-scroll">
@@ -481,16 +482,40 @@
               <th data-field="fixed">with patches</th>
               <th data-field="next">Next.js</th>
               <th data-field="ahead" data-mark>Ahead</th>
-              <th data-field="step">What would help next</th>
+              <th data-field="step">Reason, or what would help next</th>
             </tr>
           </thead>
           <tbody data-draw="rows"></tbody>
         </table>
       </div>
       <p class="vb-card-note vb-after">
-        CPU times are multiples of Next.js. Next.js runs on Vercel in the rows about the hosts, and
-        on Node.js 26 on the same machine in the others. "Even" means less than 10% apart. The price
-        with patches is calculated.
+        CPU times are multiples of Next.js, except for the compressed JSON API, which is in ms with
+        both on Node.js. These rows come from Cloudflare and Vercel: CPU time on the hosts, time in
+        the server, first byte, the two requests after 20 quiet minutes, and price. All others come
+        from one machine, with Next.js on Node.js 26; the cold start there is that of the Vercel
+        function's code with a bytecode cache. The CPU time on the hosts covers the requests that
+        were measured with and without the patches; over all
+        <span
+          class="vb-num"
+          data-draw="num"
+          data-source="summary"
+          data-field="hostedServed"
+          data-row="0"
+          data-format="int"
+          >—</span
+        >
+        requests that reach a server on Vercel, today's vinext needs
+        <span
+          class="vb-num"
+          data-draw="num"
+          data-source="summary"
+          data-field="hostedToday"
+          data-row="0"
+          data-format="times"
+          >—</span
+        >. "Even" means less than 10% apart. The price with patches is calculated: $0.66 less
+        because the page cache is no longer asked, and $0.32 less for CPU time, which is within the
+        noise of the hosted runs.
       </p>
     </div>
   </section>
@@ -505,9 +530,12 @@
     <div class="vb-card" id="cpu-chart" data-embeddable data-source="local">
       <p class="vb-card-title">CPU per request, Next.js = 1</p>
       <p class="vb-card-note">
-        64 requests at a time. Median of three to five rounds; the thin line is the lowest and
-        highest round. The averages on this page leave out the pages renewed every second and the
-        mixed traffic. Logarithmic scale.
+        64 requests at a time, except in eight rows: 8 for the admin table, the login and the social
+        image, 16 for the CSV export and the upload, 128 for the API over 5 other APIs, 256 for the
+        dashboard and 400 for the chat. Median of three to five rounds; the thin lines run from the
+        lowest to the highest round, and the wider, paler line only joins the two dots. The averages
+        on this page leave out the pages renewed every second and the mixed traffic. Logarithmic
+        scale.
       </p>
       <ul class="vb-legend">
         <li><span class="vb-key" style="background: var(--cds-chart-muted)"></span>vinext today</li>
@@ -646,9 +674,9 @@
         stream, as many AI libraries do, gain nothing.
       </li>
       <li>
-        <b>ETags.</b> Next.js computes an ETag for each cached page and for JSON of the Pages
-        Router, and vinext does not. On the landing page that is about a quarter of Next.js's CPU
-        time.
+        <b>ETags.</b> Next.js computes an ETag for each cached page and for the pages and the JSON
+        of the Pages Router, and vinext does not. On the landing page that is about a quarter of
+        Next.js's CPU time.
       </li>
       <li>
         <b>Memory limit.</b> workerd ran with the 128 MB limit of Workers, Node.js without a limit.
@@ -694,9 +722,14 @@
       </div>
       <p class="vb-card-note vb-after">
         Tuned workerd: faster byte copies, more room for new objects and one switch, all described
-        below. Response time is what the client on the same machine sees, waits of 10 to 20 ms for
-        the test API included. Memory is that of the whole process right after the load, so the
-        limit of workerd shows in it; it does not say how much memory each server needs.
+        below. Response time is what the client on the same machine sees. It includes the waits for
+        the test API, a small server that stands in for the shop's back end: 5 to 20 ms per call, up
+        to 150 on the dashboard. The chat takes a second because it sends 50 chunks 20 ms apart.
+        Memory is that of the whole process right after the load. It can be above 128 MB, because
+        workerd's limit is for one isolate and not for the process. It does not say how much memory
+        each server needs. After the Server Action, vinext asks the test API twice and Next.js once:
+        when vinext renders the page again, it does not combine equal fetch() calls. The patches do
+        not change that.
       </p>
     </details>
   </section>
@@ -705,16 +738,19 @@
     <h2 class="vb-h2">Live: time inside the Worker</h2>
     <p class="vb-p">
       Both versions of vinext ran side by side on Cloudflare in one region, with requests sent
-      alternately. Today's vinext asks its page cache before it renders a page, even one that can
-      never be stored, unless the page is marked as dynamic. The first patch removes that wait where
-      the build can tell that a page is never stored. Other pages, here the admin table and the
-      Pages Router API, still ask about once a minute in each isolate.
+      alternately. Today's vinext asks its page cache, on Cloudflare the Response Store, before it
+      renders a page, even one that can never be stored. It does not ask if the page is marked as
+      dynamic, or if proxy.ts has changed the request's headers, as it does for the account page.
+      The first patch removes that wait where the build can tell that a page is never stored. Other
+      pages, here the admin table and the Pages Router API, still ask about once a minute in each
+      isolate.
     </p>
     <div class="vb-card" id="wall-chart" data-embeddable data-source="live-ab">
       <p class="vb-card-title">Median time inside the server, ms</p>
       <p class="vb-card-note">
         34 requests per page and Worker on 23 December, 80 on Vercel the day before. Vercel serves
-        the two cached pages from its CDN, without a server.
+        the two cached pages from its CDN, without a server. Where no grey dot shows, it lies under
+        the blue one.
       </p>
       <ul class="vb-legend">
         <li><span class="vb-key" style="background: var(--cds-chart-muted)"></span>vinext today</li>
@@ -725,8 +761,8 @@
     </div>
     <ul class="vb-list vb-after">
       <li>
-        <b>Vercel waits longer for the test API,</b> because the API is a Worker too. Without that
-        wait Next.js needs
+        <b>Vercel waits longer for the test API,</b> because that API, which stands in for the
+        shop's back end, is a Worker too. Without that wait Next.js needs
         <span
           class="vb-num"
           data-draw="num"
@@ -750,7 +786,8 @@
       </li>
       <li>
         <b>Clear changes:</b> both rendered product pages, the listing and the Pages Router API. The
-        change of the admin table is within the noise, and the other three did not change.
+        change of the admin table is within the noise, and the medians of the other three moved by 1
+        ms or less.
       </li>
       <li>
         <b>CPU time:</b> none of the eight differences is larger than the noise of 34 requests. This
@@ -919,6 +956,9 @@
       <p class="vb-card-note vb-after">
         Page cache, data cache and API are the times in which such a call was open. Vercel can use
         CPU meanwhile, so its columns do not add up. Compare the API columns within one host only.
+        On Vercel this wait changed from run to run: for the product page it was 38 ms in this run
+        and 100 ms in the one half an hour before. The chart of the time inside the server has both
+        runs.
       </p>
     </div>
   </section>
@@ -954,8 +994,11 @@
       <div class="vb-card" id="cold-live-card" data-embeddable data-source="cold-live">
         <p class="vb-card-title">Hosted: after 20 quiet minutes, ms to the first byte</p>
         <p class="vb-card-note">
-          Each dot is one request for a product page. Filled: the first. Hollow: the second. Next.js
-          has only four starts, on Vercel's free plan.
+          Each dot is one request for a product page. Filled: the first. Hollow: the second. The
+          wait for the test API is included and is longer on Vercel: 65 to 215 ms in the second
+          requests, against about 30 ms on Workers in the run of 22 December. It was not recorded
+          for the first requests. "Code loaded early" means that patch 2, which is off by default,
+          was switched on. Next.js has only four starts, on Vercel's free plan.
         </p>
         <div class="vb-chart dash-skeleton" data-draw="cold-chart"></div>
       </div>
@@ -1089,7 +1132,7 @@
       <p class="vb-card-title">US dollars per million requests</p>
       <p class="vb-card-note">
         List prices of 22 December 2026 and the CPU time measured on each host, with vinext as it is
-        today.
+        today. Where no ring shows, it lies under the blue dot: both prices are about the same.
       </p>
       <ul class="vb-legend">
         <li><span class="vb-key vb-c0"></span>Workers</li>
@@ -1111,8 +1154,9 @@
           data-format="usd"
           >—</span
         >
-        for a million of these product pages, and $0.15 per GB to visitors. With the former, Vercel
-        would stay cheaper without its fee only for the two cached pages.
+        for a million of these product pages, and $0.15 per GB to visitors. If the transfer between
+        function and CDN is added, only the two cached pages would still be cheaper on Vercel
+        without the $2 fee.
       </li>
       <li>
         <b>Also left out:</b> plan fees, included amounts and logs. At small volumes the included
@@ -1225,13 +1269,16 @@
     <ul class="vb-list">
       <li>
         The app is one Next.js project with a shop, a back office, accounts, a blog and APIs. Its
-        code is the same on both sides, except for the database connection.
+        code is the same on both sides, except for the database connection. "vinext today" is
+        version 1.4.9, commit 49cd997. Next.js is 16.5.3 on Node.js 26.15.1, both on one machine and
+        on Vercel, unless a column says Node 24. workerd on one machine is release 1.20261217.1.
       </li>
       <li>
         On one machine, the lowest and the highest of three to five rounds of the same request
         differ by 22% in the median, and by more than 30% in a third of the cases. For a single
         request, a difference of less than about 20% between vinext and Next.js means nothing. The
-        averages move by less than 10% from round to round.
+        averages move by less than 10% from round to round, except two: those of today's cached
+        pages and of the patched vinext on Node.js move by up to 18%.
       </li>
       <li>
         Each server warmed up for 12 to 18 seconds. Next.js was still getting a few percent faster
@@ -1255,8 +1302,10 @@
       </li>
       <li>
         The CPU times and hosted figures "with the patches" were measured with patches 1 to 10.
-        Patches 11 to 13 change little or nothing in them. Their effect was measured on one machine
-        only, not on the hosts.
+        Patches 11 to 13 change little or nothing in them, with one exception: the JSON API that a
+        Node.js server compresses, in the first table, has patches 1 to 11. What browsers download
+        was measured with patches 1 to 12. The effect of patches 11 to 13 was measured on one
+        machine only, not on the hosts.
       </li>
       <li>Image optimization, Partial Prerendering and Cache Components are not covered.</li>
     </ul>

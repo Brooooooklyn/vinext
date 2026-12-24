@@ -10,7 +10,8 @@ Next.js, and measured in two ways:
 
 ## Local
 
-Needs Linux with 4 CPUs, Postgres and pgbouncer, `wrk`, `oha` and Node.js 24 and 26 in `/opt/nodes`.
+Needs Linux with 4 CPUs, Postgres and pgbouncer, `wrk`, `oha`, and Node.js 24 and 26 in `/opt/nodes`. First run `pnpm install` and
+`pnpm exec playwright install chromium` in the root of the repository.
 
 ```sh
 node harness/setup.mjs           # packs vinext from this repository, installs the projects in targets/
@@ -41,16 +42,25 @@ The server runs on CPU 1, the load generator on CPU 2, the mock API and the data
 
 ## Hosted
 
-`live/prepare.mjs` makes the two projects and `live/state.json` (names and account, not committed). Deploy them, then:
+`live/prepare.mjs` makes the two projects and `live/state.json` (names and a key, not committed). Add `workersSubdomain` and
+`cloudflareAccount` to that file by hand. `live/collect.mjs` sends no API token, because a proxy added it here: elsewhere, add an
+`Authorization` header to its request. Deploy the projects, then:
 
 ```sh
+node live/next-requests.mjs                   # the client navigation and the Server Action of the Next.js app
+node live/capture.mjs vinextEast              # the same for vinext, recorded in a browser
 node live/measure.mjs --target=next           # stops at 10,000 requests per host over all runs
 node live/measure.mjs --target=vinextEast
-node live/collect.mjs results/<run>.json      # downloads the Workers logs and traces of that run
-node live/analyse.mjs --next=<run>,<run> --cpu=<run> --waits=<run with traces>
-node live/ab-report.mjs <run of vinextEast> <run of vinext>     # two builds of vinext that took turns
-node live/cost.mjs results/live.json <Worker run with traces> <Next.js run>
+node live/collect.mjs <run>                   # downloads the Workers logs and traces of that run
+node live/analyse.mjs --next=<run>,<run> --cpu=<run> --waits=<run with traces> --json=live/results/live.json
+node live/ab.mjs                              # two builds of vinext take turns; then collect.mjs for both files
+node live/ab-report.mjs <run of vinextEast> <run of vinext> --json=live/results/ab-summary.json
+node live/cost.mjs live/results/live.json <Worker run with traces> <Next.js run> --json=live/results/cost.json
+node live/cold.mjs                            # the first requests after a quiet period
 ```
+
+`<run>` is a file such as `live/results/next-<time>.json`. `report/data.mjs` reads the two runs on Vercel by their names: change them there
+for new runs. `live/capture.mjs` needs Playwright in `NODE_PATH` and a proxy in `HTTPS_PROXY`.
 
 CPU time on Vercel is the process's own counter, read before and after each scenario. On Workers it is `cpuTimeMs` of the Worker and
 its cache Workers. Tracing is off when CPU is measured, and a second run with tracing on shows what a request waits for.
@@ -58,7 +68,8 @@ its cache Workers. Tracing is off when CPU is measured, and a second run with tr
 ## Report
 
 `node report/data.mjs` turns `results/` and `live/results/` into the tables in `report/data/`, and `report/index.html` with `report/report.js`
-shows them. Every number in the text comes from those tables. The tables about the patches are written by hand in `report/words.mjs`.
+shows them. The numbers marked `data-draw="num"` in the text come from those tables. The others, such as ranges and percentages, were typed by hand:
+check them after new measurements. The tables about the patches are written by hand in `report/words.mjs`.
 The raw files of the hosted runs are not committed.
 `experiments/` has the changes to vinext and workerd that the measurements suggested.
 

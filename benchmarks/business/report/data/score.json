@@ -29,7 +29,7 @@
     },
     {
       "id": "hosted",
-      "measure": "CPU time on the hosts, with little traffic",
+      "measure": "CPU time on the hosts, with little traffic, 6 kinds of request",
       "today": "2.03×",
       "fixed": "1.85×",
       "next": "1.00×",
@@ -115,7 +115,7 @@
       "fixed": "4.6 KB",
       "next": "15.7 KB",
       "ahead": "vinext",
-      "step": "–"
+      "step": "Not true for every page: on the dashboard and the admin table Next.js loads less ahead, 13 and 14 KB against 17 and 18."
     },
     {
       "id": "compression",

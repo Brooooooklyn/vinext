@@ -12,7 +12,7 @@ export const PATCHES = [
     n: "2",
     change: "An isolate can load all code when it starts. Off unless switched on for the build.",
     helps:
-      "Cold starts on Cloudflare: in five samples taken in turns, the first answer took 389 ms in the median, today's vinext 629. No effect on one machine.",
+      "Cold starts on Cloudflare. With patches 1 to 10 and this one switched on, the first answer took 389 ms in the median of five samples, today's vinext 629 in the same turns. With this one off, five other samples gave 549 against 687, so part of the gain comes from the other patches. No effect on one machine.",
     watch: "Only when switched on: stylesheets are split and ordered in another way.",
   },
   {
@@ -32,12 +32,14 @@ export const PATCHES = [
     change:
       "The built-in 401 and 403 pages are not part of every page any more, and cached pages are handed over whole.",
     helps: "Page size, and CPU time of cached pages.",
-    watch: "404 pages are 0.1 KB larger.",
+    watch:
+      "Titles and other tags from generateMetadata() that are ready when the document starts are now in <head>, as in Next.js, not in <body>. 404 pages are 0.1 KB larger.",
   },
   {
     n: "6",
     change: "Fewer promises and wrappers between a request and its page.",
-    helps: "CPU time of every request, a little.",
+    helps:
+      "CPU time of cached pages: about 15 to 20% less. For other requests any gain is too small to measure.",
     watch: "Nothing known.",
   },
   {
@@ -55,7 +57,7 @@ export const PATCHES = [
   {
     n: "9",
     change:
-      "Answers that are complete, such as JSON or a cached page, skip JavaScript streams and carry a Content-Length.",
+      "Answers that are complete, such as JSON or a cached page, skip JavaScript streams and carry a Content-Length. A Route Handler whose answer is not cached must return a NextResponse for this, not a plain Response.",
     helps: "CPU time of APIs and cached pages.",
     watch:
       "Under many parallel requests workerd holds more memory. The Node.js server does not compress such answers under 1,024 bytes. Work that a Route Handler does not await can be cut off behind a large answer.",
@@ -63,15 +65,17 @@ export const PATCHES = [
   {
     n: "10",
     change: "The same for answers that pass the Response Store on Cloudflare.",
-    helps: "CPU time of APIs on Cloudflare.",
+    helps:
+      "Meant to save CPU time of APIs on Cloudflare. The hosted run, with 34 requests for each of two APIs, was too small to show it.",
     watch: "Nothing known.",
   },
   {
     n: "11",
     change:
-      "vinext's Node.js server reserves less memory for each answer that it compresses with zstd.",
+      "vinext's Node.js server reserves less memory for each answer that it compresses with zstd, and tells zstd the size of complete answers.",
     helps: "Self-hosting without a CDN that compresses. Workers are not affected.",
-    watch: "An 80 KB page gets 1% larger, a 760 KB page 10%.",
+    watch:
+      "The admin table, a streamed page of 660 KB, gets 10% larger, which is still smaller than with gzip. The product page grows by 0.5%.",
   },
   {
     n: "12",
@@ -88,7 +92,7 @@ export const PATCHES = [
     helps:
       "CPU time of such streams: about 40% less with 50 chunks, about 15% less with 10, no change with one.",
     watch:
-      "Needs request.signal switched on, the default from compatibility date 2026-11-17. No gain for routes that call after() before they answer, or for traced requests. Whether observability on Cloudflare counts as tracing is unknown.",
+      "Needs request.signal switched on, the default from compatibility date 2026-11-17. No gain for apps whose Worker has an entry of its own that calls vinext, for routes that call after() before they answer, or for traced requests. Whether observability on Cloudflare counts as tracing is unknown.",
   },
 ];
 
@@ -96,7 +100,7 @@ export const WORKERD = [
   {
     change: "Copy and fill bytes with memcpy and memset (kj copyFrom and fill)",
     found:
-      "clang compiles these to loops over single bytes. Decoding 4 KB of text with one accented letter takes 38 µs, in Node.js 0.8 µs.",
+      "clang compiles these to loops over single bytes. Decoding 4 KB of text with one accented letter takes 40 µs, in Node.js 0.8 µs.",
     effect: "The same text takes 6 µs. Whole pages: about 1% less CPU, which is within the noise.",
     state:
       "Source patch, not built yet. Measured with a release binary in which 15 of these loops were changed.",
@@ -105,7 +109,7 @@ export const WORKERD = [
     change: "Decode text with simdutf instead of ICU",
     found: "The same slow TextDecoder.",
     effect:
-      "In a stand-alone test, which does not have the slow loops of the row above, 4 KB of such text take 0.3 µs instead of 3.6. Not measured in workerd.",
+      "In a stand-alone test, which does not have the slow loops of the row above, 4 KB of such text take 0.3 µs instead of 3.9. Not measured in workerd.",
     state:
       "Source patch, not built yet. workerd is about to replace this decoder itself: its new one, still behind the autogate TS_TEXT_DECODER, takes 3 µs instead of 40.",
   },
@@ -114,7 +118,7 @@ export const WORKERD = [
     found:
       "With the memory limit of 128 MB, V8 gets only 4 MB for new objects between two clean-ups, and has to clean up often.",
     effect:
-      "Together with the next change: 7% less CPU on average over nine requests, 25% on the admin table and 4% without it, for 54 to 115 MB more memory on rendered pages. With the first row as well: 7% less over all 24 requests.",
+      "Together with the next change: 7% less CPU on average over nine requests (25% on the admin table, 4% on average over the other eight), for 54 to 115 MB more memory on rendered pages. With the first row as well: 7% less over all 24 requests.",
     state:
       "Works today with the V8 flag --max-semi-space-size=32, for self-hosted workerd only. The source patch is more careful: 8 MB at this limit, which made the admin table 25% cheaper and three other pages no cheaper.",
   },
@@ -168,7 +172,8 @@ export const NEXT_STEP = {
     "The second request probably reaches another cold isolate. With patch 2 switched on it took 381 ms in five samples.",
   javascript:
     "What is left is the App Router's own code for the browser. Patch 12 already took out the address formats of image services, which most pages never use.",
-  ahead: "–",
+  ahead:
+    "Not true for every page: on the dashboard and the admin table Next.js loads less ahead, 13 and 14 KB against 17 and 18.",
   compression: "–",
   cost: "–",
 };

@@ -97,11 +97,16 @@ export function score({ summary, cost, liveAb, coldLive, coldLocal, weight, comp
     1,
   ]);
   add("solo", "CPU time, one request at a time on one core", times, [s.todaySolo, s.fixedSolo, 1]);
-  add("hosted", "CPU time on the hosts, with little traffic", times, [
-    geometricMean(hosted(liveAb, "cpuMeanBefore")),
-    geometricMean(hosted(liveAb, "cpuMeanAfter")),
-    1,
-  ]);
+  add(
+    "hosted",
+    `CPU time on the hosts, with little traffic, ${s.hostedFixedRequests} kinds of request`,
+    times,
+    [
+      geometricMean(hosted(liveAb, "cpuMeanBefore")),
+      geometricMean(hosted(liveAb, "cpuMeanAfter")),
+      1,
+    ],
+  );
   const wall = (id) => {
     const r = byId(liveAb, id);
     return [r.wallBefore, r.wallAfter, r.wallVercel];

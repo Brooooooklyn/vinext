@@ -38,7 +38,7 @@ avoids the lookup for pages that can never be stored. For true misses the metada
 ## The first page in each isolate
 
 The first page that an isolate renders costs about 100 ms more CPU time than later ones, half or more of it for V8 to parse and
-compile. Next.js pays about the same, but once for each process, and Vercel sent all requests of the test to one process. No unused code
+compile. Next.js pays about the same, but once for each process, and on Vercel one warm process answered all 40 requests of a page. No unused code
 was found whose removal would save more than a few ms.
 
 Patch 02 moves the loading into the start of the isolate, which Cloudflare does not bill according to its documentation. A third
