@@ -202,12 +202,23 @@ describe("clientManualChunks", () => {
     expect(clientManualChunks("/vinext/shims/head.ts")).toBe("vinext");
   });
 
-  it("gives the App Router navigation runtime its own chunk when there are Pages Router pages", () => {
+  it("gives the App Router runtime its own chunk when there are Pages Router pages", () => {
     for (const shim of [
       "app-router-navigation.ts",
+      "app-router-scroll.tsx",
       "app-router-scroll-state.ts",
+      "caught-not-found-boundaries.ts",
+      "client-page-root.tsx",
+      "default-global-error.tsx",
+      "error-boundary.tsx",
+      "error-boundary-navigation.ts",
       "internal/app-prefetch-rsc-request.ts",
+      "internal/client-reference-loader.ts",
       "internal/link-app-runtime.ts",
+      "metadata-html.ts",
+      "route-fonts.tsx",
+      "slot.tsx",
+      "streamed-icons.tsx",
     ]) {
       expect(clientManualChunks(`/vinext/shims/${shim}`)).toBe("vinext-app-router");
       expect(appClientManualChunks(`/vinext/shims/${shim}`)).toBe("vinext-app-router");
@@ -218,6 +229,7 @@ describe("clientManualChunks", () => {
     // they stay out of the runtime chunk.
     for (const id of [
       "client/navigation-runtime.js",
+      "client/window-next.js",
       "server/headers.js",
       "utils/external-url.js",
       "utils/html-limited-bots.js",
@@ -319,11 +331,14 @@ describe("createClientManualChunks (installed layout)", () => {
   // copy's shims were swallowed by the node_modules early return.
   const installedShimsDir = "/app/node_modules/vinext/dist/shims/";
 
-  it("groups shims under node_modules into the vinext chunk", () => {
+  it("groups shims under node_modules into the vinext chunks", () => {
     const chunks = createClientManualChunks(installedShimsDir);
-    expect(chunks("/app/node_modules/vinext/dist/shims/slot.js")).toBe("vinext");
+    expect(chunks("/app/node_modules/vinext/dist/shims/slot.js")).toBe("vinext-app-router");
     expect(chunks("/app/node_modules/vinext/dist/shims/internal/router-context.js")).toBe("vinext");
-    expect(chunks("/app/node_modules/vinext/dist/shims/slot.js?v=abc")).toBe("vinext");
+    expect(chunks("/app/node_modules/vinext/dist/shims/slot.js?v=abc")).toBe("vinext-app-router");
+    const appOnlyChunks = createClientManualChunks(installedShimsDir, true, false);
+    expect(appOnlyChunks("/app/node_modules/vinext/dist/shims/slot.js")).toBe("vinext");
+    expect(appOnlyChunks("/app/node_modules/vinext/dist/shims/slot.js?v=abc")).toBe("vinext");
   });
 
   it("still excludes route-owned shims when preserving route boundaries", () => {
@@ -332,7 +347,7 @@ describe("createClientManualChunks (installed layout)", () => {
     expect(
       chunks("/app/node_modules/vinext/dist/shims/internal/hybrid-client-route-owner.js"),
     ).toBeUndefined();
-    expect(chunks("/app/node_modules/vinext/dist/shims/slot.js")).toBe("vinext");
+    expect(chunks("/app/node_modules/vinext/dist/shims/slot.js")).toBe("vinext-app-router");
   });
 
   it("leaves framework and vendor grouping untouched", () => {

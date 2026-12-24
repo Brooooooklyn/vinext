@@ -11048,8 +11048,8 @@ export const loadServerActionClient = ${
           : {
               isAlwaysLoadedClientModule(id) {
                 const chunkName = appClientManualChunks(id);
-                // The App Router browser entry imports the navigation runtime
-                // chunk, so every App Router page loads it too.
+                // The App Router browser entry imports the runtime chunk, so
+                // every App Router page loads it too.
                 return (
                   chunkName === "framework" ||
                   chunkName === "vinext" ||
