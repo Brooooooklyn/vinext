@@ -1,4 +1,8 @@
-import type { CachedAppPageValue, CacheControlMetadata } from "vinext/shims/cache-handler";
+import {
+  getCachedHtmlBody,
+  type CachedAppPageValue,
+  type CacheControlMetadata,
+} from "vinext/shims/cache-handler";
 import {
   VINEXT_RSC_CONTENT_TYPE,
   VINEXT_RSC_VARY_HEADER,
@@ -431,7 +435,7 @@ export function buildAppPageCachedResponse(
     storedHeaders: cachedValue.headers,
   });
 
-  const response = new Response(cachedValue.html, {
+  const response = new Response(getCachedHtmlBody(cachedValue), {
     status,
     headers: htmlHeaders,
   });
