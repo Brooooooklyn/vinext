@@ -71,6 +71,15 @@ export type VinextResponseStageDispatchOptions = {
    */
   regeneratesStoredEntry?: boolean;
   /**
+   * Pattern of a route whose responses vinext itself never stores: a Pages API
+   * route or a getServerSideProps page. Only an explicit provider policy its
+   * response declares can have one stored, which most such routes never do, so
+   * an adapter may skip a lookup it has reason to believe misses. It must still
+   * admit and store the response as for any shared dispatch. It is not a cache
+   * selector: a transport must not partition its lookup or stored entry by it.
+   */
+  storedByPolicyOnlyRoute?: string;
+  /**
    * Shared cache identity of an App Router GET/HEAD dispatch, or of a Pages
    * page the build found static (getStaticProps or none), supplied only to
    * adapters that declare a `responseStageCacheIdentity` and require

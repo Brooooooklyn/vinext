@@ -789,6 +789,7 @@ type RenderPagesFallbackOptions = {
     hasRequestAwareDocument?: boolean,
     runsInitialProps?: boolean,
     noFallback?: { routes: readonly string[] },
+    routePattern?: string,
   ) => Promise<Response>;
   isDataRequest?: boolean;
   isRscRequest: boolean;
@@ -2873,6 +2874,7 @@ async function handleAppRscRequest<TRoute extends AppRscHandlerRoute>(
           hasRequestAwareDocument?: boolean,
           runsInitialProps?: boolean,
           noFallback?: { routes: readonly string[] },
+          routePattern?: string,
         ) => {
           const pagesOnDemandRevalidate =
             resourceKind === "page" &&
@@ -2943,7 +2945,15 @@ async function handleAppRscRequest<TRoute extends AppRscHandlerRoute>(
                     pagesCacheIdentityOrigin(request.url, options.i18nConfig),
                   ),
                 }
-              : { cache },
+              : {
+                  cache,
+                  ...(routePattern !== undefined &&
+                  cache === "shared" &&
+                  (resourceKind === "api" || dataKind === "server") &&
+                  hybridProps.cacheability.policyHeaders === null
+                    ? { storedByPolicyOnlyRoute: routePattern }
+                    : {}),
+                },
           );
           // A `fallback: false` rejection goes back to the bridge, which
           // routes on; the response that answers gets the policy and headers.

@@ -742,7 +742,7 @@ function publicResponse(
 
 let responseStore: WorkersResponseStore;
 
-/** How long a key whose response was refused is rendered without a lookup. */
+/** How long a key or route whose response was refused is rendered without a lookup. */
 const REFUSED_TTL_MS = 60_000;
 const MAX_REFUSED_KEYS = 1_000;
 
@@ -750,16 +750,24 @@ const MAX_REFUSED_KEYS = 1_000;
 // look up: a render without one is still admitted and stored as ever, so a
 // wrong guess costs renders, until a stored response or the time limit corrects
 // it. The limit matters where another isolate stored the entry.
+/**
+ * Until when each refused `storedByPolicyOnlyRoute` skips its lookups. 0 for a
+ * route with a stored response, which no refusal stops from being looked up.
+ */
+const policyOnlyRoutes = new Map<string, number>();
 /** Until when each refused key skips its lookup, oldest refusal first. */
 const refusedKeys = new Map<string, number>();
 
-function isLookupExpectedToMiss(key: string): boolean {
-  const refusedUntil = refusedKeys.get(key);
+function isLookupExpectedToMiss(key: string, policyOnlyRoute: string | undefined): boolean {
+  const refusedUntil =
+    policyOnlyRoute === undefined ? refusedKeys.get(key) : policyOnlyRoutes.get(policyOnlyRoute);
   return refusedUntil !== undefined && Date.now() < refusedUntil;
 }
 
-function rememberStored(key: string): void {
-  refusedKeys.delete(key);
+function rememberStored(key: string, policyOnlyRoute: string | undefined): void {
+  if (policyOnlyRoute === undefined) refusedKeys.delete(key);
+  // Other paths of the route may be stored too, so it is looked up from now on.
+  else policyOnlyRoutes.set(policyOnlyRoute, 0);
 }
 
 /** Whether the dispatch renders a page, not a handler, API or metadata route. */
@@ -776,6 +784,7 @@ function isPageDispatch(responseStageProps: unknown): boolean {
 
 function rememberRefused(
   key: string,
+  policyOnlyRoute: string | undefined,
   response: Response,
   request: Request,
   responseStageProps: unknown,
@@ -788,18 +797,26 @@ function rememberRefused(
   // another one stored, so its refusal must not stop the lookups.
   if (!isPageDispatch(responseStageProps) && hasSharedCacheCredentials(request.headers)) return;
   // A refusal that followed a skipped lookup doesn't extend the skipping, or a
-  // busy key would never be looked up again.
-  if (isLookupExpectedToMiss(key)) return;
+  // busy key or route would never be looked up again.
+  if (isLookupExpectedToMiss(key, policyOnlyRoute)) return;
+  const refusedUntil = Date.now() + REFUSED_TTL_MS;
+  if (policyOnlyRoute !== undefined) {
+    if (policyOnlyRoutes.get(policyOnlyRoute) !== 0) {
+      policyOnlyRoutes.set(policyOnlyRoute, refusedUntil);
+    }
+    return;
+  }
   refusedKeys.delete(key);
   if (refusedKeys.size >= MAX_REFUSED_KEYS) {
     const [oldest] = refusedKeys.keys();
     if (oldest !== undefined) refusedKeys.delete(oldest);
   }
-  refusedKeys.set(key, Date.now() + REFUSED_TTL_MS);
+  refusedKeys.set(key, refusedUntil);
 }
 
 export function createVinextResponseStoreHandler(store: WorkersResponseStore) {
   responseStore = store;
+  policyOnlyRoutes.clear();
   refusedKeys.clear();
   setResponseStore(store);
   return handler;
@@ -851,11 +868,14 @@ const handler = {
           : undefined;
       const invocation = prepareInvocation(identityRequest, identityProps);
       const key = await cacheRequest(invocation);
+      const policyOnlyRoute = options.storedByPolicyOnlyRoute;
       // A warm-up has to know what is stored.
       const stored =
-        !isWarmup && isLookupExpectedToMiss(key.url) ? null : await readStoredResponse(key);
+        !isWarmup && isLookupExpectedToMiss(key.url, policyOnlyRoute)
+          ? null
+          : await readStoredResponse(key);
       if (stored) {
-        rememberStored(key.url);
+        rememberStored(key.url, policyOnlyRoute);
         if (!rscKey) {
           return publicResponse(
             storedForRequest(stored, stageRequest, props),
@@ -920,12 +940,12 @@ const handler = {
           capture.admittedResponse
             .then(async (admitted) => {
               if (!isCacheable(admitted, stageRequest)) {
-                rememberRefused(key.url, admitted, stageRequest, props);
+                rememberRefused(key.url, policyOnlyRoute, admitted, stageRequest, props);
                 await admitted.body?.cancel().catch(() => {});
                 void capture.rscData?.catch(() => {});
                 return;
               }
-              rememberStored(key.url);
+              rememberStored(key.url, policyOnlyRoute);
               const stored = withoutRequestScopedHeaders(admitted, props);
               try {
                 await putOtherPagePart(otherPart, capture, stored);
@@ -963,11 +983,11 @@ const handler = {
           : publicResponse(notModified, "MISS", props, true);
       }
       if (!isCacheable(rendered, stageRequest)) {
-        rememberRefused(key.url, rendered, stageRequest, props);
+        rememberRefused(key.url, policyOnlyRoute, rendered, stageRequest, props);
         void capture.rscData?.catch(() => {});
         return publicResponse(foreground(rendered), "BYPASS", props);
       }
-      rememberStored(key.url);
+      rememberStored(key.url, policyOnlyRoute);
       if (rscKey && !capture.rscData) {
         await rendered.body?.cancel();
         throw new Error("Vinext response-store warmup did not capture the App page RSC payload");

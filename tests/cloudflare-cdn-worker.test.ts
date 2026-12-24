@@ -1248,6 +1248,38 @@ describe("Cloudflare CDN multi-stage Worker facade", () => {
     );
   });
 
+  // Workers Cache keys ctx.props, so the pattern would give the entry two keys.
+  it("keeps a dispatch's route pattern out of its cache key", async () => {
+    const entrypointProps: unknown[] = [];
+    const cacheFacingUrls: string[] = [];
+    const binding = vi.fn(({ props }: { props: unknown }) => {
+      entrypointProps.push(props);
+      return {
+        fetch(request: Request) {
+          cacheFacingUrls.push(request.url);
+          return createEntrypoint(props).fetch(request);
+        },
+      };
+    });
+    stages.response.mockImplementation(() => new Response("rendered"));
+
+    for (const options of [{}, { storedByPolicyOnlyRoute: "/api/orders/[id]" }]) {
+      stages.request.mockImplementation((request: Request, _env, _ctx, dispatch) =>
+        dispatch(request, { kind: "pages-api" }, { cache: "shared", ...options }),
+      );
+      await worker.fetch(
+        new Request("https://example.com/api/orders/1"),
+        {},
+        { exports: { VinextCachedResponse: binding } },
+      );
+    }
+
+    expect(entrypointProps).toHaveLength(2);
+    expect(entrypointProps[1]).toEqual(entrypointProps[0]);
+    expect(entrypointProps[0]).toMatchObject({ options: { cache: "shared" } });
+    expect(cacheFacingUrls[1]).toBe(cacheFacingUrls[0]);
+  });
+
   it("refuses a host-free invocation whose dispatch restore is missing or names another page", async () => {
     const invocation = {
       ...responseStageInvocation(
