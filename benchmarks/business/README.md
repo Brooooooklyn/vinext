@@ -1,8 +1,12 @@
 # Business scenarios: vinext on workerd against Next.js on Node.js and Vercel
 
 One Next.js app with 26 common requests (storefront, back office, accounts, content, APIs), built unchanged with vinext and with
-Next.js, and measured on one machine: CPU time per request, throughput, time in the server, cold start, page weight and
-memory. Each server is one process on one CPU core.
+Next.js, and measured in two ways:
+
+- **Local** (`harness/`): each server is one process on one CPU core. Measures CPU time per request, throughput, time in the server,
+  cold start, page weight and memory.
+- **Hosted** (`live/`): the same app on Vercel and on Cloudflare Workers, about 13,500 requests in total with the calls to the mock API,
+  one at a time. Measures CPU time and waiting _inside_ the servers. It is not a load test: Vercel allows those only on Enterprise plans.
 
 ## Local
 
@@ -38,3 +42,34 @@ flags).
 | `next-vercel-fn` | the functions of `vercel build` behind a small local launcher; not in the main table   |
 
 The server runs on CPU 1, the load generator on CPU 2, the mock API and the database on CPU 3. Nothing else may use the machine.
+
+## Hosted
+
+`live/prepare.mjs` makes the two projects and `live/state.json` (names and a key, not committed). Add `workersSubdomain` and
+`cloudflareAccount` to that file by hand. `live/collect.mjs` sends no API token, because a proxy added it here: elsewhere, add an
+`Authorization` header to its request. The hosted app needs a mock API too: deploy `live/backend/worker.mjs` with `backendKey` as its
+variable `KEY`. Then deploy the two projects with `BACKEND_URL` set to its address plus `/<backendKey>`. The vinext project goes to two Workers,
+`vinextEast` and `vinext`: set `LIVE_WORKER` to the name and `LIVE_REGION` to the region for each build. The Workers behind the published numbers also
+logged the id of their isolate. That code is not here, and without it the columns about isolates stay empty. Then:
+
+```sh
+node live/next-requests.mjs                   # the client navigation and the Server Action of the Next.js app
+node live/capture.mjs vinextEast              # the same for vinext, recorded in a browser
+node live/measure.mjs --target=next           # stops at 10,000 requests to Vercel, 10,740 to Cloudflare
+node live/measure.mjs --target=vinextEast
+node live/collect.mjs <run>                   # downloads the Workers logs and traces of that run
+node live/analyse.mjs --next=<run>,<run> --cpu=<run> --waits=<run with traces> --json=live/results/live.json
+node live/ab.mjs                              # two builds of vinext take turns; then collect.mjs for both files
+node live/ab-report.mjs <run of vinextEast> <run of vinext> --json=live/results/ab-summary.json
+node live/cost.mjs live/results/live.json <Worker run with traces> <Next.js run> --json=live/results/cost.json
+node live/cold.mjs                            # the first requests after a quiet period
+node live/ab.mjs --scenarios=relay-50,relay-10   # another server's stream, passed on
+node live/static.mjs                          # a page from the Worker against the same page as a static file (*)
+```
+
+(*) First deploy the HTML of the landing page as `/_next/static/bench/landing.html`.
+
+`<run>` is a file such as `live/results/next-<time>.json`. `live/capture.mjs` needs Playwright in `NODE_PATH` and a proxy in `HTTPS_PROXY`.
+
+CPU time on Vercel is the process's own counter, read before and after each scenario. On Workers it is `cpuTimeMs` of the Worker and
+its cache Workers. Tracing is off when CPU is measured, and a second run with tracing on shows what a request waits for.

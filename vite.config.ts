@@ -58,6 +58,8 @@ export default defineConfig({
       "tests/fixtures/ecosystem/**",
       // Parts of apps whose dependencies benchmarks/business/harness/setup.mjs installs.
       "benchmarks/business/app-src/**",
+      "benchmarks/business/live/*.ts",
+      "benchmarks/business/live/probes/**",
       "benchmarks/business/targets/**",
       "examples/**",
       "packages/types/next/upstream/**",
