@@ -1,0 +1,46 @@
+Debugger listening on ws://127.0.0.1:9330/b589f88a-79c0-4ad2-80e7-2e1528ca5fc0
+For help, see: https://nodejs.org/learn/getting-started/debugging
+Debugger attached.
+Debugger ending on ws://127.0.0.1:9330/b589f88a-79c0-4ad2-80e7-2e1528ca5fc0
+For help, see: https://nodejs.org/learn/getting-started/debugging
+next-node product-ssr: 437 requests, {"200":437}, sampled busy 19.25 ms/request
+ 15.9%   3069 us  (garbage collector) :0:0
+  5.5%   1052 us  (anonymous) webstreams/util:328:10
+  4.4%    840 us  eK next-server/app-page-turbo.runtime.prod.js:15:49058
+  4.2%    804 us  ex next-server/app-page-turbo.runtime.prod.js:2:179871
+  3.6%    690 us  e4 next-server/app-page-turbo.runtime.prod.js:15:60617
+  3.5%    680 us  e next-server/app-page-turbo.runtime.prod.js:15:61263
+  3.0%    572 us  eU next-server/app-page-turbo.runtime.prod.js:15:46661
+  2.3%    448 us  F next-server/app-page-turbo.runtime.prod.js:2:34663
+  1.9%    358 us  e next-server/app-page-turbo.runtime.prod.js:2:179894
+  1.8%    351 us  (anonymous) next-server/app-page-turbo.runtime.prod.js:11:1779
+  1.5%    293 us  af next-server/app-page-turbo.runtime.prod.js:2:87180
+  1.4%    266 us  structuredClone worker/js_transferable:101:25
+  0.9%    169 us  encodeInto :0:0
+  0.9%    169 us  (program) :0:0
+  0.9%    168 us  parseJSONFromBytes undici/undici:2984:32
+  0.9%    165 us  aD next-server/app-page-turbo.runtime.prod.js:2:125338
+  0.7%    132 us  #encodeInto node:internal/encoding:365:14
+  0.7%    131 us  runMicrotasks :0:0
+  0.6%    123 us  (anonymous) next-server/app-page-turbo.runtime.prod.js:2:88890
+  0.6%    116 us  W next-server/app-page-turbo.runtime.prod.js:2:35812
+  0.6%    109 us  tm next-server/app-page-turbo.runtime.prod.js:2:58180
+  0.6%    109 us  am next-server/app-page-turbo.runtime.prod.js:2:107951
+  0.6%    107 us  (anonymous) ssr/_0tzx313p70iyk._.js:1:2493
+  0.5%    105 us  writeLatin1String :0:0
+  0.5%    104 us  ti next-server/app-page-turbo.runtime.prod.js:15:63521
+  0.5%    101 us  parse :0:0
+  0.5%     93 us  URL node:internal/url:894:14
+  0.5%     89 us  et next-server/app-page-turbo.runtime.prod.js:2:40096
+  0.4%     84 us  o next-server/app-page-turbo.runtime.prod.js:15:13405
+  0.4%     82 us  $ next-server/app-page-turbo.runtime.prod.js:2:163847
+  0.4%     78 us  p ssr/node_modules_next_dist_17-8qw-1uf10m._.js:1:1277
+  0.4%     73 us  (anonymous) ssr/node_modules_next_dist_1r80zovb9-bam._.js:1:1044
+  0.4%     73 us  e_ next-server/app-page-turbo.runtime.prod.js:2:178343
+  0.4%     68 us  transform next-server/app-page-turbo.runtime.prod.js:4:3435
+  0.4%     68 us  ap next-server/app-page-turbo.runtime.prod.js:2:107776
+  0.4%     68 us  (anonymous) ssr/[turbopack]_runtime.js:427:12
+  0.3%     66 us  e next-server/app-page-turbo.runtime.prod.js:15:49475
+  0.3%     65 us  prepareImpl next-server/app-page-turbo.runtime.prod.js:326:40642
+  0.3%     60 us  e2 next-server/app-page-turbo.runtime.prod.js:2:52647
+  0.3%     59 us  eq next-server/app-page-turbo.runtime.prod.js:15:46879

@@ -1,0 +1,490 @@
+{
+  "next-node": {
+    "pages": {
+      "landing": {
+        "status": 200,
+        "title": "Northwind Supply: gear that lasts",
+        "elements": 20,
+        "problems": [],
+        "characters": 3386
+      },
+      "isr-product": {
+        "status": 200,
+        "title": "Harbor Ripstop Windbreaker by Meridian | Northwind Supply",
+        "elements": 23,
+        "problems": [],
+        "characters": 7307
+      },
+      "isr-churn": {
+        "status": 200,
+        "title": "Wander Steel Reading Lamp by Northpeak | Northwind Supply",
+        "elements": 23,
+        "problems": [],
+        "characters": 7239
+      },
+      "product-ssr": {
+        "status": 200,
+        "title": "Harbor Ripstop Windbreaker by Meridian | Northwind Supply",
+        "elements": 23,
+        "problems": [],
+        "characters": 7354
+      },
+      "product-cached": {
+        "status": 200,
+        "title": "Harbor Ripstop Windbreaker by Meridian | Northwind Supply",
+        "elements": 23,
+        "problems": [],
+        "characters": 7354
+      },
+      "listing": {
+        "status": 200,
+        "title": "Shoes, page 2 | Northwind Supply",
+        "elements": 78,
+        "problems": [],
+        "characters": 6260
+      },
+      "admin-table": {
+        "status": 200,
+        "title": "Orders | Northwind Supply",
+        "elements": 22,
+        "problems": [],
+        "characters": 43962
+      },
+      "dashboard": {
+        "status": 200,
+        "title": "Dashboard | Northwind Supply",
+        "elements": 23,
+        "problems": [],
+        "characters": 1051
+      },
+      "orders-db": {
+        "status": 200,
+        "title": "Your orders | Northwind Supply",
+        "elements": 20,
+        "problems": [],
+        "characters": 10242
+      },
+      "blog": {
+        "status": 200,
+        "title": "Hello World: how we made our store five times faster | Northwind Supply",
+        "elements": 26,
+        "problems": [],
+        "characters": 11530
+      },
+      "account": {
+        "status": 200,
+        "title": "Your account | Northwind Supply",
+        "elements": 20,
+        "problems": [],
+        "characters": 821
+      },
+      "login": {
+        "status": 200,
+        "title": "Sign in | Northwind Supply",
+        "elements": 22,
+        "problems": [],
+        "characters": 587
+      },
+      "pages-ssr": {
+        "status": 200,
+        "title": "Harbor Ripstop Windbreaker by Meridian | Northwind Supply",
+        "elements": 23,
+        "problems": [],
+        "characters": 7354
+      },
+      "not-found": {
+        "status": 404,
+        "title": "Product not found | Northwind Supply",
+        "elements": 20,
+        "problems": [],
+        "characters": 619
+      }
+    },
+    "flows": {
+      "server action updates the cart badge": {
+        "problems": []
+      },
+      "server action works on the product page": {
+        "problems": []
+      },
+      "legacy page updates the cart badge": {
+        "problems": []
+      },
+      "link navigation keeps the document": {
+        "problems": []
+      },
+      "dashboard refresh loads new widgets": {
+        "problems": []
+      },
+      "login opens the account": {
+        "problems": []
+      }
+    }
+  },
+  "vinext-workerd": {
+    "pages": {
+      "landing": {
+        "status": 200,
+        "title": "Northwind Supply: gear that lasts",
+        "elements": 20,
+        "problems": [],
+        "characters": 3386
+      },
+      "isr-product": {
+        "status": 200,
+        "title": "Harbor Ripstop Windbreaker by Meridian | Northwind Supply",
+        "elements": 23,
+        "problems": [],
+        "characters": 7307
+      },
+      "isr-churn": {
+        "status": 200,
+        "title": "Wander Steel Reading Lamp by Northpeak | Northwind Supply",
+        "elements": 23,
+        "problems": [],
+        "characters": 7239
+      },
+      "product-ssr": {
+        "status": 200,
+        "title": "Harbor Ripstop Windbreaker by Meridian | Northwind Supply",
+        "elements": 23,
+        "problems": [],
+        "characters": 7354
+      },
+      "product-cached": {
+        "status": 200,
+        "title": "Harbor Ripstop Windbreaker by Meridian | Northwind Supply",
+        "elements": 23,
+        "problems": [],
+        "characters": 7354
+      },
+      "listing": {
+        "status": 200,
+        "title": "Shoes, page 2 | Northwind Supply",
+        "elements": 78,
+        "problems": [],
+        "characters": 6260
+      },
+      "admin-table": {
+        "status": 200,
+        "title": "Orders | Northwind Supply",
+        "elements": 22,
+        "problems": [],
+        "characters": 43962
+      },
+      "dashboard": {
+        "status": 200,
+        "title": "Dashboard | Northwind Supply",
+        "elements": 23,
+        "problems": [],
+        "characters": 1051
+      },
+      "orders-db": {
+        "status": 200,
+        "title": "Your orders | Northwind Supply",
+        "elements": 20,
+        "problems": [],
+        "characters": 10242
+      },
+      "blog": {
+        "status": 200,
+        "title": "Hello World: how we made our store five times faster | Northwind Supply",
+        "elements": 26,
+        "problems": [],
+        "characters": 11530
+      },
+      "account": {
+        "status": 200,
+        "title": "Your account | Northwind Supply",
+        "elements": 20,
+        "problems": [],
+        "characters": 821
+      },
+      "login": {
+        "status": 200,
+        "title": "Sign in | Northwind Supply",
+        "elements": 22,
+        "problems": [],
+        "characters": 587
+      },
+      "pages-ssr": {
+        "status": 200,
+        "title": "Harbor Ripstop Windbreaker by Meridian | Northwind Supply",
+        "elements": 23,
+        "problems": [],
+        "characters": 7354
+      },
+      "not-found": {
+        "status": 404,
+        "title": "Product not found | Northwind Supply",
+        "elements": 20,
+        "problems": [],
+        "characters": 619
+      }
+    },
+    "flows": {
+      "server action updates the cart badge": {
+        "problems": []
+      },
+      "server action works on the product page": {
+        "problems": []
+      },
+      "legacy page updates the cart badge": {
+        "problems": []
+      },
+      "link navigation keeps the document": {
+        "problems": []
+      },
+      "dashboard refresh loads new widgets": {
+        "problems": []
+      },
+      "login opens the account": {
+        "problems": []
+      }
+    }
+  },
+  "vinext-node": {
+    "pages": {
+      "landing": {
+        "status": 200,
+        "title": "Northwind Supply: gear that lasts",
+        "elements": 20,
+        "problems": [],
+        "characters": 3386
+      },
+      "isr-product": {
+        "status": 200,
+        "title": "Harbor Ripstop Windbreaker by Meridian | Northwind Supply",
+        "elements": 23,
+        "problems": [],
+        "characters": 7307
+      },
+      "isr-churn": {
+        "status": 200,
+        "title": "Wander Steel Reading Lamp by Northpeak | Northwind Supply",
+        "elements": 23,
+        "problems": [],
+        "characters": 7239
+      },
+      "product-ssr": {
+        "status": 200,
+        "title": "Harbor Ripstop Windbreaker by Meridian | Northwind Supply",
+        "elements": 23,
+        "problems": [],
+        "characters": 7354
+      },
+      "product-cached": {
+        "status": 200,
+        "title": "Harbor Ripstop Windbreaker by Meridian | Northwind Supply",
+        "elements": 23,
+        "problems": [],
+        "characters": 7354
+      },
+      "listing": {
+        "status": 200,
+        "title": "Shoes, page 2 | Northwind Supply",
+        "elements": 78,
+        "problems": [],
+        "characters": 6260
+      },
+      "admin-table": {
+        "status": 200,
+        "title": "Orders | Northwind Supply",
+        "elements": 22,
+        "problems": [],
+        "characters": 43962
+      },
+      "dashboard": {
+        "status": 200,
+        "title": "Dashboard | Northwind Supply",
+        "elements": 23,
+        "problems": [],
+        "characters": 1051
+      },
+      "orders-db": {
+        "status": 200,
+        "title": "Your orders | Northwind Supply",
+        "elements": 20,
+        "problems": [],
+        "characters": 10242
+      },
+      "blog": {
+        "status": 200,
+        "title": "Hello World: how we made our store five times faster | Northwind Supply",
+        "elements": 26,
+        "problems": [],
+        "characters": 11530
+      },
+      "account": {
+        "status": 200,
+        "title": "Your account | Northwind Supply",
+        "elements": 20,
+        "problems": [],
+        "characters": 821
+      },
+      "login": {
+        "status": 200,
+        "title": "Sign in | Northwind Supply",
+        "elements": 22,
+        "problems": [],
+        "characters": 587
+      },
+      "pages-ssr": {
+        "status": 200,
+        "title": "Harbor Ripstop Windbreaker by Meridian | Northwind Supply",
+        "elements": 23,
+        "problems": [],
+        "characters": 7354
+      },
+      "not-found": {
+        "status": 404,
+        "title": "Product not found | Northwind Supply",
+        "elements": 20,
+        "problems": [],
+        "characters": 619
+      }
+    },
+    "flows": {
+      "server action updates the cart badge": {
+        "problems": []
+      },
+      "server action works on the product page": {
+        "problems": []
+      },
+      "legacy page updates the cart badge": {
+        "problems": []
+      },
+      "link navigation keeps the document": {
+        "problems": []
+      },
+      "dashboard refresh loads new widgets": {
+        "problems": []
+      },
+      "login opens the account": {
+        "problems": []
+      }
+    }
+  },
+  "next-vercel-fn": {
+    "pages": {
+      "landing": {
+        "status": 200,
+        "title": "Northwind Supply: gear that lasts",
+        "elements": 20,
+        "problems": [],
+        "characters": 3386
+      },
+      "isr-product": {
+        "status": 200,
+        "title": "Harbor Ripstop Windbreaker by Meridian | Northwind Supply",
+        "elements": 23,
+        "problems": [],
+        "characters": 7307
+      },
+      "isr-churn": {
+        "status": 200,
+        "title": "Wander Steel Reading Lamp by Northpeak | Northwind Supply",
+        "elements": 23,
+        "problems": [],
+        "characters": 7239
+      },
+      "product-ssr": {
+        "status": 200,
+        "title": "Harbor Ripstop Windbreaker by Meridian | Northwind Supply",
+        "elements": 23,
+        "problems": [],
+        "characters": 7354
+      },
+      "product-cached": {
+        "status": 200,
+        "title": "Harbor Ripstop Windbreaker by Meridian | Northwind Supply",
+        "elements": 23,
+        "problems": [],
+        "characters": 7354
+      },
+      "listing": {
+        "status": 200,
+        "title": "Shoes, page 2 | Northwind Supply",
+        "elements": 78,
+        "problems": [],
+        "characters": 6260
+      },
+      "admin-table": {
+        "status": 200,
+        "title": "Orders | Northwind Supply",
+        "elements": 22,
+        "problems": [],
+        "characters": 43962
+      },
+      "dashboard": {
+        "status": 200,
+        "title": "Dashboard | Northwind Supply",
+        "elements": 23,
+        "problems": [],
+        "characters": 1051
+      },
+      "orders-db": {
+        "status": 200,
+        "title": "Your orders | Northwind Supply",
+        "elements": 20,
+        "problems": [],
+        "characters": 10242
+      },
+      "blog": {
+        "status": 200,
+        "title": "Hello World: how we made our store five times faster | Northwind Supply",
+        "elements": 26,
+        "problems": [],
+        "characters": 11530
+      },
+      "account": {
+        "status": 200,
+        "title": "Your account | Northwind Supply",
+        "elements": 20,
+        "problems": [],
+        "characters": 821
+      },
+      "login": {
+        "status": 200,
+        "title": "Sign in | Northwind Supply",
+        "elements": 22,
+        "problems": [],
+        "characters": 587
+      },
+      "pages-ssr": {
+        "status": 200,
+        "title": "Harbor Ripstop Windbreaker by Meridian | Northwind Supply",
+        "elements": 23,
+        "problems": [],
+        "characters": 7354
+      },
+      "not-found": {
+        "status": 404,
+        "title": "Product not found | Northwind Supply",
+        "elements": 20,
+        "problems": [],
+        "characters": 619
+      }
+    },
+    "flows": {
+      "server action updates the cart badge": {
+        "problems": []
+      },
+      "server action works on the product page": {
+        "problems": []
+      },
+      "legacy page updates the cart badge": {
+        "problems": []
+      },
+      "link navigation keeps the document": {
+        "problems": []
+      },
+      "dashboard refresh loads new widgets": {
+        "problems": []
+      },
+      "login opens the account": {
+        "problems": []
+      }
+    }
+  }
+}

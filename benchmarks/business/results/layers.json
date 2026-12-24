@@ -1,0 +1,1935 @@
+{
+  "note": "Each pull request of the stack against the one below it, 24 December 2026. Layers have the numbers of the branches, not those of the pull requests on GitHub. Layer 9 in sizes is the state before layer 10. sizes: bytes of a first visit, js and html with gzip, from harness/pageweight.mjs. cpu: median CPU time per request on one machine, from layers.jsonl. There L18 is the build of layer 18 on workerd, N37 that of layer 37 on the Node.js server, and L27b a second copy of the same build. The builds took turns. Differences that not every round shows are within the noise.",
+  "cpu": [
+    {
+      "layer": 18,
+      "comparedWith": 17,
+      "server": "workerd",
+      "scenario": "isr-product",
+      "rounds": 6,
+      "beforeMs": 1.367,
+      "afterMs": 0.516,
+      "lowerInRounds": 6
+    },
+    {
+      "layer": 18,
+      "comparedWith": 17,
+      "server": "workerd",
+      "scenario": "landing",
+      "rounds": 6,
+      "beforeMs": 0.897,
+      "afterMs": 0.427,
+      "lowerInRounds": 6
+    },
+    {
+      "layer": 23,
+      "comparedWith": 22,
+      "server": "workerd",
+      "scenario": "isr-product",
+      "rounds": 6,
+      "beforeMs": 0.589,
+      "afterMs": 0.489,
+      "lowerInRounds": 4
+    },
+    {
+      "layer": 23,
+      "comparedWith": 22,
+      "server": "workerd",
+      "scenario": "api-json",
+      "rounds": 6,
+      "beforeMs": 1.484,
+      "afterMs": 1.165,
+      "lowerInRounds": 6
+    },
+    {
+      "layer": 24,
+      "comparedWith": 23,
+      "server": "workerd",
+      "scenario": "isr-product",
+      "rounds": 6,
+      "beforeMs": 0.489,
+      "afterMs": 0.495,
+      "lowerInRounds": 3
+    },
+    {
+      "layer": 24,
+      "comparedWith": 23,
+      "server": "workerd",
+      "scenario": "api-json",
+      "rounds": 6,
+      "beforeMs": 1.165,
+      "afterMs": 1.236,
+      "lowerInRounds": 2
+    },
+    {
+      "layer": 25,
+      "comparedWith": 24,
+      "server": "workerd",
+      "scenario": "isr-product",
+      "rounds": 6,
+      "beforeMs": 0.495,
+      "afterMs": 0.451,
+      "lowerInRounds": 4
+    },
+    {
+      "layer": 25,
+      "comparedWith": 24,
+      "server": "workerd",
+      "scenario": "api-json",
+      "rounds": 6,
+      "beforeMs": 1.236,
+      "afterMs": 1.372,
+      "lowerInRounds": 4
+    },
+    {
+      "layer": 26,
+      "comparedWith": 25,
+      "server": "workerd",
+      "scenario": "isr-product",
+      "rounds": 6,
+      "beforeMs": 0.451,
+      "afterMs": 0.449,
+      "lowerInRounds": 2
+    },
+    {
+      "layer": 26,
+      "comparedWith": 25,
+      "server": "workerd",
+      "scenario": "api-json",
+      "rounds": 6,
+      "beforeMs": 1.372,
+      "afterMs": 1.324,
+      "lowerInRounds": 2
+    },
+    {
+      "layer": 27,
+      "comparedWith": 26,
+      "server": "workerd",
+      "scenario": "isr-product",
+      "rounds": 6,
+      "beforeMs": 0.449,
+      "afterMs": 0.488,
+      "lowerInRounds": 4
+    },
+    {
+      "layer": 27,
+      "comparedWith": 26,
+      "server": "workerd",
+      "scenario": "api-json",
+      "rounds": 6,
+      "beforeMs": 1.324,
+      "afterMs": 1.353,
+      "lowerInRounds": 4
+    },
+    {
+      "layer": 28,
+      "comparedWith": 27,
+      "server": "workerd",
+      "scenario": "listing",
+      "rounds": 18,
+      "beforeMs": 11.15,
+      "afterMs": 11.167
+    },
+    {
+      "layer": 28,
+      "comparedWith": 27,
+      "server": "workerd",
+      "scenario": "admin-table",
+      "rounds": 18,
+      "beforeMs": 36.62,
+      "afterMs": 40.022
+    },
+    {
+      "layer": 31,
+      "comparedWith": 30,
+      "server": "workerd",
+      "scenario": "isr-product",
+      "rounds": 6,
+      "beforeMs": 0.464,
+      "afterMs": 0.386,
+      "lowerInRounds": 6
+    },
+    {
+      "layer": 31,
+      "comparedWith": 30,
+      "server": "workerd",
+      "scenario": "landing",
+      "rounds": 6,
+      "beforeMs": 0.297,
+      "afterMs": 0.299,
+      "lowerInRounds": 3
+    },
+    {
+      "layer": 32,
+      "comparedWith": 31,
+      "server": "workerd",
+      "scenario": "api-json",
+      "rounds": 6,
+      "beforeMs": 1.403,
+      "afterMs": 0.889,
+      "lowerInRounds": 6
+    },
+    {
+      "layer": 35,
+      "comparedWith": 34,
+      "server": "workerd",
+      "scenario": "pages-api",
+      "rounds": 6,
+      "beforeMs": 0.87,
+      "afterMs": 0.853,
+      "lowerInRounds": 3
+    },
+    {
+      "layer": 35,
+      "comparedWith": 34,
+      "server": "Node.js",
+      "scenario": "pages-api",
+      "rounds": 6,
+      "beforeMs": 0.9,
+      "afterMs": 0.939,
+      "lowerInRounds": 2
+    },
+    {
+      "layer": 36,
+      "comparedWith": 35,
+      "server": "Node.js",
+      "scenario": "isr-product",
+      "rounds": 6,
+      "beforeMs": 0.563,
+      "afterMs": 0.598,
+      "lowerInRounds": 2
+    },
+    {
+      "layer": 36,
+      "comparedWith": 35,
+      "server": "Node.js",
+      "scenario": "api-json",
+      "rounds": 6,
+      "beforeMs": 1.122,
+      "afterMs": 1.212,
+      "lowerInRounds": 3
+    },
+    {
+      "layer": 36,
+      "comparedWith": 35,
+      "server": "Node.js",
+      "scenario": "pages-api",
+      "rounds": 6,
+      "beforeMs": 0.939,
+      "afterMs": 0.927,
+      "lowerInRounds": 5
+    },
+    {
+      "layer": 37,
+      "comparedWith": 36,
+      "server": "Node.js",
+      "scenario": "isr-product",
+      "rounds": 6,
+      "beforeMs": 0.598,
+      "afterMs": 0.369,
+      "lowerInRounds": 6
+    },
+    {
+      "layer": 37,
+      "comparedWith": 36,
+      "server": "Node.js",
+      "scenario": "api-json",
+      "rounds": 6,
+      "beforeMs": 1.212,
+      "afterMs": 1.066,
+      "lowerInRounds": 3
+    },
+    {
+      "layer": 37,
+      "comparedWith": 36,
+      "server": "Node.js",
+      "scenario": "pages-api",
+      "rounds": 6,
+      "beforeMs": 0.927,
+      "afterMs": 0.676,
+      "lowerInRounds": 5
+    }
+  ],
+  "sizes": [
+    {
+      "layer": 9,
+      "page": "landing",
+      "js": 196008,
+      "jsRaw": 623612,
+      "jsFiles": 19,
+      "html": 8882,
+      "htmlRaw": 48181,
+      "requests": 42
+    },
+    {
+      "layer": 9,
+      "page": "listing",
+      "js": 197361,
+      "jsRaw": 626150,
+      "jsFiles": 21,
+      "html": 12719,
+      "htmlRaw": 133305,
+      "requests": 41
+    },
+    {
+      "layer": 9,
+      "page": "product-ssr",
+      "js": 197314,
+      "jsRaw": 626170,
+      "jsFiles": 22,
+      "html": 12783,
+      "htmlRaw": 80199,
+      "requests": 35
+    },
+    {
+      "layer": 9,
+      "page": "dashboard",
+      "js": 196620,
+      "jsRaw": 624471,
+      "jsFiles": 21,
+      "html": 8943,
+      "htmlRaw": 59950,
+      "requests": 36
+    },
+    {
+      "layer": 9,
+      "page": "admin-table",
+      "js": 197263,
+      "jsRaw": 625903,
+      "jsFiles": 22,
+      "html": 50225,
+      "htmlRaw": 663340,
+      "requests": 38
+    },
+    {
+      "layer": 9,
+      "page": "account",
+      "js": 196008,
+      "jsRaw": 623612,
+      "jsFiles": 19,
+      "html": 5163,
+      "htmlRaw": 23171,
+      "requests": 32
+    },
+    {
+      "layer": 9,
+      "page": "pages-ssr",
+      "js": 156842,
+      "jsRaw": 480531,
+      "jsFiles": 18,
+      "html": 6767,
+      "htmlRaw": 40389,
+      "requests": 30
+    },
+    {
+      "layer": 10,
+      "page": "landing",
+      "js": 192788,
+      "jsRaw": 613074,
+      "jsFiles": 19,
+      "html": 8879,
+      "htmlRaw": 48181,
+      "requests": 42
+    },
+    {
+      "layer": 10,
+      "page": "listing",
+      "js": 194144,
+      "jsRaw": 615612,
+      "jsFiles": 21,
+      "html": 12718,
+      "htmlRaw": 133305,
+      "requests": 41
+    },
+    {
+      "layer": 10,
+      "page": "product-ssr",
+      "js": 194094,
+      "jsRaw": 615632,
+      "jsFiles": 22,
+      "html": 12785,
+      "htmlRaw": 80199,
+      "requests": 35
+    },
+    {
+      "layer": 10,
+      "page": "dashboard",
+      "js": 193403,
+      "jsRaw": 613933,
+      "jsFiles": 21,
+      "html": 8943,
+      "htmlRaw": 59950,
+      "requests": 36
+    },
+    {
+      "layer": 10,
+      "page": "admin-table",
+      "js": 194047,
+      "jsRaw": 615365,
+      "jsFiles": 22,
+      "html": 50221,
+      "htmlRaw": 663340,
+      "requests": 38
+    },
+    {
+      "layer": 10,
+      "page": "account",
+      "js": 192788,
+      "jsRaw": 613074,
+      "jsFiles": 19,
+      "html": 5161,
+      "htmlRaw": 23171,
+      "requests": 32
+    },
+    {
+      "layer": 10,
+      "page": "pages-ssr",
+      "js": 154835,
+      "jsRaw": 474673,
+      "jsFiles": 18,
+      "html": 6773,
+      "htmlRaw": 40389,
+      "requests": 30
+    },
+    {
+      "layer": 11,
+      "page": "landing",
+      "js": 188883,
+      "jsRaw": 602495,
+      "jsFiles": 19,
+      "html": 8878,
+      "htmlRaw": 48181,
+      "requests": 42
+    },
+    {
+      "layer": 11,
+      "page": "listing",
+      "js": 190236,
+      "jsRaw": 605033,
+      "jsFiles": 21,
+      "html": 12719,
+      "htmlRaw": 133305,
+      "requests": 41
+    },
+    {
+      "layer": 11,
+      "page": "product-ssr",
+      "js": 190190,
+      "jsRaw": 605053,
+      "jsFiles": 22,
+      "html": 12783,
+      "htmlRaw": 80199,
+      "requests": 35
+    },
+    {
+      "layer": 11,
+      "page": "dashboard",
+      "js": 189496,
+      "jsRaw": 603354,
+      "jsFiles": 21,
+      "html": 8943,
+      "htmlRaw": 59950,
+      "requests": 36
+    },
+    {
+      "layer": 11,
+      "page": "admin-table",
+      "js": 190138,
+      "jsRaw": 604786,
+      "jsFiles": 22,
+      "html": 50220,
+      "htmlRaw": 663340,
+      "requests": 38
+    },
+    {
+      "layer": 11,
+      "page": "account",
+      "js": 188883,
+      "jsRaw": 602495,
+      "jsFiles": 19,
+      "html": 5161,
+      "htmlRaw": 23171,
+      "requests": 32
+    },
+    {
+      "layer": 11,
+      "page": "pages-ssr",
+      "js": 150902,
+      "jsRaw": 464213,
+      "jsFiles": 18,
+      "html": 6766,
+      "htmlRaw": 40389,
+      "requests": 30
+    },
+    {
+      "layer": 12,
+      "page": "landing",
+      "js": 181596,
+      "jsRaw": 585342,
+      "jsFiles": 15,
+      "html": 8876,
+      "htmlRaw": 48181,
+      "requests": 38
+    },
+    {
+      "layer": 12,
+      "page": "listing",
+      "js": 182950,
+      "jsRaw": 587880,
+      "jsFiles": 17,
+      "html": 12716,
+      "htmlRaw": 133305,
+      "requests": 37
+    },
+    {
+      "layer": 12,
+      "page": "product-ssr",
+      "js": 182903,
+      "jsRaw": 587900,
+      "jsFiles": 18,
+      "html": 12782,
+      "htmlRaw": 80199,
+      "requests": 31
+    },
+    {
+      "layer": 12,
+      "page": "dashboard",
+      "js": 182209,
+      "jsRaw": 586201,
+      "jsFiles": 17,
+      "html": 8942,
+      "htmlRaw": 59950,
+      "requests": 32
+    },
+    {
+      "layer": 12,
+      "page": "admin-table",
+      "js": 182852,
+      "jsRaw": 587633,
+      "jsFiles": 18,
+      "html": 50218,
+      "htmlRaw": 663340,
+      "requests": 34
+    },
+    {
+      "layer": 12,
+      "page": "account",
+      "js": 181596,
+      "jsRaw": 585342,
+      "jsFiles": 15,
+      "html": 5159,
+      "htmlRaw": 23171,
+      "requests": 28
+    },
+    {
+      "layer": 12,
+      "page": "pages-ssr",
+      "js": 145927,
+      "jsRaw": 453125,
+      "jsFiles": 14,
+      "html": 6754,
+      "htmlRaw": 40227,
+      "requests": 26
+    },
+    {
+      "layer": 13,
+      "page": "landing",
+      "js": 181596,
+      "jsRaw": 585342,
+      "jsFiles": 15,
+      "html": 8873,
+      "htmlRaw": 48181,
+      "requests": 38
+    },
+    {
+      "layer": 13,
+      "page": "listing",
+      "js": 182950,
+      "jsRaw": 587880,
+      "jsFiles": 17,
+      "html": 12712,
+      "htmlRaw": 133305,
+      "requests": 37
+    },
+    {
+      "layer": 13,
+      "page": "product-ssr",
+      "js": 182903,
+      "jsRaw": 587900,
+      "jsFiles": 18,
+      "html": 12780,
+      "htmlRaw": 80199,
+      "requests": 31
+    },
+    {
+      "layer": 13,
+      "page": "dashboard",
+      "js": 182209,
+      "jsRaw": 586201,
+      "jsFiles": 17,
+      "html": 8938,
+      "htmlRaw": 59950,
+      "requests": 32
+    },
+    {
+      "layer": 13,
+      "page": "admin-table",
+      "js": 182852,
+      "jsRaw": 587633,
+      "jsFiles": 18,
+      "html": 50217,
+      "htmlRaw": 663340,
+      "requests": 34
+    },
+    {
+      "layer": 13,
+      "page": "account",
+      "js": 181596,
+      "jsRaw": 585342,
+      "jsFiles": 15,
+      "html": 5156,
+      "htmlRaw": 23171,
+      "requests": 28
+    },
+    {
+      "layer": 13,
+      "page": "pages-ssr",
+      "js": 145927,
+      "jsRaw": 453125,
+      "jsFiles": 14,
+      "html": 6755,
+      "htmlRaw": 40227,
+      "requests": 26
+    },
+    {
+      "layer": 14,
+      "page": "landing",
+      "js": 178854,
+      "jsRaw": 577901,
+      "jsFiles": 15,
+      "html": 8878,
+      "htmlRaw": 48181,
+      "requests": 38
+    },
+    {
+      "layer": 14,
+      "page": "listing",
+      "js": 180211,
+      "jsRaw": 580439,
+      "jsFiles": 17,
+      "html": 12713,
+      "htmlRaw": 133305,
+      "requests": 37
+    },
+    {
+      "layer": 14,
+      "page": "product-ssr",
+      "js": 180163,
+      "jsRaw": 580459,
+      "jsFiles": 18,
+      "html": 12778,
+      "htmlRaw": 80199,
+      "requests": 31
+    },
+    {
+      "layer": 14,
+      "page": "dashboard",
+      "js": 179469,
+      "jsRaw": 578760,
+      "jsFiles": 17,
+      "html": 8942,
+      "htmlRaw": 59950,
+      "requests": 32
+    },
+    {
+      "layer": 14,
+      "page": "admin-table",
+      "js": 180112,
+      "jsRaw": 580192,
+      "jsFiles": 18,
+      "html": 50226,
+      "htmlRaw": 663340,
+      "requests": 34
+    },
+    {
+      "layer": 14,
+      "page": "account",
+      "js": 178854,
+      "jsRaw": 577901,
+      "jsFiles": 15,
+      "html": 5162,
+      "htmlRaw": 23171,
+      "requests": 28
+    },
+    {
+      "layer": 14,
+      "page": "pages-ssr",
+      "js": 145089,
+      "jsRaw": 449965,
+      "jsFiles": 15,
+      "html": 6771,
+      "htmlRaw": 40389,
+      "requests": 27
+    },
+    {
+      "layer": 15,
+      "page": "landing",
+      "js": 178986,
+      "jsRaw": 577985,
+      "jsFiles": 15,
+      "html": 8874,
+      "htmlRaw": 48181,
+      "requests": 38
+    },
+    {
+      "layer": 15,
+      "page": "listing",
+      "js": 180350,
+      "jsRaw": 580550,
+      "jsFiles": 17,
+      "html": 12714,
+      "htmlRaw": 133305,
+      "requests": 37
+    },
+    {
+      "layer": 15,
+      "page": "product-ssr",
+      "js": 180293,
+      "jsRaw": 580543,
+      "jsFiles": 18,
+      "html": 12780,
+      "htmlRaw": 80199,
+      "requests": 31
+    },
+    {
+      "layer": 15,
+      "page": "dashboard",
+      "js": 179615,
+      "jsRaw": 578893,
+      "jsFiles": 17,
+      "html": 8940,
+      "htmlRaw": 59950,
+      "requests": 32
+    },
+    {
+      "layer": 15,
+      "page": "admin-table",
+      "js": 180256,
+      "jsRaw": 580325,
+      "jsFiles": 18,
+      "html": 50221,
+      "htmlRaw": 663340,
+      "requests": 34
+    },
+    {
+      "layer": 15,
+      "page": "account",
+      "js": 178986,
+      "jsRaw": 577985,
+      "jsFiles": 15,
+      "html": 5157,
+      "htmlRaw": 23171,
+      "requests": 28
+    },
+    {
+      "layer": 15,
+      "page": "pages-ssr",
+      "js": 131728,
+      "jsRaw": 405275,
+      "jsFiles": 15,
+      "html": 6771,
+      "htmlRaw": 40389,
+      "requests": 27
+    },
+    {
+      "layer": 16,
+      "page": "landing",
+      "js": 179395,
+      "jsRaw": 578184,
+      "jsFiles": 16,
+      "html": 8883,
+      "htmlRaw": 48295,
+      "requests": 39
+    },
+    {
+      "layer": 16,
+      "page": "listing",
+      "js": 180760,
+      "jsRaw": 580746,
+      "jsFiles": 18,
+      "html": 12723,
+      "htmlRaw": 133419,
+      "requests": 38
+    },
+    {
+      "layer": 16,
+      "page": "product-ssr",
+      "js": 180703,
+      "jsRaw": 580742,
+      "jsFiles": 19,
+      "html": 12793,
+      "htmlRaw": 80313,
+      "requests": 32
+    },
+    {
+      "layer": 16,
+      "page": "dashboard",
+      "js": 180023,
+      "jsRaw": 579090,
+      "jsFiles": 18,
+      "html": 8954,
+      "htmlRaw": 60064,
+      "requests": 33
+    },
+    {
+      "layer": 16,
+      "page": "admin-table",
+      "js": 180667,
+      "jsRaw": 580522,
+      "jsFiles": 19,
+      "html": 50233,
+      "htmlRaw": 663454,
+      "requests": 35
+    },
+    {
+      "layer": 16,
+      "page": "account",
+      "js": 179395,
+      "jsRaw": 578184,
+      "jsFiles": 16,
+      "html": 5170,
+      "htmlRaw": 23285,
+      "requests": 29
+    },
+    {
+      "layer": 16,
+      "page": "pages-ssr",
+      "js": 130110,
+      "jsRaw": 399478,
+      "jsFiles": 15,
+      "html": 6766,
+      "htmlRaw": 40389,
+      "requests": 27
+    },
+    {
+      "layer": 17,
+      "page": "landing",
+      "js": 179395,
+      "jsRaw": 578184,
+      "jsFiles": 16,
+      "html": 8882,
+      "htmlRaw": 48295,
+      "requests": 39
+    },
+    {
+      "layer": 17,
+      "page": "listing",
+      "js": 180760,
+      "jsRaw": 580746,
+      "jsFiles": 18,
+      "html": 12722,
+      "htmlRaw": 133419,
+      "requests": 38
+    },
+    {
+      "layer": 17,
+      "page": "product-ssr",
+      "js": 180703,
+      "jsRaw": 580742,
+      "jsFiles": 19,
+      "html": 12792,
+      "htmlRaw": 80313,
+      "requests": 32
+    },
+    {
+      "layer": 17,
+      "page": "dashboard",
+      "js": 180023,
+      "jsRaw": 579090,
+      "jsFiles": 18,
+      "html": 8952,
+      "htmlRaw": 60064,
+      "requests": 33
+    },
+    {
+      "layer": 17,
+      "page": "admin-table",
+      "js": 180667,
+      "jsRaw": 580522,
+      "jsFiles": 19,
+      "html": 50234,
+      "htmlRaw": 663454,
+      "requests": 35
+    },
+    {
+      "layer": 17,
+      "page": "account",
+      "js": 179395,
+      "jsRaw": 578184,
+      "jsFiles": 16,
+      "html": 5170,
+      "htmlRaw": 23285,
+      "requests": 29
+    },
+    {
+      "layer": 17,
+      "page": "pages-ssr",
+      "js": 130110,
+      "jsRaw": 399478,
+      "jsFiles": 15,
+      "html": 6766,
+      "htmlRaw": 40389,
+      "requests": 27
+    },
+    {
+      "layer": 18,
+      "page": "landing",
+      "js": 179395,
+      "jsRaw": 578184,
+      "jsFiles": 16,
+      "html": 8883,
+      "htmlRaw": 48295,
+      "requests": 39
+    },
+    {
+      "layer": 18,
+      "page": "listing",
+      "js": 180760,
+      "jsRaw": 580746,
+      "jsFiles": 18,
+      "html": 12724,
+      "htmlRaw": 133419,
+      "requests": 38
+    },
+    {
+      "layer": 18,
+      "page": "product-ssr",
+      "js": 180703,
+      "jsRaw": 580742,
+      "jsFiles": 19,
+      "html": 12793,
+      "htmlRaw": 80313,
+      "requests": 32
+    },
+    {
+      "layer": 18,
+      "page": "dashboard",
+      "js": 180023,
+      "jsRaw": 579090,
+      "jsFiles": 18,
+      "html": 8953,
+      "htmlRaw": 60064,
+      "requests": 33
+    },
+    {
+      "layer": 18,
+      "page": "admin-table",
+      "js": 180667,
+      "jsRaw": 580522,
+      "jsFiles": 19,
+      "html": 50234,
+      "htmlRaw": 663454,
+      "requests": 35
+    },
+    {
+      "layer": 18,
+      "page": "account",
+      "js": 179395,
+      "jsRaw": 578184,
+      "jsFiles": 16,
+      "html": 5170,
+      "htmlRaw": 23285,
+      "requests": 29
+    },
+    {
+      "layer": 18,
+      "page": "pages-ssr",
+      "js": 130110,
+      "jsRaw": 399478,
+      "jsFiles": 15,
+      "html": 6766,
+      "htmlRaw": 40389,
+      "requests": 27
+    },
+    {
+      "layer": 19,
+      "page": "landing",
+      "js": 179725,
+      "jsRaw": 579598,
+      "jsFiles": 16,
+      "html": 8383,
+      "htmlRaw": 45998,
+      "requests": 39
+    },
+    {
+      "layer": 19,
+      "page": "listing",
+      "js": 181087,
+      "jsRaw": 582160,
+      "jsFiles": 18,
+      "html": 12188,
+      "htmlRaw": 130971,
+      "requests": 38
+    },
+    {
+      "layer": 19,
+      "page": "product-ssr",
+      "js": 181031,
+      "jsRaw": 582156,
+      "jsFiles": 19,
+      "html": 12319,
+      "htmlRaw": 78016,
+      "requests": 32
+    },
+    {
+      "layer": 19,
+      "page": "dashboard",
+      "js": 180349,
+      "jsRaw": 580504,
+      "jsFiles": 18,
+      "html": 8439,
+      "htmlRaw": 57767,
+      "requests": 33
+    },
+    {
+      "layer": 19,
+      "page": "admin-table",
+      "js": 180993,
+      "jsRaw": 581936,
+      "jsFiles": 19,
+      "html": 49720,
+      "htmlRaw": 661165,
+      "requests": 35
+    },
+    {
+      "layer": 19,
+      "page": "account",
+      "js": 179725,
+      "jsRaw": 579598,
+      "jsFiles": 16,
+      "html": 4647,
+      "htmlRaw": 20988,
+      "requests": 29
+    },
+    {
+      "layer": 19,
+      "page": "pages-ssr",
+      "js": 130106,
+      "jsRaw": 399478,
+      "jsFiles": 15,
+      "html": 6763,
+      "htmlRaw": 40389,
+      "requests": 27
+    },
+    {
+      "layer": 20,
+      "page": "landing",
+      "js": 179725,
+      "jsRaw": 579598,
+      "jsFiles": 16,
+      "html": 8385,
+      "htmlRaw": 45998,
+      "requests": 39
+    },
+    {
+      "layer": 20,
+      "page": "listing",
+      "js": 181087,
+      "jsRaw": 582160,
+      "jsFiles": 18,
+      "html": 12188,
+      "htmlRaw": 130971,
+      "requests": 38
+    },
+    {
+      "layer": 20,
+      "page": "product-ssr",
+      "js": 181031,
+      "jsRaw": 582156,
+      "jsFiles": 19,
+      "html": 12319,
+      "htmlRaw": 78016,
+      "requests": 32
+    },
+    {
+      "layer": 20,
+      "page": "dashboard",
+      "js": 180349,
+      "jsRaw": 580504,
+      "jsFiles": 18,
+      "html": 8440,
+      "htmlRaw": 57767,
+      "requests": 33
+    },
+    {
+      "layer": 20,
+      "page": "admin-table",
+      "js": 180993,
+      "jsRaw": 581936,
+      "jsFiles": 19,
+      "html": 49718,
+      "htmlRaw": 661165,
+      "requests": 35
+    },
+    {
+      "layer": 20,
+      "page": "account",
+      "js": 179725,
+      "jsRaw": 579598,
+      "jsFiles": 16,
+      "html": 4647,
+      "htmlRaw": 20988,
+      "requests": 29
+    },
+    {
+      "layer": 20,
+      "page": "pages-ssr",
+      "js": 130106,
+      "jsRaw": 399478,
+      "jsFiles": 15,
+      "html": 6764,
+      "htmlRaw": 40389,
+      "requests": 27
+    },
+    {
+      "layer": 21,
+      "page": "landing",
+      "js": 179737,
+      "jsRaw": 579605,
+      "jsFiles": 16,
+      "html": 8388,
+      "htmlRaw": 45998,
+      "requests": 39
+    },
+    {
+      "layer": 21,
+      "page": "listing",
+      "js": 181102,
+      "jsRaw": 582167,
+      "jsFiles": 18,
+      "html": 11979,
+      "htmlRaw": 130561,
+      "requests": 38
+    },
+    {
+      "layer": 21,
+      "page": "product-ssr",
+      "js": 181045,
+      "jsRaw": 582163,
+      "jsFiles": 19,
+      "html": 11997,
+      "htmlRaw": 77606,
+      "requests": 32
+    },
+    {
+      "layer": 21,
+      "page": "dashboard",
+      "js": 180366,
+      "jsRaw": 580511,
+      "jsFiles": 18,
+      "html": 8446,
+      "htmlRaw": 57767,
+      "requests": 33
+    },
+    {
+      "layer": 21,
+      "page": "admin-table",
+      "js": 181009,
+      "jsRaw": 581943,
+      "jsFiles": 19,
+      "html": 49730,
+      "htmlRaw": 661165,
+      "requests": 35
+    },
+    {
+      "layer": 21,
+      "page": "account",
+      "js": 179737,
+      "jsRaw": 579605,
+      "jsFiles": 16,
+      "html": 4651,
+      "htmlRaw": 20988,
+      "requests": 29
+    },
+    {
+      "layer": 21,
+      "page": "pages-ssr",
+      "js": 130112,
+      "jsRaw": 399478,
+      "jsFiles": 15,
+      "html": 6771,
+      "htmlRaw": 40389,
+      "requests": 27
+    },
+    {
+      "layer": 22,
+      "page": "landing",
+      "js": 179954,
+      "jsRaw": 580222,
+      "jsFiles": 16,
+      "html": 8388,
+      "htmlRaw": 45998,
+      "requests": 39
+    },
+    {
+      "layer": 22,
+      "page": "listing",
+      "js": 181317,
+      "jsRaw": 582784,
+      "jsFiles": 18,
+      "html": 11512,
+      "htmlRaw": 129591,
+      "requests": 38
+    },
+    {
+      "layer": 22,
+      "page": "product-ssr",
+      "js": 181260,
+      "jsRaw": 582780,
+      "jsFiles": 19,
+      "html": 11324,
+      "htmlRaw": 76634,
+      "requests": 32
+    },
+    {
+      "layer": 22,
+      "page": "dashboard",
+      "js": 180582,
+      "jsRaw": 581128,
+      "jsFiles": 18,
+      "html": 8447,
+      "htmlRaw": 57767,
+      "requests": 33
+    },
+    {
+      "layer": 22,
+      "page": "admin-table",
+      "js": 181226,
+      "jsRaw": 582560,
+      "jsFiles": 19,
+      "html": 49737,
+      "htmlRaw": 661165,
+      "requests": 35
+    },
+    {
+      "layer": 22,
+      "page": "account",
+      "js": 179954,
+      "jsRaw": 580222,
+      "jsFiles": 16,
+      "html": 4652,
+      "htmlRaw": 20988,
+      "requests": 29
+    },
+    {
+      "layer": 22,
+      "page": "pages-ssr",
+      "js": 130110,
+      "jsRaw": 399478,
+      "jsFiles": 15,
+      "html": 6768,
+      "htmlRaw": 40389,
+      "requests": 27
+    },
+    {
+      "layer": 23,
+      "page": "landing",
+      "js": 179954,
+      "jsRaw": 580222,
+      "jsFiles": 16,
+      "html": 8390,
+      "htmlRaw": 45998,
+      "requests": 39
+    },
+    {
+      "layer": 23,
+      "page": "listing",
+      "js": 181317,
+      "jsRaw": 582784,
+      "jsFiles": 18,
+      "html": 11513,
+      "htmlRaw": 129591,
+      "requests": 38
+    },
+    {
+      "layer": 23,
+      "page": "product-ssr",
+      "js": 181260,
+      "jsRaw": 582780,
+      "jsFiles": 19,
+      "html": 11327,
+      "htmlRaw": 76634,
+      "requests": 32
+    },
+    {
+      "layer": 23,
+      "page": "dashboard",
+      "js": 180582,
+      "jsRaw": 581128,
+      "jsFiles": 18,
+      "html": 8447,
+      "htmlRaw": 57767,
+      "requests": 33
+    },
+    {
+      "layer": 23,
+      "page": "admin-table",
+      "js": 181226,
+      "jsRaw": 582560,
+      "jsFiles": 19,
+      "html": 49736,
+      "htmlRaw": 661165,
+      "requests": 35
+    },
+    {
+      "layer": 23,
+      "page": "account",
+      "js": 179954,
+      "jsRaw": 580222,
+      "jsFiles": 16,
+      "html": 4653,
+      "htmlRaw": 20988,
+      "requests": 29
+    },
+    {
+      "layer": 23,
+      "page": "pages-ssr",
+      "js": 130110,
+      "jsRaw": 399478,
+      "jsFiles": 15,
+      "html": 6767,
+      "htmlRaw": 40389,
+      "requests": 27
+    },
+    {
+      "layer": 29,
+      "page": "landing",
+      "js": 179954,
+      "jsRaw": 580222,
+      "jsFiles": 16,
+      "html": 8389,
+      "htmlRaw": 45998,
+      "requests": 39
+    },
+    {
+      "layer": 29,
+      "page": "listing",
+      "js": 181317,
+      "jsRaw": 582784,
+      "jsFiles": 18,
+      "html": 11512,
+      "htmlRaw": 129591,
+      "requests": 38
+    },
+    {
+      "layer": 29,
+      "page": "product-ssr",
+      "js": 181260,
+      "jsRaw": 582780,
+      "jsFiles": 19,
+      "html": 11324,
+      "htmlRaw": 76634,
+      "requests": 32
+    },
+    {
+      "layer": 29,
+      "page": "dashboard",
+      "js": 180582,
+      "jsRaw": 581128,
+      "jsFiles": 18,
+      "html": 8447,
+      "htmlRaw": 57767,
+      "requests": 33
+    },
+    {
+      "layer": 29,
+      "page": "admin-table",
+      "js": 181226,
+      "jsRaw": 582560,
+      "jsFiles": 19,
+      "html": 49736,
+      "htmlRaw": 661165,
+      "requests": 35
+    },
+    {
+      "layer": 29,
+      "page": "account",
+      "js": 179954,
+      "jsRaw": 580222,
+      "jsFiles": 16,
+      "html": 4651,
+      "htmlRaw": 20988,
+      "requests": 29
+    },
+    {
+      "layer": 29,
+      "page": "pages-ssr",
+      "js": 130110,
+      "jsRaw": 399478,
+      "jsFiles": 15,
+      "html": 6768,
+      "htmlRaw": 40389,
+      "requests": 27
+    },
+    {
+      "layer": 30,
+      "page": "landing",
+      "js": 179967,
+      "jsRaw": 580246,
+      "jsFiles": 16,
+      "html": 8388,
+      "htmlRaw": 45998,
+      "requests": 39
+    },
+    {
+      "layer": 30,
+      "page": "listing",
+      "js": 181333,
+      "jsRaw": 582808,
+      "jsFiles": 18,
+      "html": 11511,
+      "htmlRaw": 129591,
+      "requests": 38
+    },
+    {
+      "layer": 30,
+      "page": "product-ssr",
+      "js": 181274,
+      "jsRaw": 582804,
+      "jsFiles": 19,
+      "html": 11326,
+      "htmlRaw": 76634,
+      "requests": 32
+    },
+    {
+      "layer": 30,
+      "page": "dashboard",
+      "js": 180600,
+      "jsRaw": 581152,
+      "jsFiles": 18,
+      "html": 8443,
+      "htmlRaw": 57767,
+      "requests": 33
+    },
+    {
+      "layer": 30,
+      "page": "admin-table",
+      "js": 181242,
+      "jsRaw": 582584,
+      "jsFiles": 19,
+      "html": 49726,
+      "htmlRaw": 661165,
+      "requests": 35
+    },
+    {
+      "layer": 30,
+      "page": "account",
+      "js": 179967,
+      "jsRaw": 580246,
+      "jsFiles": 16,
+      "html": 4648,
+      "htmlRaw": 20988,
+      "requests": 29
+    },
+    {
+      "layer": 30,
+      "page": "pages-ssr",
+      "js": 130122,
+      "jsRaw": 399512,
+      "jsFiles": 15,
+      "html": 6771,
+      "htmlRaw": 40389,
+      "requests": 18
+    },
+    {
+      "layer": 31,
+      "page": "landing",
+      "js": 179967,
+      "jsRaw": 580246,
+      "jsFiles": 16,
+      "html": 8391,
+      "htmlRaw": 45998,
+      "requests": 39
+    },
+    {
+      "layer": 31,
+      "page": "listing",
+      "js": 181333,
+      "jsRaw": 582808,
+      "jsFiles": 18,
+      "html": 11513,
+      "htmlRaw": 129591,
+      "requests": 38
+    },
+    {
+      "layer": 31,
+      "page": "product-ssr",
+      "js": 181274,
+      "jsRaw": 582804,
+      "jsFiles": 19,
+      "html": 11328,
+      "htmlRaw": 76634,
+      "requests": 32
+    },
+    {
+      "layer": 31,
+      "page": "dashboard",
+      "js": 180600,
+      "jsRaw": 581152,
+      "jsFiles": 18,
+      "html": 8446,
+      "htmlRaw": 57767,
+      "requests": 33
+    },
+    {
+      "layer": 31,
+      "page": "admin-table",
+      "js": 181242,
+      "jsRaw": 582584,
+      "jsFiles": 19,
+      "html": 49727,
+      "htmlRaw": 661165,
+      "requests": 35
+    },
+    {
+      "layer": 31,
+      "page": "account",
+      "js": 179967,
+      "jsRaw": 580246,
+      "jsFiles": 16,
+      "html": 4650,
+      "htmlRaw": 20988,
+      "requests": 29
+    },
+    {
+      "layer": 31,
+      "page": "pages-ssr",
+      "js": 130122,
+      "jsRaw": 399512,
+      "jsFiles": 15,
+      "html": 6772,
+      "htmlRaw": 40389,
+      "requests": 18
+    },
+    {
+      "layer": 32,
+      "page": "landing",
+      "js": 179967,
+      "jsRaw": 580246,
+      "jsFiles": 16,
+      "html": 8388,
+      "htmlRaw": 45998,
+      "requests": 39
+    },
+    {
+      "layer": 32,
+      "page": "listing",
+      "js": 181333,
+      "jsRaw": 582808,
+      "jsFiles": 18,
+      "html": 11510,
+      "htmlRaw": 129591,
+      "requests": 38
+    },
+    {
+      "layer": 32,
+      "page": "product-ssr",
+      "js": 181274,
+      "jsRaw": 582804,
+      "jsFiles": 19,
+      "html": 11325,
+      "htmlRaw": 76634,
+      "requests": 32
+    },
+    {
+      "layer": 32,
+      "page": "dashboard",
+      "js": 180600,
+      "jsRaw": 581152,
+      "jsFiles": 18,
+      "html": 8444,
+      "htmlRaw": 57767,
+      "requests": 33
+    },
+    {
+      "layer": 32,
+      "page": "admin-table",
+      "js": 181242,
+      "jsRaw": 582584,
+      "jsFiles": 19,
+      "html": 49723,
+      "htmlRaw": 661165,
+      "requests": 35
+    },
+    {
+      "layer": 32,
+      "page": "account",
+      "js": 179967,
+      "jsRaw": 580246,
+      "jsFiles": 16,
+      "html": 4650,
+      "htmlRaw": 20988,
+      "requests": 29
+    },
+    {
+      "layer": 32,
+      "page": "pages-ssr",
+      "js": 130122,
+      "jsRaw": 399512,
+      "jsFiles": 15,
+      "html": 6770,
+      "htmlRaw": 40389,
+      "requests": 18
+    },
+    {
+      "layer": 39,
+      "page": "landing",
+      "js": 179967,
+      "jsRaw": 580246,
+      "jsFiles": 16,
+      "html": 8391,
+      "htmlRaw": 45998,
+      "requests": 39
+    },
+    {
+      "layer": 39,
+      "page": "listing",
+      "js": 181333,
+      "jsRaw": 582808,
+      "jsFiles": 18,
+      "html": 11513,
+      "htmlRaw": 129591,
+      "requests": 38
+    },
+    {
+      "layer": 39,
+      "page": "product-ssr",
+      "js": 181274,
+      "jsRaw": 582804,
+      "jsFiles": 19,
+      "html": 11327,
+      "htmlRaw": 76634,
+      "requests": 32
+    },
+    {
+      "layer": 39,
+      "page": "dashboard",
+      "js": 180600,
+      "jsRaw": 581152,
+      "jsFiles": 18,
+      "html": 8445,
+      "htmlRaw": 57767,
+      "requests": 33
+    },
+    {
+      "layer": 39,
+      "page": "admin-table",
+      "js": 181242,
+      "jsRaw": 582584,
+      "jsFiles": 19,
+      "html": 49725,
+      "htmlRaw": 661165,
+      "requests": 35
+    },
+    {
+      "layer": 39,
+      "page": "account",
+      "js": 179967,
+      "jsRaw": 580246,
+      "jsFiles": 16,
+      "html": 4652,
+      "htmlRaw": 20988,
+      "requests": 29
+    },
+    {
+      "layer": 39,
+      "page": "pages-ssr",
+      "js": 130122,
+      "jsRaw": 399512,
+      "jsFiles": 15,
+      "html": 6771,
+      "htmlRaw": 40389,
+      "requests": 18
+    },
+    {
+      "layer": 40,
+      "page": "landing",
+      "js": 176621,
+      "jsRaw": 568186,
+      "jsFiles": 16,
+      "html": 8389,
+      "htmlRaw": 45998,
+      "requests": 39
+    },
+    {
+      "layer": 40,
+      "page": "listing",
+      "js": 177987,
+      "jsRaw": 570748,
+      "jsFiles": 18,
+      "html": 11512,
+      "htmlRaw": 129591,
+      "requests": 38
+    },
+    {
+      "layer": 40,
+      "page": "product-ssr",
+      "js": 177928,
+      "jsRaw": 570744,
+      "jsFiles": 19,
+      "html": 11323,
+      "htmlRaw": 76634,
+      "requests": 32
+    },
+    {
+      "layer": 40,
+      "page": "dashboard",
+      "js": 177254,
+      "jsRaw": 569092,
+      "jsFiles": 18,
+      "html": 8444,
+      "htmlRaw": 57767,
+      "requests": 33
+    },
+    {
+      "layer": 40,
+      "page": "admin-table",
+      "js": 177896,
+      "jsRaw": 570524,
+      "jsFiles": 19,
+      "html": 49726,
+      "htmlRaw": 661165,
+      "requests": 35
+    },
+    {
+      "layer": 40,
+      "page": "account",
+      "js": 176621,
+      "jsRaw": 568186,
+      "jsFiles": 16,
+      "html": 4650,
+      "htmlRaw": 20988,
+      "requests": 29
+    },
+    {
+      "layer": 40,
+      "page": "pages-ssr",
+      "js": 126777,
+      "jsRaw": 387452,
+      "jsFiles": 15,
+      "html": 6768,
+      "htmlRaw": 40389,
+      "requests": 18
+    },
+    {
+      "layer": 41,
+      "page": "landing",
+      "js": 176860,
+      "jsRaw": 569103,
+      "jsFiles": 16,
+      "html": 8391,
+      "htmlRaw": 45998,
+      "requests": 39
+    },
+    {
+      "layer": 41,
+      "page": "listing",
+      "js": 178226,
+      "jsRaw": 571665,
+      "jsFiles": 18,
+      "html": 11518,
+      "htmlRaw": 129591,
+      "requests": 38
+    },
+    {
+      "layer": 41,
+      "page": "product-ssr",
+      "js": 178167,
+      "jsRaw": 571661,
+      "jsFiles": 19,
+      "html": 11326,
+      "htmlRaw": 76634,
+      "requests": 32
+    },
+    {
+      "layer": 41,
+      "page": "dashboard",
+      "js": 177493,
+      "jsRaw": 570009,
+      "jsFiles": 18,
+      "html": 8444,
+      "htmlRaw": 57767,
+      "requests": 33
+    },
+    {
+      "layer": 41,
+      "page": "admin-table",
+      "js": 178135,
+      "jsRaw": 571441,
+      "jsFiles": 19,
+      "html": 49729,
+      "htmlRaw": 661165,
+      "requests": 35
+    },
+    {
+      "layer": 41,
+      "page": "account",
+      "js": 176860,
+      "jsRaw": 569103,
+      "jsFiles": 16,
+      "html": 4649,
+      "htmlRaw": 20988,
+      "requests": 29
+    },
+    {
+      "layer": 41,
+      "page": "pages-ssr",
+      "js": 127018,
+      "jsRaw": 388369,
+      "jsFiles": 15,
+      "html": 6769,
+      "htmlRaw": 40389,
+      "requests": 18
+    },
+    {
+      "layer": 42,
+      "page": "landing",
+      "js": 176843,
+      "jsRaw": 569058,
+      "jsFiles": 16,
+      "html": 8392,
+      "htmlRaw": 45998,
+      "requests": 39
+    },
+    {
+      "layer": 42,
+      "page": "listing",
+      "js": 178209,
+      "jsRaw": 571620,
+      "jsFiles": 18,
+      "html": 11516,
+      "htmlRaw": 129591,
+      "requests": 38
+    },
+    {
+      "layer": 42,
+      "page": "product-ssr",
+      "js": 178150,
+      "jsRaw": 571616,
+      "jsFiles": 19,
+      "html": 11329,
+      "htmlRaw": 76634,
+      "requests": 32
+    },
+    {
+      "layer": 42,
+      "page": "dashboard",
+      "js": 177476,
+      "jsRaw": 569964,
+      "jsFiles": 18,
+      "html": 8445,
+      "htmlRaw": 57767,
+      "requests": 33
+    },
+    {
+      "layer": 42,
+      "page": "admin-table",
+      "js": 178118,
+      "jsRaw": 571396,
+      "jsFiles": 19,
+      "html": 49727,
+      "htmlRaw": 661165,
+      "requests": 35
+    },
+    {
+      "layer": 42,
+      "page": "account",
+      "js": 176843,
+      "jsRaw": 569058,
+      "jsFiles": 16,
+      "html": 4649,
+      "htmlRaw": 20988,
+      "requests": 29
+    },
+    {
+      "layer": 42,
+      "page": "pages-ssr",
+      "js": 126998,
+      "jsRaw": 388324,
+      "jsFiles": 15,
+      "html": 6770,
+      "htmlRaw": 40389,
+      "requests": 18
+    },
+    {
+      "layer": 43,
+      "page": "landing",
+      "js": 170059,
+      "jsRaw": 546016,
+      "jsFiles": 16,
+      "html": 8389,
+      "htmlRaw": 45998,
+      "requests": 39
+    },
+    {
+      "layer": 43,
+      "page": "listing",
+      "js": 171425,
+      "jsRaw": 548578,
+      "jsFiles": 18,
+      "html": 11511,
+      "htmlRaw": 129591,
+      "requests": 38
+    },
+    {
+      "layer": 43,
+      "page": "product-ssr",
+      "js": 171366,
+      "jsRaw": 548574,
+      "jsFiles": 19,
+      "html": 11325,
+      "htmlRaw": 76634,
+      "requests": 32
+    },
+    {
+      "layer": 43,
+      "page": "dashboard",
+      "js": 170692,
+      "jsRaw": 546922,
+      "jsFiles": 18,
+      "html": 8444,
+      "htmlRaw": 57767,
+      "requests": 33
+    },
+    {
+      "layer": 43,
+      "page": "admin-table",
+      "js": 171334,
+      "jsRaw": 548354,
+      "jsFiles": 19,
+      "html": 49725,
+      "htmlRaw": 661165,
+      "requests": 35
+    },
+    {
+      "layer": 43,
+      "page": "account",
+      "js": 170059,
+      "jsRaw": 546016,
+      "jsFiles": 16,
+      "html": 4649,
+      "htmlRaw": 20988,
+      "requests": 29
+    },
+    {
+      "layer": 43,
+      "page": "pages-ssr",
+      "js": 120216,
+      "jsRaw": 365282,
+      "jsFiles": 15,
+      "html": 6773,
+      "htmlRaw": 40389,
+      "requests": 18
+    }
+  ]
+}

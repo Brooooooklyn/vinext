@@ -1,0 +1,117 @@
+{
+  "vinext-workerd|today": [
+    {
+      "wallSeconds": 10.349,
+      "cpuSeconds": 14.459,
+      "serverMb": 4.78,
+      "serverGzipMb": 1.74,
+      "clientJsGzipKb": 218.1
+    },
+    {
+      "wallSeconds": 8.472,
+      "cpuSeconds": 15.054,
+      "serverMb": 4.78,
+      "serverGzipMb": 1.74,
+      "clientJsGzipKb": 218.1
+    },
+    {
+      "wallSeconds": 7.225,
+      "cpuSeconds": 13.051,
+      "serverMb": 4.78,
+      "serverGzipMb": 1.74,
+      "clientJsGzipKb": 218.1
+    }
+  ],
+  "vinext-node|today": [
+    {
+      "wallSeconds": 7.648,
+      "cpuSeconds": 13.317,
+      "serverMb": 71.42,
+      "serverGzipMb": 23.3,
+      "clientJsGzipKb": 218.1
+    },
+    {
+      "wallSeconds": 7.497,
+      "cpuSeconds": 13.284,
+      "serverMb": 71.42,
+      "serverGzipMb": 23.3,
+      "clientJsGzipKb": 218.1
+    },
+    {
+      "wallSeconds": 7.15,
+      "cpuSeconds": 12.605,
+      "serverMb": 71.42,
+      "serverGzipMb": 23.3,
+      "clientJsGzipKb": 218.1
+    }
+  ],
+  "vinext-workerd|fixed": [
+    {
+      "wallSeconds": 8.142,
+      "cpuSeconds": 14.423,
+      "serverMb": 4.79,
+      "serverGzipMb": 1.74,
+      "clientJsGzipKb": 212.5
+    },
+    {
+      "wallSeconds": 7.721,
+      "cpuSeconds": 13.886,
+      "serverMb": 4.79,
+      "serverGzipMb": 1.74,
+      "clientJsGzipKb": 212.5
+    },
+    {
+      "wallSeconds": 7.528,
+      "cpuSeconds": 13.766,
+      "serverMb": 4.79,
+      "serverGzipMb": 1.74,
+      "clientJsGzipKb": 212.5
+    }
+  ],
+  "vinext-node|fixed": [
+    {
+      "wallSeconds": 8.047,
+      "cpuSeconds": 13.754,
+      "serverMb": 71.48,
+      "serverGzipMb": 23.31,
+      "clientJsGzipKb": 212.5
+    },
+    {
+      "wallSeconds": 7.168,
+      "cpuSeconds": 12.702,
+      "serverMb": 71.48,
+      "serverGzipMb": 23.31,
+      "clientJsGzipKb": 212.5
+    },
+    {
+      "wallSeconds": 6.973,
+      "cpuSeconds": 12.3,
+      "serverMb": 71.48,
+      "serverGzipMb": 23.31,
+      "clientJsGzipKb": 212.5
+    }
+  ],
+  "next-node|next": [
+    {
+      "wallSeconds": 12.776,
+      "cpuSeconds": 20.967,
+      "serverMb": 58.62,
+      "serverGzipMb": 18.56,
+      "clientJsGzipKb": 328.2
+    },
+    {
+      "wallSeconds": 6.102,
+      "cpuSeconds": 19.447,
+      "serverMb": 58.62,
+      "serverGzipMb": 18.56,
+      "clientJsGzipKb": 328.2
+    },
+    {
+      "wallSeconds": 6.012,
+      "cpuSeconds": 18.861,
+      "serverMb": 58.62,
+      "serverGzipMb": 18.56,
+      "clientJsGzipKb": 328.2
+    }
+  ]
+}

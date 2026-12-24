@@ -1,0 +1,42 @@
+Listening on http://127.0.0.1:8600
+vinext-workerd admin-table: 88 requests, {"200":88}, sampled busy 96.01 ms/request
+ 24.3%  23308 us  (garbage collector) :0:0
+ 10.5%  10107 us  da static/framework~index~page~page~page~page~page~page~page~page~layout~page~not-found~page~page~page~actions-DzUunNFj.js:13:45
+  7.4%   7067 us  J ssr/index.js:2:10311
+  5.2%   5003 us  at ssr/index.js:1:50465
+  5.2%   4956 us  aa static/framework~index~page~page~page~page~page~page~page~page~layout~page~not-found~page~page~page~actions-DzUunNFj.js:10:2689
+  3.5%   3369 us  so static/framework~index~page~page~page~page~page~page~page~page~layout~page~not-found~page~page~page~actions-DzUunNFj.js:19:693
+  2.9%   2772 us  wn ssr/index.js:2:15611
+  2.3%   2243 us  l static/format-CGLs9KSo.js:1:479
+  2.3%   2230 us  (program) :0:0
+  2.3%   2171 us  pd ssr/index.js:34:28425
+  2.1%   2022 us  ot ssr/index.js:1:50523
+  2.0%   1939 us  (anonymous) :0:0
+  1.9%   1857 us  encode workerd:per-isolate/text-encoder:46:11
+  1.7%   1659 us  c ssr/index.js:72:52384
+  1.7%   1659 us  read :0:0
+  1.5%   1449 us  hu ssr/index.js:34:2973
+  1.4%   1359 us  vu ssr/index.js:34:11673
+  0.8%    801 us  Tu ssr/index.js:34:18596
+  0.8%    741 us  rr ssr/index.js:3:211
+  0.8%    737 us  sd ssr/index.js:34:23207
+  0.7%    699 us  a static/format-CGLs9KSo.js:1:397
+  0.7%    649 us  ft ssr/index.js:2:8117
+  0.6%    586 us  a static/framework~index~page~page~page~page~page~page~page~page~layout~page~not-found~page~page~page~route-DmXX5MVO.js:1:542
+  0.6%    584 us  r ssr/index.js:1:51828
+  0.5%    475 us  de static/framework~index~page~page~page~page~page~page~page~page~layout~page~not-found~page~page~page~actions-DzUunNFj.js:1:4403
+  0.5%    469 us  lo static/framework~index~page~page~page~page~page~page~page~page~layout~page~not-found~page~page~page~actions-DzUunNFj.js:19:1460
+  0.4%    418 us  il ssr/index.js:72:40670
+  0.4%    383 us  ae static/framework~index~page~page~page~page~page~page~page~page~layout~page~not-found~page~page~page~actions-DzUunNFj.js:1:3373
+  0.4%    380 us  (anonymous) static/unified-request-context-CvUeEXqr.js:1:1621
+  0.4%    372 us  (anonymous) static/page-BR-LD6UA.js:1:1082
+  0.3%    317 us  i static/StatusBadge-C1ISub0V.js:1:339
+  0.3%    279 us  enqueue :0:0
+  0.3%    275 us  yu ssr/index.js:34:15364
+  0.3%    242 us  decode :0:0
+  0.2%    239 us  pull ssr/index.js:73:4004
+  0.2%    239 us  G ssr/index.js:1:60349
+  0.2%    223 us  na static/framework~index~page~page~page~page~page~page~page~page~layout~page~not-found~page~page~page~actions-DzUunNFj.js:10:1412
+  0.2%    221 us  it ssr/index.js:1:48535
+  0.2%    220 us  di static/framework~index~page~page~page~page~page~page~page~page~layout~page~not-found~page~page~page~actions-DzUunNFj.js:10:813
+  0.2%    215 us  ar ssr/index.js:7:2738
