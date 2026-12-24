@@ -80,6 +80,10 @@ export function createWorkersTracingIntegration(
       const span = tracing.getActiveSpan?.();
       return span ? backendSpan(span) : undefined;
     },
+    isRecording() {
+      // A span that starts inside an untraced one isn't traced either.
+      return tracing.getActiveSpan?.()?.isTraced !== false;
+    },
     enterSpan(descriptor, callback) {
       return tracing.enterSpan(descriptor.name, (span) => {
         if (!span.isTraced) return callback(UNTRACED_SPAN);

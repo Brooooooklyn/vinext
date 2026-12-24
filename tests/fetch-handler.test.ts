@@ -282,6 +282,12 @@ describe("multi-stage Worker entry", () => {
     );
   });
 
+  it("lets the runtime relay bodies when the Worker exports vinext's own handler", () => {
+    expect(generateMultiStageWorkerEntry({ entry, nativeBodyRelay: "/server/relay.js" })).toBe(
+      `import handler from "${entry}";\nimport { withNativeBodyRelay } from "/server/relay.js";\nexport default withNativeBodyRelay(handler);\nexport * from "${entry}";\n`,
+    );
+  });
+
   it("exports a loader for the App Router's SSR bundle only with eager stages", () => {
     const stage = 'export * from "/server/stage.js";\n';
     const options = { entry: "/server/stage.js", hasAppDir: true };

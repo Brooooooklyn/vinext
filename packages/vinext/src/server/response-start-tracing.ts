@@ -28,6 +28,9 @@ function traceResponseStartStream(
   onSettled: () => void,
 ): ReadableStream<Uint8Array> {
   const runInTraceContext = frameworkTracer.captureActiveContext();
+  // Asked now: a span that has ended by the time the body is sent no longer
+  // says that it was traced.
+  const isRecording = frameworkTracer.isRecording();
   return observeStreamConsumption(stream, {
     onStart() {
       runInTraceContext(() =>
@@ -36,6 +39,7 @@ function traceResponseStartStream(
       onSettled();
     },
     onFlush: onSettled,
+    canRelayNatively: () => !isRecording,
   });
 }
 

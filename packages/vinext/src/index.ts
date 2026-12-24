@@ -1913,6 +1913,7 @@ const PAGES_RESPONSE_STAGE_ENTRY = resolveRuntimeEntryModule("pages-response-sta
 const NITRO_PUBLIC_FILES_ENTRY = resolveRuntimeEntryModule("nitro-public-files");
 const NITRO_PUBLIC_FILES_PLUGIN = resolveRuntimeEntryModule("nitro-public-files-plugin");
 const SRVX_MIDDLEWARE_ORIGIN_ENTRY = resolveRuntimeEntryModule("srvx-middleware-origin");
+const NATIVE_BODY_RELAY_ENTRY = resolveRuntimeEntryModule("native-body-relay");
 const WORKER_ROUTER_ENTRIES = new Set([
   resolveRuntimeEntryModule("app-router-entry"),
   resolveRuntimeEntryModule("pages-router-entry"),
@@ -6545,8 +6546,21 @@ export default function vinext(options: VinextOptions = {}): PluginOption[] {
         filter: { id: /virtual:vinext-/ },
         async handler(id) {
           if (id === RESOLVED_WORKER_ENTRY) {
+            // Only the handler that the Worker exports itself may relay bodies
+            // natively, so a custom worker that delegates to vinext, or a host
+            // whose entry isn't known, gets the plain handler.
+            const workerEntry =
+              hasAppDir && this.environment.mode === "build"
+                ? await this.resolve("virtual:cloudflare/user-entry")
+                : null;
+            const ownEntry = workerEntry && (await this.resolve("vinext/server/fetch-handler"));
+            const nativeBodyRelay =
+              ownEntry && ownEntry.id === workerEntry.id ? NATIVE_BODY_RELAY_ENTRY : undefined;
             if (selectedMultiStageOutput?.type === "multi-stage") {
-              return generateMultiStageWorkerEntry(selectedMultiStageOutput);
+              return generateMultiStageWorkerEntry({
+                ...selectedMultiStageOutput,
+                nativeBodyRelay,
+              });
             }
             const entry = hasAppDir
               ? "vinext/server/app-router-entry"
@@ -6570,6 +6584,13 @@ export default function vinext(options: VinextOptions = {}): PluginOption[] {
                 "    middlewareOrigin: resolveSrvxMiddlewareOrigin(request),",
                 "  });",
                 "} };",
+              ].join("\n");
+            }
+            if (nativeBodyRelay) {
+              return [
+                `import handler from ${JSON.stringify(entry)};`,
+                `import { withNativeBodyRelay } from ${JSON.stringify(nativeBodyRelay)};`,
+                "export default withNativeBodyRelay(handler);",
               ].join("\n");
             }
             return `export { default } from ${JSON.stringify(entry)};`;
