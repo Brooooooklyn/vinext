@@ -1,0 +1,29 @@
+/* StatusBadge, on the back-office pages and in the customer's order list. The pages import it. */
+.status {
+  display: inline-block;
+  padding: 0 0.55rem;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  line-height: 1.35rem;
+}
+
+.status-good {
+  background: var(--brand-tint);
+  color: var(--good);
+}
+
+.status-active {
+  background: #e2ebf6;
+  color: #1f4e85;
+}
+
+.status-waiting {
+  background: #f8edd3;
+  color: #6f4703;
+}
+
+.status-bad {
+  background: var(--accent-tint);
+  color: var(--bad);
+}

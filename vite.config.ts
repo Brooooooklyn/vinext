@@ -54,6 +54,9 @@ export default defineConfig({
       "tests/e2e/sentry-nextjs-16-static/fixture/**",
       "tests/fixtures/**",
       "tests/fixtures/ecosystem/**",
+      // Parts of apps whose dependencies benchmarks/business/harness/setup.mjs installs.
+      "benchmarks/business/app-src/**",
+      "benchmarks/business/targets/**",
       "examples/**",
       "packages/types/next/upstream/**",
     ],
