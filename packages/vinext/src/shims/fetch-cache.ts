@@ -31,6 +31,7 @@ import { encodeCacheTags } from "../utils/encode-cache-tag.js";
 import { sha256Hex } from "../utils/hash.js";
 import { traceAppFetch } from "../server/app-fetch-tracing.js";
 import type { FrameworkSpan } from "../server/framework-tracer.js";
+import { markNativeResponseBody } from "../server/native-body-relay.js";
 import {
   fallbackFetchCacheState as _fallbackState,
   fetchCacheAls as _als,
@@ -1499,6 +1500,7 @@ function createPatchedFetch(): typeof globalThis.fetch {
           "next.fetch.cache_reason": cacheReason,
         });
       }
+      if (cacheStatus === "skip") markNativeResponseBody(response);
       return response;
     };
     const fetchCacheMode = state.currentFetchCacheMode;

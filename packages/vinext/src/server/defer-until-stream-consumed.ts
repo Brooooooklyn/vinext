@@ -1,4 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { isNativeBody, registerNativeRelay } from "./native-body-relay.js";
+import type { StreamFailure as Failure } from "./native-body-relay.js";
 
 export type StreamConsumptionCallbacks = {
   /** Runs once when the consumer reads the first chunk. */
@@ -7,13 +9,18 @@ export type StreamConsumptionCallbacks = {
   onFlush?: () => void;
   onError?: (error: unknown) => void;
   onCancel?: (reason: unknown) => void;
+  /**
+   * Asked before the body is sent, when the runtime could relay it without
+   * JavaScript (see `native-body-relay.ts`). Return true if the layer can do
+   * without `onStart`, which then never runs. The other callbacks do. A layer
+   * that leaves this out keeps the wrapper.
+   */
+  canRelayNatively?: () => boolean;
 };
 
 type StreamConsumptionLayer = StreamConsumptionCallbacks & {
   runInCreationContext: <T>(callback: () => T) => T;
 };
-
-type Failure = { error: unknown };
 
 // Wrappers this module returned that nothing has read or cancelled yet, keyed
 // to the callbacks they run. Workers and Node keep a stream's identity through
@@ -237,5 +244,22 @@ export function observeStreamConsumption(
     { highWaterMark: 0 },
   );
   unreadWrappers.set(wrapped, layers);
+  if (isNativeBody(stream)) {
+    registerNativeRelay(wrapped, {
+      cancel: () => void cancelLayers(undefined, layers.length),
+      finish: (failure) => finish(failure),
+      takeSource() {
+        if (!unreadWrappers.has(wrapped) || wrapped.locked) return undefined;
+        const canRelay = layers.every((current) =>
+          current.runInCreationContext(() => current.canRelayNatively?.() ?? false),
+        );
+        if (!canRelay) return undefined;
+        unreadWrappers.delete(wrapped);
+        settled = true;
+        release();
+        return stream;
+      },
+    });
+  }
   return wrapped;
 }

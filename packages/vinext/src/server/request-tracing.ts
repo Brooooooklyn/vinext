@@ -1,5 +1,5 @@
 import { getOrCreateAls } from "vinext/shims/internal/als-registry";
-import { deferUntilStreamConsumed } from "./defer-until-stream-consumed.js";
+import { observeStreamConsumption } from "./defer-until-stream-consumed.js";
 import {
   isFullyBufferedBody,
   markFullyBufferedBody,
@@ -316,7 +316,11 @@ function wrapResponseBody(
   // including cf, WebSocket, and encodeBody. A plain init object would reset
   // encodeBody to "automatic" and could double-encode an already encoded body.
   return new Response(
-    deferUntilStreamConsumed(response.body!, onConsumed, onError),
+    observeStreamConsumption(response.body!, {
+      onFlush: onConsumed,
+      onError,
+      canRelayNatively: () => true,
+    }),
     response as ResponseInit,
   );
 }

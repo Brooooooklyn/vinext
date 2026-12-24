@@ -17,7 +17,7 @@ import {
   markFullyBufferedBody,
   preserveFullyBufferedBodyMetadata,
 } from "../server/fully-buffered-response.js";
-import { deferUntilStreamConsumed } from "../server/defer-until-stream-consumed.js";
+import { observeStreamConsumption } from "../server/defer-until-stream-consumed.js";
 
 import type {
   CacheState,
@@ -363,7 +363,10 @@ export function closeAfterResponseWithBody(
     return response;
   }
 
-  const body = deferUntilStreamConsumed(response.body, () => void closeAfterResponse(ctx));
+  const body = observeStreamConsumption(response.body, {
+    onFlush: () => void closeAfterResponse(ctx),
+    canRelayNatively: () => !requiresResponseCloseTracking(ctx),
+  });
   const wrapped = new Response(body, {
     status: response.status,
     statusText: response.statusText,

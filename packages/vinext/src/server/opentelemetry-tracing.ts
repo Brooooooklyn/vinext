@@ -62,6 +62,10 @@ export const openTelemetryTracingIntegration: FrameworkTracingIntegration = {
     return span ? backendSpan(span) : undefined;
   },
   id: "opentelemetry",
+  isRecording() {
+    const api = getOpenTelemetryApi();
+    return api ? isEnabled(api) : false;
+  },
   enterSpan<T>(
     descriptor: ResolvedFrameworkSpanDescriptor,
     callback: (span: FrameworkTracingBackendSpan) => T,
