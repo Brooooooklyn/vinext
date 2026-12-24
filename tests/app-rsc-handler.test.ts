@@ -3004,7 +3004,7 @@ describe("createAppRscHandler", () => {
 
     // Deploy warming skips a response labelled BYPASS, and takes a private one
     // without any cache status for a failed fill.
-    it("labels the response BYPASS", async () => {
+    it.each(["/docs/about", "/docs/missing"])("labels the response of %s BYPASS", async (path) => {
       const respond = async (stageResponse: Response, neverStored = true) => {
         const route = createPageRoute({ neverStored });
         const matchRoute = (pathname: string) =>
@@ -3014,7 +3014,7 @@ describe("createAppRscHandler", () => {
           matchRequestRoute: matchRoute,
           matchRoute,
         })(
-          new Request("https://example.test/docs/about"),
+          new Request(`https://example.test${path}`),
           null,
           false,
           vi.fn<DispatchAppWorkerResponseStage>(async () => stageResponse),
@@ -3032,7 +3032,9 @@ describe("createAppRscHandler", () => {
       expect(
         await respond(new Response("stage", { headers: { "X-Vinext-Cache": "DYNAMIC" } })),
       ).toEqual(["DYNAMIC", null]);
-      expect(await respond(new Response("stage"), false)).toEqual([null, null]);
+      if (path === "/docs/about") {
+        expect(await respond(new Response("stage"), false)).toEqual([null, null]);
+      }
     });
 
     it("keeps a page shared under a next.config public policy", async () => {
@@ -3047,23 +3049,33 @@ describe("createAppRscHandler", () => {
 
     // Only a shared dispatch takes a provider policy or cache tags off the
     // public response.
-    it("keeps a page shared when middleware sets a provider policy or tags", async () => {
-      useSplitPolicyAdapter();
-      const middleware = (name: string) => ({
-        default: () =>
-          new Response(null, { headers: { "x-middleware-next": "1", [name]: "max-age=60" } }),
-      });
+    it.each(["/docs/about", "/docs/missing"])(
+      "keeps %s shared when middleware sets a provider policy or tags",
+      async (path) => {
+        useSplitPolicyAdapter();
+        const middleware = (name: string) => ({
+          default: () =>
+            new Response(null, { headers: { "x-middleware-next": "1", [name]: "max-age=60" } }),
+        });
 
-      const [, , provider] = await dispatchAbout({
-        middlewareModule: middleware("CDN-Cache-Control"),
-      });
-      const [, , tagged] = await dispatchAbout({ middlewareModule: middleware("Cache-Tag") });
-      const [, , browser] = await dispatchAbout({ middlewareModule: middleware("Cache-Control") });
+        const [, , provider] = await dispatchAbout(
+          { middlewareModule: middleware("CDN-Cache-Control") },
+          { path },
+        );
+        const [, , tagged] = await dispatchAbout(
+          { middlewareModule: middleware("Cache-Tag") },
+          { path },
+        );
+        const [, , browser] = await dispatchAbout(
+          { middlewareModule: middleware("Cache-Control") },
+          { path },
+        );
 
-      expect(provider).toEqual({ cache: "shared" });
-      expect(tagged).toEqual({ cache: "shared" });
-      expect(browser).toEqual({ cache: "bypass" });
-    });
+        expect(provider).toEqual({ cache: "shared" });
+        expect(tagged).toEqual({ cache: "shared" });
+        expect(browser).toEqual({ cache: "bypass" });
+      },
+    );
 
     it("keeps an intercepted render shared, whose tree isn't the matched route's", async () => {
       const feedRoute = createPageRoute({
@@ -3100,6 +3112,13 @@ describe("createAppRscHandler", () => {
         );
         expect(options).toEqual({ cache: "shared" });
       }
+    });
+
+    it("dispatches an unmatched URL's 404 past the cache", async () => {
+      const [, props, options] = await dispatchAbout({}, { path: "/docs/missing" });
+
+      expect(props).toMatchObject({ kind: "app-not-found" });
+      expect(options).toEqual({ cache: "bypass" });
     });
   });
 
