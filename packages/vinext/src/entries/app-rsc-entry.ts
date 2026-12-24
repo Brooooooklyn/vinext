@@ -12,7 +12,10 @@ import { buildAppRscManifestCode } from "./app-rsc-manifest.js";
 import { resolveEntryPath } from "./runtime-entry-module.js";
 import { VIRTUAL_USE_CACHE_MEMORY_SIZE } from "./use-cache-memory-size-module.js";
 import { toSlash } from "pathslash";
-import { classifyAppPageRouteStaticEligibility } from "../build/app-page-static-eligibility.js";
+import {
+  classifyAppPageRouteStaticEligibility,
+  isAppPageRouteNeverStored,
+} from "../build/app-page-static-eligibility.js";
 import {
   DRAFT_MODE_SECRET_REFERENCE,
   PRERENDER_SECRET_REFERENCE,
@@ -417,7 +420,10 @@ function layoutTreeForcesDynamic(route: AppRoute, forcesDynamic: ForcesDynamic):
   ].some(forcesDynamic);
 }
 
-function buildAppRequestRouteMetadata(routes: AppRoute[]): unknown[] {
+function buildAppRequestRouteMetadata(
+  routes: AppRoute[],
+  config: AppRouterConfig | undefined,
+): unknown[] {
   const readSource = createSegmentSourceReader();
   const forcesDynamic = createForcesDynamicReader(readSource);
   // The request stage never loads a Route Handler module. Next.js reads its
@@ -427,6 +433,13 @@ function buildAppRequestRouteMetadata(routes: AppRoute[]): unknown[] {
     const source = readSource(filePath);
     const runtime = source === null ? null : extractExportConstString(source, "runtime");
     return runtime ? { runtime } : true;
+  };
+  // A cacheComponents build can store any route.
+  const isNeverStored = (route: AppRoute): boolean => {
+    if (config?.cacheComponents) return false;
+    // A Route Handler's response can declare a policy that stores it.
+    if (route.routePath) return false;
+    return isAppPageRouteNeverStored(route, config?.readMdxEsm ?? null);
   };
 
   return routes.map((route) => ({
@@ -440,6 +453,7 @@ function buildAppRequestRouteMetadata(routes: AppRoute[]): unknown[] {
     // renders from the concrete source route, under that route's layouts and
     // slots.
     layoutTreeForceDynamic: layoutTreeForcesDynamic(route, forcesDynamic),
+    neverStored: isNeverStored(route),
     ids: route.ids ?? null,
     pattern: route.pattern,
     patternParts: route.patternParts,
@@ -567,7 +581,7 @@ export function generateAppRequestRscEntry(
   const bp = basePath ?? "";
   const ts = trailingSlash ?? false;
   const hasPagesDir = config?.hasPagesDir ?? false;
-  const requestRoutes = buildAppRequestRouteMetadata(routes);
+  const requestRoutes = buildAppRequestRouteMetadata(routes, config);
   const metadataRouteMatchers = (metadataRoutes ?? []).map((route) => ({
     isDynamic: route.isDynamic,
     patternParts:

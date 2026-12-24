@@ -154,7 +154,7 @@ function staticLiteral(node: ESTree.Node | null | undefined): StaticLiteral | nu
  * entries count: the parser sets `directive` on those, and not on a string
  * wrapped in parentheses, which is an ordinary expression statement.
  */
-function hasUseClientDirective(program: ESTree.Program): boolean {
+export function hasUseClientDirective(program: ESTree.Program): boolean {
   for (const statement of program.body) {
     if (statement.type !== "ExpressionStatement" || typeof statement.directive !== "string") {
       return false;
