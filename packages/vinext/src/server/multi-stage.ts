@@ -269,4 +269,9 @@ export type VinextResponseStageModule<Env = unknown, Context = unknown> = {
     context: Context,
     dispatchRequestStage: VinextRequestStageTransport,
   ) => Promise<void>;
+  /**
+   * Load the App Router's SSR bundle ahead of a render that writes HTML.
+   * Only exported when the output sets `eagerStages`.
+   */
+  preloadRenderer?: () => Promise<unknown>;
 };

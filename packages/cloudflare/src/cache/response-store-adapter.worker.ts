@@ -658,6 +658,98 @@ function storedForRequest(
     : stored;
 }
 
+/**
+ * How long a page lookup waits before the modules its render would need load
+ * beside it. In warm isolates on Workers, hits took 5-11 ms and misses of a new
+ * URL 86-183 ms (p25-p90), so this keeps most hits from paying for a renderer
+ * they won't use. Lookups in a cold isolate weren't measured separately.
+ */
+const RENDER_PRELOAD_DELAY_MS = 15;
+
+/**
+ * How long the SSR bundle waits once the response stage has evaluated, so that
+ * a lookup answered meanwhile is delivered first and its hit cancels the load.
+ * In a built Worker on a local workerd, 1 ms was too short and 5 ms enough.
+ */
+const LOOKUP_ANSWER_GAP_MS = 5;
+
+/** Whether this isolate has already loaded the modules that every page render shares. */
+let renderModulesLoaded = false;
+
+/**
+ * Whether a dispatch is known to run the SSR bundle, which also holds a hybrid
+ * app's Pages Router. An RSC miss that can be stored renders its document too,
+ * but only the render finds that out.
+ */
+function rendersWithSsrBundle(responseStageProps: unknown): boolean {
+  if (!isUnknownRecord(responseStageProps)) return false;
+  const { isRscRequest, kind } = responseStageProps;
+  return (
+    kind === "hybrid-pages" ||
+    ((kind === "app-page" || kind === "app-not-found") && isRscRequest === false)
+  );
+}
+
+/**
+ * Load the response stage and, for a render that needs it, the SSR bundle after
+ * `delayMs`, so that they evaluate while the request waits for I/O. Returns a
+ * function that cancels what hasn't started; `cancelGapMs` is the time it gets
+ * between the two.
+ *
+ * Requests share only a flag, never a promise: workerd ties a promise to the
+ * request that created it. Each request calls `import()` itself, and the module
+ * registry evaluates a module once.
+ */
+function preloadRenderModules(
+  responseStageProps: unknown,
+  delayMs: number,
+  cancelGapMs = 0,
+): () => void {
+  if (renderModulesLoaded) return () => {};
+  let canceled = false;
+  const load = async () => {
+    const { preloadRenderer } = await loadVinextResponseStage();
+    if (preloadRenderer) {
+      if (!rendersWithSsrBundle(responseStageProps)) return;
+      // Evaluating a module blocks the isolate, so a lookup that was answered
+      // meanwhile goes first: its hit cancels the larger half. Workers' clock
+      // stands still while a module evaluates, so even the gap's timer can be
+      // due at once. A timer before it makes sure of a second event loop turn,
+      // which delivers the answer.
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      if (cancelGapMs > 0) {
+        await new Promise<void>((resolve) => setTimeout(resolve, cancelGapMs));
+      }
+      if (canceled) return;
+      await preloadRenderer();
+    }
+    renderModulesLoaded = true;
+  };
+  const timer = setTimeout(() => {
+    // The render imports the same modules and reports a failure to load them.
+    void load().catch(() => {});
+  }, delayMs);
+  return () => {
+    canceled = true;
+    clearTimeout(timer);
+  };
+}
+
+/** Look up a page while the modules that a miss would render with load beside it. */
+async function readStoredResponseWithPreload(
+  key: Request,
+  responseStageProps: unknown,
+): Promise<Response | null> {
+  const cancelPreload = preloadRenderModules(
+    responseStageProps,
+    RENDER_PRELOAD_DELAY_MS,
+    LOOKUP_ANSWER_GAP_MS,
+  );
+  const stored = await readStoredResponse(key);
+  if (stored) cancelPreload();
+  return stored;
+}
+
 async function readStoredResponse(key: Request): Promise<Response | null> {
   try {
     const response = await responseStore.fetch(key);
@@ -838,6 +930,11 @@ const handler = {
         options.cache === "bypass" ||
         (stageRequest.method !== "GET" && stageRequest.method !== "HEAD")
       ) {
+        // The timer fires when the render first waits: for its own I/O, or for
+        // an `import()` in workerd's legacy module registry.
+        if (process.env.__VINEXT_EAGER_STAGES && rendersWithSsrBundle(props)) {
+          preloadRenderModules(props, 0);
+        }
         return publicResponse(
           await invokeResponseStage(stageRequest, props, env, ctx, { cache: "bypass" }),
           "BYPASS",
@@ -869,11 +966,18 @@ const handler = {
       const invocation = prepareInvocation(identityRequest, identityProps);
       const key = await cacheRequest(invocation);
       const policyOnlyRoute = options.storedByPolicyOnlyRoute;
+      let stored: Response | null = null;
       // A warm-up has to know what is stored.
-      const stored =
-        !isWarmup && isLookupExpectedToMiss(key.url, policyOnlyRoute)
-          ? null
+      if (!isWarmup && isLookupExpectedToMiss(key.url, policyOnlyRoute)) {
+        // As for a bypass: the render is certain, so nothing is worth waiting for.
+        if (process.env.__VINEXT_EAGER_STAGES && rendersWithSsrBundle(props)) {
+          preloadRenderModules(props, 0);
+        }
+      } else {
+        stored = process.env.__VINEXT_EAGER_STAGES
+          ? await readStoredResponseWithPreload(key, props)
           : await readStoredResponse(key);
+      }
       if (stored) {
         rememberStored(key.url, policyOnlyRoute);
         if (!rscKey) {
