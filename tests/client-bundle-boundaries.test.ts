@@ -6,12 +6,14 @@
  * read the chunk graph.
  */
 import fs from "node:fs/promises";
+import type { Server } from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { createBuilder, type Rolldown } from "vite";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import vinext from "../packages/vinext/src/index.js";
 import type { NextConfig } from "../packages/vinext/src/config/next-config.js";
+import { startProdServer } from "../packages/vinext/src/server/prod-server.js";
 
 const ROOT_NODE_MODULES = path.resolve(import.meta.dirname, "../node_modules");
 const VINEXT_SRC = `${path.resolve(import.meta.dirname, "../packages/vinext/src")}${path.sep}`;
@@ -52,6 +54,11 @@ export default function Legacy() {
 }`,
   "pages/hooks.tsx": `import { usePathname } from "next/navigation";
 export default function Hooks() { return <p>{usePathname()}</p>; }`,
+  "pages/product.tsx": `export function getServerSideProps({ query }: any) {
+  if (query.fail) throw new Error("no database");
+  return query.gone ? { notFound: true } : { props: {} };
+}
+export default function Product() { return <p>product</p>; }`,
 };
 
 /** The rendered part of one vinext module, keyed by its path in packages/vinext/src. */
@@ -107,6 +114,11 @@ class ClientBundle {
     };
     for (const entry of entries) visit(entry);
     return [...reached];
+  }
+
+  /** The files the browser needs to run these chunks. */
+  filesLoadedWith(...entries: Rolldown.OutputChunk[]): string[] {
+    return this.#withStaticImports(entries).map((chunk) => chunk.fileName);
   }
 
   /** The vinext modules that load with these chunks, through static imports. */
@@ -261,6 +273,66 @@ describe.each([
       const owner = bundle.loadedWith(bundle.chunkOf(REWRITE_AWARE_OWNER));
       expect(owner).toContain("config/config-matchers");
       expect(owner).not.toContain("shims/router");
+    }
+  });
+});
+
+describe.each([
+  { name: "an App and Pages Router app", files: FIXTURE_FILES, extraUrls: [] },
+  {
+    // No _app either, so the error page is the only module its documents name.
+    name: "a Pages Router app",
+    files: Object.fromEntries(
+      Object.entries(FIXTURE_FILES).filter(
+        ([file]) => !file.startsWith("app/") && file !== "pages/_app.tsx",
+      ),
+    ),
+    extraUrls: ["/no-such-page"],
+  },
+])("built-in error page of $name", ({ files, extraUrls }) => {
+  let root = "";
+  let bundle: ClientBundle;
+  let server: Server | undefined;
+  let origin = "";
+
+  beforeAll(async () => {
+    root = await createFixture(files);
+    bundle = await buildClient(root, {});
+    const started = await startProdServer({
+      port: 0,
+      host: "127.0.0.1",
+      outDir: path.join(root, "dist"),
+      noCompression: true,
+    });
+    server = started.server;
+    origin = `http://127.0.0.1:${started.port}`;
+  }, 120_000);
+
+  afterAll(async () => {
+    await new Promise<void>((resolve) => (server ? server.close(() => resolve()) : resolve()));
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 3 });
+  });
+
+  it("names every chunk it hydrates with in the HTML, and no other", async () => {
+    const chunks = [
+      bundle.chunkOf(/virtual:vinext-client-entry$/),
+      bundle.chunkOf("shims/error"),
+      ...("pages/_app.tsx" in files ? [bundle.chunkOf(/\/pages\/_app\.tsx$/)] : []),
+    ];
+    // Otherwise the browser finds the page's chunks only once the client entry
+    // has run and imports the page: one more round trip before hydration.
+    const expected = bundle.filesLoadedWith(...chunks).sort();
+
+    for (const url of ["/product?gone=1", "/product?fail=1", ...extraUrls]) {
+      const response = await fetch(origin + url);
+      const html = await response.text();
+      expect(response.status, url).toBe(url === "/product?fail=1" ? 500 : 404);
+      expect(html, url).toContain("next-error-h1");
+      const preloaded = Array.from(
+        html.matchAll(/<link rel="modulepreload" href="\/([^"]+)"/g),
+        (match) => match[1],
+      );
+      expect(preloaded.sort(), url).toEqual(expected);
     }
   });
 });

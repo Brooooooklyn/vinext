@@ -126,3 +126,12 @@ export function isSharedClientChunkName(name: string | undefined): boolean {
  * matching any module id.
  */
 export const SSR_MANIFEST_SHARED_CHUNKS_KEY = "\0vinext:shared-chunks";
+
+/**
+ * Reserved `ssr-manifest.json` key listing the chunks of the built-in error
+ * page, `next/error`. The Pages server entry uses it as that page's file path,
+ * so its documents name their chunks like those of any other page. The module's
+ * own path can't be the key: an installed vinext is in `node_modules`, whose
+ * modules the manifest leaves out.
+ */
+export const SSR_MANIFEST_ERROR_PAGE_KEY = "\0vinext:error-page";

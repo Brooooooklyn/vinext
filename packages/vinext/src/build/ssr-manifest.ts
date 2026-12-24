@@ -4,6 +4,7 @@ import {
   collapseDuplicateBase,
   isSharedClientChunkName,
   manifestFileWithBase,
+  SSR_MANIFEST_ERROR_PAGE_KEY,
   SSR_MANIFEST_SHARED_CHUNKS_KEY,
 } from "../utils/manifest-paths.js";
 
@@ -115,6 +116,7 @@ export function augmentSsrManifestFromBundle(
   bundle: Record<string, BundleBackfillChunk | { type: string }>,
   root: string,
   base = "/",
+  errorPageModuleId?: string,
 ): Record<string, string[]> {
   const nextManifest = {} as Record<string, Set<string>>;
   const sharedChunkFiles = new Set<string>();
@@ -177,6 +179,9 @@ export function augmentSsrManifestFromBundle(
     }
 
     for (const moduleId of Object.keys(chunk.modules ?? {})) {
+      if (errorPageModuleId !== undefined && toSlash(moduleId) === errorPageModuleId) {
+        nextManifest[SSR_MANIFEST_ERROR_PAGE_KEY] = files;
+      }
       const key = normalizeManifestModuleId(moduleId, root);
       if (key.startsWith("node_modules/") || key.includes("/node_modules/")) continue;
       if (key.startsWith("\0")) continue;
