@@ -822,11 +822,11 @@ function prefetchUrl(
           // `packages/next/src/shared/lib/router/router.ts:2525`; the Next.js
           // deploy test reads `window.next.router.components[<path>]` to
           // assert prefetch detection. See issue #1526.
-          await markAppRouteDetectedOnPrefetch(fullHref, __basePath);
+          if (await markAppRouteDetectedOnPrefetch(fullHref, __basePath)) return;
 
           // Legacy fallback: hint the browser to preload the HTML document.
-          // Used in dev (no loader map populated) and for routes not in the
-          // client loader map.
+          // Used in dev (no loader map populated) and for routes that neither
+          // router knows.
           const link = document.createElement("link");
           link.rel = "prefetch";
           link.href = fullHref;

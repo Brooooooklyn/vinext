@@ -131,6 +131,25 @@ describe("Pages Router records app routes as detected on prefetch", () => {
     expect(Router.components["/dashboard"]).toEqual({ __appRouter: true });
   });
 
+  // Next.js returns right after the mark: packages/next/src/shared/lib/router/router.ts, `prefetch`.
+  it("doesn't have the server render a prefetched App Router target", async () => {
+    installFakeBrowserGlobals([
+      { canPrefetchLoadingShell: false, patternParts: ["dashboard"], isDynamic: false },
+    ]);
+    const appendChild = vi.fn();
+    (globalThis as unknown as { document: { head: unknown } }).document.head = { appendChild };
+
+    const routerModule = await import("../packages/vinext/src/shims/router.js");
+    const Router = routerModule.default;
+
+    await Router.prefetch("/dashboard");
+    expect(appendChild).not.toHaveBeenCalled();
+
+    // A path that neither router knows still gets the document hint.
+    await Router.prefetch("/unknown");
+    expect(appendChild).toHaveBeenCalledTimes(1);
+  });
+
   it("marks App Router targets without the rewrite-aware module when there are no rewrites", async () => {
     vi.stubEnv("__VINEXT_HAS_CLIENT_REWRITES", "false");
     const loadRewriteAwareOwner = vi.fn(() => ({}));
