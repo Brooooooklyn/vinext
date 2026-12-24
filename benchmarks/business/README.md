@@ -26,6 +26,10 @@ downloads) and `variant.mjs` (the same app with another checkout of vinext).
 To compare a change, build it with `variant.mjs`, record its requests with `BIZBENCH_TARGETS_DIR=<variant> node
 harness/capture.mjs --targets=vinext-workerd`, and list the variants in a file for `ab.mjs`, which takes turns between them.
 
+To see where CPU time goes: `profile.mjs` (JavaScript CPU profile of one scenario, for Node.js and workerd alike), `nativeprofile.mjs`
+(the same with Linux `perf`: C++, V8 and the kernel too; needs root and `linux-tools-generic`) and `v8-flags.mjs` (workerd with other V8
+flags).
+
 | Target           | What runs                                                                              |
 | ---------------- | -------------------------------------------------------------------------------------- |
 | `vinext-workerd` | `workerd serve`, one isolate with the 128 MB limit of Workers, never `--multithreaded` |
