@@ -16,6 +16,7 @@ import { pagesNoFallbackHeaderValue } from "./pages-no-fallback.js";
 import { isNextDataJsonResponse } from "./pages-data-route.js";
 import { resetFrameworkRequestRoute } from "./request-tracing.js";
 import { hasPrerenderNotFoundMarker } from "./prerender-not-found.js";
+import { preserveFullyBufferedBodyMetadata } from "./fully-buffered-response.js";
 import { mergeHeaders } from "./worker-utils.js";
 import { stripBasePath } from "../utils/base-path.js";
 import { isWebSocketUpgradeResponse } from "./websocket-upgrade-response.js";
@@ -453,9 +454,12 @@ function applyDraftModeCookie(
   if (!draftCookie) return response;
   const headers = new Headers(response.headers);
   headers.append("Set-Cookie", draftCookie);
-  return new Response(response.body, {
-    status: response.status,
-    statusText: response.statusText,
-    headers,
-  });
+  return preserveFullyBufferedBodyMetadata(
+    response,
+    new Response(response.body, {
+      status: response.status,
+      statusText: response.statusText,
+      headers,
+    }),
+  );
 }
