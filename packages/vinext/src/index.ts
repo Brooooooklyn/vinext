@@ -145,6 +145,7 @@ import {
   createRscFizzOptimizeDepsPlugin,
   createRscFizzResolvePlugin,
 } from "./plugins/rsc-react-dom-server.js";
+import { createReactFizzWriterPlugin } from "./plugins/react-fizz-writer.js";
 import {
   normalizePathnameForRouteMatch,
   normalizePathnameForRouteMatchStrict,
@@ -6913,6 +6914,8 @@ export const loadServerActionClient = ${
     // Fizz renderer, as in Next.js. See plugins/rsc-react-dom-server.ts.
     createRscFizzResolvePlugin(reactDomBuild),
     createRscFizzDevPlugin(),
+    // Encodes HTML once per 16 KB on Workers. See plugins/react-fizz-writer.ts.
+    createReactFizzWriterPlugin(),
     {
       // On Node, `react-dom/server` resolves to React's Node Fizz build, which
       // schedules its work with setImmediate. plugin-rsc imports the edge build
