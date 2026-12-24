@@ -97,6 +97,15 @@ class ClientBundle {
     return [...this.#chunks.values()].flatMap((chunk) => this.#vinextModules(chunk));
   }
 
+  /** The npm packages the build puts in any client chunk. */
+  packages(): string[] {
+    const ids = [...this.#chunks.values()].flatMap((chunk) => chunk.moduleIds);
+    const names = ids.flatMap(
+      (id) => /.*[\\/]node_modules[\\/]((?:@[^\\/]+[\\/])?[^\\/]+)/.exec(id)?.[1] ?? [],
+    );
+    return [...new Set(names.map((name) => name.split(path.sep).join("/")))];
+  }
+
   /** The chunk a module ends up in. */
   chunkOf(matches: string | RegExp): Rolldown.OutputChunk {
     const chunks = [...this.#chunks.values()].filter((chunk) =>
@@ -296,6 +305,17 @@ describe.each([
     expect(link.dynamicImports).toContain(
       bundle.chunkOf("shims/internal/link-app-runtime").fileName,
     );
+  });
+
+  // ipaddr.js parses every form of an address. The browser's URL parser has
+  // done that already, so next/image has a smaller check for the browser.
+  it("loads next/image without ipaddr.js", () => {
+    expect(bundle.loadedWith(bundle.chunkOf("shims/image"))).toContain(
+      "shims/image-private-ip.browser",
+    );
+    expect(bundle.packages()).toContain("react");
+    expect(bundle.packages()).not.toContain("ipaddr.js");
+    expect(bundle.all().map(({ module }) => module)).not.toContain("shims/image-private-ip");
   });
 
   it("loads the config matchers only for config rewrites, and never with a page", () => {
