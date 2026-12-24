@@ -9,6 +9,7 @@
  * Ported from Next.js: test/e2e/app-dir/error-boundary/error-boundary.test.ts
  * https://github.com/vercel/next.js/blob/canary/test/e2e/app-dir/error-boundary/error-boundary.test.ts
  */
+import path from "node:path";
 import { describe, it, expect, beforeAll, vi } from "vite-plus/test";
 import React from "react";
 
@@ -750,6 +751,53 @@ describe("UnauthorizedBoundary digest classification", () => {
     expect(UnauthorizedBoundaryInnerClass).not.toBeNull();
     expect(() => UnauthorizedBoundaryInnerClass?.getDerivedStateFromError(e)).toThrow(e);
   });
+});
+
+// The route wiring takes the built-in 403 and 401 pages from the boundaries'
+// client module, so a payload names them instead of repeating their markup.
+describe("built-in access pages", () => {
+  it.each([
+    { exportName: "DefaultForbidden", text: "403: This page could not be accessed." },
+    { exportName: "DefaultUnauthorized", text: "401: You're not authorized to access this page." },
+  ])("exports $exportName from the boundaries' client module", async ({ exportName, text }) => {
+    const { renderToStaticMarkup } = await import("react-dom/server");
+    const mod = await import("../packages/vinext/src/shims/error-boundary.js");
+    const BuiltInPage = Reflect.get(mod, exportName) as React.ComponentType;
+
+    const html = renderToStaticMarkup(React.createElement(BuiltInPage));
+
+    expect(html.replaceAll("&#x27;", "'")).toContain(`<title>${text}</title>`);
+  });
+
+  // Apps run the packed build, where a re-export of the built-in pages would
+  // link the route wiring to their own, server modules. Tests of the source
+  // can't tell: Vite keeps the import of the client module.
+  it("reach the route wiring through the client module in the packed build", async () => {
+    const { build } = await import("vite-plus/pack");
+    const { default: packageConfig } = await import("../packages/vinext/vite.config.js");
+    const packConfig = packageConfig.pack;
+    if (!packConfig || Array.isArray(packConfig)) throw new Error("Expected one pack config");
+    const { bundles } = await build({
+      ...packConfig,
+      clean: false,
+      config: false,
+      copy: [],
+      cwd: path.resolve(import.meta.dirname, "../packages/vinext"),
+      dts: false,
+      entry: ["src/server/app-page-route-wiring.tsx"],
+      logLevel: "silent",
+      write: false,
+    });
+    const wiring = bundles
+      .flatMap(({ chunks }) => chunks)
+      .find(({ fileName }) => fileName === "app-page-route-wiring.js");
+
+    expect(wiring).toHaveProperty("imports");
+    const imports: unknown = wiring && Reflect.get(wiring, "imports");
+    expect(imports).toContain("shims/error-boundary.js");
+    expect(imports).not.toContain("shims/default-forbidden.js");
+    expect(imports).not.toContain("shims/default-unauthorized.js");
+  }, 60_000);
 });
 
 // Next.js's HTTPAccessFallbackErrorBoundary clears on any visible pathname

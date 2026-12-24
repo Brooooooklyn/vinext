@@ -99,6 +99,14 @@ test.describe("built-in forbidden and unauthorized pages", () => {
     });
   }
 
+  test("leaves the built-in pages out of a page that renders neither", async ({ request }) => {
+    const response = await request.get(`${BASE}/builtin-access`);
+    expect(response.status()).toBe(200);
+    const html = await response.text();
+    expect(html).not.toContain(FORBIDDEN.message);
+    expect(html).not.toContain(UNAUTHORIZED.message);
+  });
+
   test("renders the group page for an allowed id", async ({ page }) => {
     const response = await page.goto(`${BASE}/group-dynamic/123`);
     expect(response?.status()).toBe(200);

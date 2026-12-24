@@ -56,6 +56,23 @@ describe("App Router production Flight framing", () => {
     removeIsolatedFixtureSync(fixtureDir);
   });
 
+  it("names the built-in 401 and 403 pages instead of carrying their markup", async () => {
+    // The app has no forbidden or unauthorized file, so the built-in pages are
+    // the root fallbacks of every route.
+    const flightResponse = await fetchRsc(baseUrl, "/");
+    expect(flightResponse.status).toBe(200);
+    const flight = await flightResponse.text();
+    expect(flight).toContain('"DefaultForbidden"');
+    expect(flight).toContain('"DefaultUnauthorized"');
+
+    const response = await fetch(new URL("/", baseUrl));
+    expect(response.status).toBe(200);
+    for (const payload of [flight, await response.text()]) {
+      expect(payload).not.toContain("This page could not be accessed.");
+      expect(payload).not.toContain("You're not authorized to access this page.");
+    }
+  });
+
   it("keeps long user text that resembles preload hints inert", async () => {
     const length = 1_100;
     const firstMarker = `FIRST-${"a".repeat(length - 6)}`;

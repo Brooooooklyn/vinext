@@ -208,8 +208,11 @@ const APP_ROUTER_RUNTIME = [
   "server/app-rsc-cache-busting",
   "server/navigation-planner",
   "shims/app-router-navigation",
+  "shims/default-forbidden",
   "shims/default-global-error",
+  "shims/default-unauthorized",
   "shims/error-boundary",
+  "shims/http-access-error-fallback",
   "shims/slot",
 ];
 
