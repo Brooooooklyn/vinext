@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
   createResponseStartSpanDescriptor,
+  traceBufferedResponseStart,
   traceCachedResponseStart,
   traceResponseStart,
   traceResponseStartWithCompletion,
@@ -130,6 +131,31 @@ describe("response start tracing", () => {
       expect.objectContaining({ type: "NextNodeServer.startResponse" }),
     );
     expect(new TextDecoder().decode((await reader.read()).value)).toBe("body");
+  });
+
+  it("records the start of a fully buffered response without wrapping its body", async () => {
+    recordedSpans.length = 0;
+    const original = markFullyBufferedBody(new Response("cached page"));
+    const body = original.body;
+    const response = frameworkTracer.trace({ name: "GET", type: "BaseServer.handleRequest" }, () =>
+      traceBufferedResponseStart(original, "GET"),
+    );
+
+    expect(response).toBe(original);
+    expect(response.body).toBe(body);
+    await expect(response.text()).resolves.toBe("cached page");
+    expect(recordedSpans.map(({ type, parentType }) => ({ type, parentType }))).toEqual([
+      { type: "BaseServer.handleRequest", parentType: undefined },
+      { type: "NextNodeServer.startResponse", parentType: "BaseServer.handleRequest" },
+    ]);
+  });
+
+  it("records no response start for a fully buffered response to a HEAD request", () => {
+    recordedSpans.length = 0;
+    const original = markFullyBufferedBody(new Response("cached page"));
+
+    expect(traceBufferedResponseStart(original, "HEAD")).toBe(original);
+    expect(recordedSpans).toEqual([]);
   });
 
   it.each(["HIT", "STALE", "REVALIDATED", "UPDATING"])(

@@ -40,6 +40,7 @@ import {
   renderClientTraceMetadataTags,
 } from "../packages/vinext/src/server/client-trace-metadata.js";
 import { markFrameworkLinkHeaders } from "../packages/vinext/src/server/app-response-header-provenance.js";
+import { isFullyBufferedBody } from "../packages/vinext/src/server/fully-buffered-response.js";
 import { finalizeAppRscResponse } from "../packages/vinext/src/server/app-rsc-response-finalizer.js";
 import { buildAppPageRscResponse } from "../packages/vinext/src/server/app-page-response.js";
 import {
@@ -164,6 +165,34 @@ describe("app page cache helpers", () => {
     expect(rscResponse?.headers.get(VINEXT_RSC_COMPATIBILITY_ID_HEADER)).toBe("compat-a");
     expect(rscResponse?.headers.get("x-nextjs-cache")).toBe("STALE");
     expect(await rscResponse?.arrayBuffer()).toEqual(rscData);
+  });
+
+  it.each(["HIT", "STALE"] as const)(
+    "marks a %s response as fully buffered, so nothing wraps its stored body",
+    (cacheState) => {
+      const cachedValue = buildCachedAppPageValue(
+        "<h1>cached</h1>",
+        new TextEncoder().encode("flight").buffer,
+      );
+      for (const isRscRequest of [false, true]) {
+        const response = buildAppPageCachedResponse(cachedValue, {
+          cacheState,
+          isRscRequest,
+          revalidateSeconds: 60,
+        });
+        expect(response && isFullyBufferedBody(response)).toBe(true);
+      }
+    },
+  );
+
+  it("leaves a stored redirect's empty document unmarked", () => {
+    // It writes no chunk, so its response start must not be traced up front.
+    const response = buildAppPageCachedResponse(
+      { ...buildCachedAppPageValue(""), headers: { location: "/target" }, status: 307 },
+      { cacheState: "HIT", isRscRequest: false, revalidateSeconds: 60 },
+    );
+    expect(response?.status).toBe(307);
+    expect(response && isFullyBufferedBody(response)).toBe(false);
   });
 
   it("replays the entry's client stale time on cache hits", async () => {

@@ -1,12 +1,12 @@
 /**
  * Metadata file convention responses (robots(), sitemap(), manifest(),
- * static icons) serialize their body to a string or byte array with no
- * producer left, so `closeAfterResponseWithBody()` marks them
- * (`markFullyBufferedBody`) and skips the close-tracking wrap when no
- * `after()` work is pending — letting the runtime send an accurate
- * `Content-Length` instead of chunked transfer encoding. Hand-written Route
- * Handler responses are not marked, since they may be `new Response(stream)`
- * still producing, and keep close tracking.
+ * static icons) serialize their body to a string or byte array, and App pages
+ * read from the cache are stored whole. With no producer left, they are marked
+ * (`markFullyBufferedBody`) and `closeAfterResponseWithBody()` skips the
+ * close-tracking wrap when no `after()` work is pending — letting the runtime
+ * send an accurate `Content-Length` instead of chunked transfer encoding.
+ * Hand-written Route Handler responses are not marked, since they may be
+ * `new Response(stream)` still producing, and keep close tracking.
  *
  * Runs inside the actual Cloudflare Workers runtime (via wrangler's workerd):
  * `Content-Length` is a wire-level artifact of the runtime's own
@@ -23,6 +23,7 @@ import vinext from "../packages/vinext/src/index.js";
 import {
   APP_FIXTURE_DIR,
   createIsolatedFixture,
+  fetchRsc,
   startWorkerdWorker,
   type WorkerdWorker,
   removeIsolatedFixture,
@@ -204,6 +205,30 @@ export const config = { matcher: ["/robots.txt"] };
     const contentLength = res.headers.get("content-length");
     expect(contentLength).not.toBeNull();
     expect(Number(contentLength)).toBe(expectedLength);
+  });
+
+  it("preserves Content-Length on an App page read from the cache", async () => {
+    // The page's RSC payload: wrangler's dev proxy passes every HTML response
+    // through HTMLRewriter, which drops its Content-Length.
+    const fetchPage = async () => {
+      const res = await fetchRsc(baseUrl, "/revalidate-test", {
+        headers: { "accept-encoding": "identity" },
+      });
+      return {
+        body: await res.text(),
+        cache: res.headers.get("x-vinext-cache"),
+        contentLength: res.headers.get("content-length"),
+      };
+    };
+    let page = await fetchPage();
+    // The render's own response can finish before its cache write does.
+    await waitForCondition(async () => {
+      if (page.cache === "HIT") return true;
+      page = await fetchPage();
+      return page.cache === "HIT";
+    });
+
+    expect(page.contentLength).toBe(String(new TextEncoder().encode(page.body).byteLength));
   });
 
   it("leaves a hand-written Route Handler response chunked (arbitrary bodies keep close tracking)", async () => {

@@ -148,7 +148,8 @@ import {
   type CacheabilityRepresentation,
 } from "./cacheability-manifest.js";
 import type { AppRenderErrorContextOverrides } from "./app-rsc-error-handler.js";
-import { traceResponseStart } from "./response-start-tracing.js";
+import { isFullyBufferedBody } from "./fully-buffered-response.js";
+import { traceBufferedResponseStart, traceResponseStart } from "./response-start-tracing.js";
 import { getFrameworkLinkHeader } from "./app-response-header-provenance.js";
 import { SIBLING_PAGE_INTERCEPT_SLOT_KEY } from "./app-rsc-route-matching.js";
 import { isUnknownRecord } from "../utils/record.js";
@@ -802,7 +803,10 @@ export async function dispatchAppPage<TRoute extends AppPageDispatchRoute>(
     response = await options.pprRuntime.run(options.pprFallbackShell, dispatch);
   }
 
-  return options.isRscRequest ? response : traceResponseStart(response);
+  if (options.isRscRequest) return response;
+  return isFullyBufferedBody(response)
+    ? traceBufferedResponseStart(response, options.request.method)
+    : traceResponseStart(response);
 }
 
 type AppPageInterceptStaticParams = {
