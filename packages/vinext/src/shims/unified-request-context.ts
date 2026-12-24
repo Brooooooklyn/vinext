@@ -340,7 +340,7 @@ export function requiresResponseCloseTracking(ctx: UnifiedRequestContext): boole
  * or cancellation. Skipped only when the body is marked fully buffered (see
  * `markFullyBufferedBody`) and nothing is currently registered — that lets
  * the runtime send it with an accurate `Content-Length` instead of chunked
- * transfer encoding.
+ * transfer encoding. A callback registered after that starts at once.
  */
 export function closeAfterResponseWithBody(
   response: Response,
@@ -357,6 +357,9 @@ export function closeAfterResponseWithBody(
   if (isFullyBufferedBody(response) && !requiresResponseCloseTracking(ctx)) {
     // The body is complete, so the render is done with its fetches.
     releaseFetchDedupeEntries(ctx);
+    // Nothing observes the body closing, so close now, as above: middleware can
+    // still call after() in the work it passed to `event.waitUntil()`.
+    queueMicrotask(() => void closeAfterResponse(ctx));
     return response;
   }
 
