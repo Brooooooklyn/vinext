@@ -657,7 +657,7 @@ class PagesResponseStream extends Writable {
       const response = new Response(wholeBody, { status: this.resStatusCode, headers });
       // Fetch gives a string a type that the handler didn't set.
       if (!headers.has("content-type")) response.headers.delete("content-type");
-      this.resolveResponse(markFullyBufferedBody(response));
+      this.resolveResponse(markFullyBufferedBody(response, wholeBody));
       return;
     }
 

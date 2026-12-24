@@ -213,7 +213,7 @@ export function buildRouteHandlerCachedResponse(
     status: cachedValue.status,
     headers,
   });
-  return isInMemoryBody(body) ? markFullyBufferedBody(response) : response;
+  return isInMemoryBody(body) ? markFullyBufferedBody(response, cachedValue.body) : response;
 }
 
 export function applyRouteHandlerRevalidateHeader(

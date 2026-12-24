@@ -401,7 +401,9 @@ export class NextResponse<_Body = unknown> extends Response {
   constructor(body?: BodyInit | null, init?: ResponseInit) {
     super(body, init);
     this._cookies = new MiddlewareResponseCookies(this.headers);
-    if (isInMemoryBody(body)) markFullyBufferedBody(this);
+    if (isInMemoryBody(body)) {
+      markFullyBufferedBody(this, typeof body === "string" ? body : undefined);
+    }
   }
 
   get cookies(): ResponseCookies {
