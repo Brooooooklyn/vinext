@@ -161,10 +161,18 @@ function createNavigationRuntimeRscChunkScript(chunk: RscEmbeddedChunk): string 
 // matched as their UTF-8 sequences, E2 80 A8 and E2 80 A9.
 const SCRIPT_UNSAFE_BYTE_STRING_RE =
   /<(?=!--|\/?[Ss][Cc][Rr][Ii][Pp][Tt])|\u00e2\u0080[\u00a8\u00a9]/g;
+/** The same for safeJsonStringify(decodedText). */
+const HTML_UNSAFE_BYTE_STRING_RE = /[<>&]|\u00e2\u0080[\u00a8\u00a9]/g;
+const BYTE_STRING_ESCAPES: Readonly<Record<string, string>> = {
+  "<": "\\u003c",
+  ">": "\\u003e",
+  "&": "\\u0026",
+  "\u00e2\u0080\u00a8": "\\u2028",
+  "\u00e2\u0080\u00a9": "\\u2029",
+};
 
-function escapeScriptUnsafeByteString(match: string): string {
-  if (match === "<") return "\\u003c";
-  return match.charCodeAt(2) === 0xa8 ? "\\u2028" : "\\u2029";
+function escapeUnsafeByteString(match: string): string {
+  return BYTE_STRING_ESCAPES[match];
 }
 
 function bytesToByteString(bytes: Uint8Array): string {
@@ -193,7 +201,7 @@ const NAVIGATION_RUNTIME_RSC_PUSH_PREFIX = textToByteString(
 function createNavigationRuntimeRscTextChunkByteScript(text: Uint8Array): string {
   const json = JSON.stringify(bytesToByteString(text)).replace(
     SCRIPT_UNSAFE_BYTE_STRING_RE,
-    escapeScriptUnsafeByteString,
+    escapeUnsafeByteString,
   );
   return NAVIGATION_RUNTIME_RSC_PUSH_PREFIX + json + ")";
 }
@@ -225,9 +233,16 @@ function createNextFlightBootstrapScript(): string {
   return "(self.__next_f=self.__next_f||[]).push([0])";
 }
 
-function createNextFlightChunkScript(chunk: RscEmbeddedChunk): string {
-  const nextChunk = typeof chunk === "string" ? [1, chunk] : chunk;
-  return "self.__next_f.push(" + safeJsonStringify(nextChunk) + ")";
+/** The script that mirrors a chunk, as a byte string. */
+function createNextFlightChunkByteScript(chunk: PendingChunk): string {
+  const json =
+    chunk instanceof Uint8Array
+      ? JSON.stringify([1, bytesToByteString(chunk)]).replace(
+          HTML_UNSAFE_BYTE_STRING_RE,
+          escapeUnsafeByteString,
+        )
+      : safeJsonStringify(chunk);
+  return "self.__next_f.push(" + json + ")";
 }
 
 function createNextFlightCleanupScript(): string {
@@ -401,8 +416,7 @@ export function createRscEmbedTransform(
     }
     replayDecoder.flush(embeddedChunks);
     for (const chunk of embeddedChunks) {
-      const nextChunk = chunk instanceof Uint8Array ? textDecoder.decode(chunk) : chunk;
-      scripts += inlineScript(textToByteString(createNextFlightChunkScript(nextChunk)));
+      scripts += inlineScript(createNextFlightChunkByteScript(chunk));
     }
     releaseRawChunks();
     return scripts;
@@ -464,9 +478,7 @@ export function createRscEmbedTransform(
       textBytes = 0;
       scripts += inlineScript(createNavigationRuntimeRscTextChunkByteScript(text));
       if (mirroredNextFlightBootstrap) {
-        scripts += inlineScript(
-          textToByteString(createNextFlightChunkScript(textDecoder.decode(text))),
-        );
+        scripts += inlineScript(createNextFlightChunkByteScript(text));
       }
     };
     for (const chunk of chunks) {
@@ -483,7 +495,7 @@ export function createRscEmbedTransform(
         flushTextChunks();
         scripts += inlineScript(textToByteString(createNavigationRuntimeRscChunkScript(chunk)));
         if (mirroredNextFlightBootstrap) {
-          scripts += inlineScript(textToByteString(createNextFlightChunkScript(chunk)));
+          scripts += inlineScript(createNextFlightChunkByteScript(chunk));
         }
       }
     }

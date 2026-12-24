@@ -16,7 +16,7 @@ import {
   STYLESHEET_PRECEDENCE_ANCHOR,
   waitAtLeastOneReactRenderTask,
 } from "../packages/vinext/src/server/app-ssr-stream.js";
-import { scriptSafeJsonStringify } from "../packages/vinext/src/server/html.js";
+import { safeJsonStringify, scriptSafeJsonStringify } from "../packages/vinext/src/server/html.js";
 
 const utf8 = (value: string): Uint8Array => new TextEncoder().encode(value);
 const text = (bytes: Uint8Array | null): string => (bytes ? new TextDecoder().decode(bytes) : "");
@@ -171,6 +171,21 @@ describe("createRscEmbedTransform raw buffer (#981)", () => {
       '<script nonce="test-nonce">self.addEventListener("DOMContentLoaded",()=>{if(self.__next_f?.push===Array.prototype.push)self.__next_f.length=0},{once:true})</script>',
     );
     expect(finalScripts.match(/self\.__next_f=self\.__next_f\|\|\[\]/g)).toHaveLength(1);
+  });
+
+  it("escapes mirrored text like the rest of the document's JSON", async () => {
+    const value = '\uFEFF<b title="é">✓ & 😀</b>\u2028\u2029\u00A8\u0080\\\n\0\uFFFD';
+    // The first chunk ends inside the ✓.
+    const bytes = utf8(value);
+    const middle = bytes.indexOf(0xe2) + 1;
+    const transform = createRscEmbedTransform(
+      createByteStream([bytes.subarray(0, middle), bytes.subarray(middle)]),
+      { mirrorNextFlight: true },
+    );
+
+    expect(Buffer.from(await transform.finalize()).toString()).toContain(
+      `<script>self.__next_f.push(${safeJsonStringify([1, value])})</script>`,
+    );
   });
 
   it("replays the stream from its start to a render that replaces one that read it", async () => {
