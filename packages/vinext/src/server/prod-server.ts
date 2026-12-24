@@ -78,7 +78,11 @@ import {
   type PagesRenderOptions,
 } from "./pages-request-pipeline.js";
 import { mergeHeaders } from "./worker-utils.js";
-import { isFullyBufferedBody } from "./fully-buffered-response.js";
+import {
+  isFullyBufferedBody,
+  keepFullyBufferedBodyData,
+  takeFullyBufferedBodyData,
+} from "./fully-buffered-response.js";
 import {
   normalizeNextDataPagePathname,
   isNextDataPathname,
@@ -463,7 +467,7 @@ function createCompressor(
 function endCompressed(
   res: ServerResponse,
   encoding: Parameters<typeof createCompressor>[0],
-  body: Buffer,
+  body: string | Buffer,
 ): void {
   const compressor = createCompressor(encoding);
   compressor.end(body);
@@ -728,6 +732,15 @@ async function bufferResponseBodyUntilAborted(
     reader.releaseLock();
   }
   return signal.aborted ? null : Buffer.concat(chunks);
+}
+
+/** Read a body that nothing is left to produce, from its data if that was kept. */
+async function readFullyBufferedBody(response: Response): Promise<string | Buffer> {
+  const data = takeFullyBufferedBodyData(response) ?? (await response.arrayBuffer());
+  if (typeof data === "string") return data;
+  return ArrayBuffer.isView(data)
+    ? Buffer.from(data.buffer, data.byteOffset, data.byteLength)
+    : Buffer.from(data);
 }
 
 type ResponseWithVinextStreamingMetadata = Response & {
@@ -1600,8 +1613,9 @@ async function sendWebResponse(
   // that one the app has already used is still answered with a 500.
   const completeBody =
     webResponse.body && req.method !== "HEAD" && isFullyBufferedBody(webResponse)
-      ? Buffer.from(await webResponse.arrayBuffer())
+      ? await readFullyBufferedBody(webResponse)
       : undefined;
+  const completeLength = completeBody === undefined ? undefined : Buffer.byteLength(completeBody);
 
   // Collect headers, handling multi-value headers (e.g. Set-Cookie)
   const nodeHeaders: Record<string, string | string[]> = {};
@@ -1624,8 +1638,7 @@ async function sendWebResponse(
       cacheControl: webResponse.headers.get("cache-control"),
       contentEncoding: webResponse.headers.get("content-encoding"),
       contentLength: webResponse.body
-        ? (completeBody?.length ??
-          parseContentLengthHeader(webResponse.headers.get("content-length")))
+        ? (completeLength ?? parseContentLengthHeader(webResponse.headers.get("content-length")))
         : 0,
     },
   );
@@ -1635,14 +1648,14 @@ async function sendWebResponse(
     delete nodeHeaders["content-length"];
     delete nodeHeaders["content-encoding"];
     nodeHeaders["Content-Encoding"] = encoding;
-  } else if (completeBody) {
+  } else if (completeLength !== undefined) {
     delete nodeHeaders["transfer-encoding"];
-    nodeHeaders["content-length"] = String(completeBody.length);
+    nodeHeaders["content-length"] = String(completeLength);
   }
 
   writeHead(varyByEncoding ? mergeVaryHeader(nodeHeaders, "Accept-Encoding") : nodeHeaders);
 
-  if (completeBody) {
+  if (completeBody !== undefined) {
     if (shouldCompress) endCompressed(res, encoding, completeBody);
     else res.end(completeBody);
     return;
@@ -1708,6 +1721,8 @@ function waitForNodeResponseCompletion(res: ServerResponse): Promise<void> {
  * Pages Router (dist/server/entry.js) and configures the appropriate handler.
  */
 export async function startProdServer(options: ProdServerOptions = {}) {
+  keepFullyBufferedBodyData();
+
   // Process-level error backstop. Listener install is idempotent via the
   // Symbol.for guard inside installSocketErrorBackstop, so index.ts may
   // already have installed it. A real production server opts into
@@ -3547,7 +3562,9 @@ async function createPagesRouterRequestHandler(
           return;
         }
 
-        const responseBody = await bufferResponseBodyUntilAborted(response, webRequest.signal);
+        const responseBody = isFullyBufferedBody(response)
+          ? await readFullyBufferedBody(response)
+          : await bufferResponseBodyUntilAborted(response, webRequest.signal);
         if (!responseBody) return;
         // render → text/html, api → application/octet-stream (set by the pipeline).
         // An empty body (`res.end()`, `res.send(null)`) gets none, like Next.js.

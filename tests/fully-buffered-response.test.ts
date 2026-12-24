@@ -1,9 +1,18 @@
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import zlib from "node:zlib";
-import { describe, expect, it } from "vite-plus/test";
-import { markFullyBufferedBody } from "../packages/vinext/src/server/fully-buffered-response.js";
+import { afterEach, describe, expect, it } from "vite-plus/test";
+import {
+  isFullyBufferedBody,
+  keepFullyBufferedBodyData,
+  markFullyBufferedBody,
+  preserveFullyBufferedBodyMetadata,
+  takeFullyBufferedBodyData,
+} from "../packages/vinext/src/server/fully-buffered-response.js";
 import { sendWebResponse } from "../packages/vinext/src/server/prod-server.js";
+import { traceResponseStart } from "../packages/vinext/src/server/response-start-tracing.js";
+
+const BODY_DATA_KEY = Symbol.for("vinext.fullyBufferedBodyData");
 
 /** Send a response through a real Node server, and read what is on the wire. */
 async function send(
@@ -40,7 +49,62 @@ async function send(
   }
 }
 
-describe("sendWebResponse with a complete body", () => {
+afterEach(() => {
+  Reflect.deleteProperty(globalThis, BODY_DATA_KEY);
+});
+
+describe("the data of a fully buffered body", () => {
+  it("is kept only where a server asked for it", () => {
+    const before = markFullyBufferedBody(new Response("text"), "text");
+    expect(takeFullyBufferedBodyData(before)).toBeUndefined();
+
+    keepFullyBufferedBodyData();
+    keepFullyBufferedBodyData();
+    const after = markFullyBufferedBody(new Response("text"), "text");
+    expect(takeFullyBufferedBodyData(after)).toBe("text");
+  });
+
+  it("follows the body to a rebuilt response, but not to another body", async () => {
+    keepFullyBufferedBodyData();
+    const original = markFullyBufferedBody(new Response("text"), "text");
+    const rebuilt = preserveFullyBufferedBodyMetadata(
+      original,
+      new Response(original.body, { status: 201 }),
+    );
+    expect(isFullyBufferedBody(rebuilt)).toBe(true);
+
+    // A wrapped body is still complete, but reading it has effects of its own.
+    const traced = traceResponseStart(rebuilt);
+    expect(isFullyBufferedBody(traced)).toBe(true);
+    expect(takeFullyBufferedBodyData(traced)).toBeUndefined();
+    await expect(traced.text()).resolves.toBe("text");
+
+    const replaced = preserveFullyBufferedBodyMetadata(rebuilt, new Response("other"));
+    expect(takeFullyBufferedBodyData(replaced)).toBeUndefined();
+    const cloned = markFullyBufferedBody(new Response("text"), "text");
+    cloned.clone();
+    expect(takeFullyBufferedBodyData(cloned)).toBeUndefined();
+  });
+
+  it("uses the body up, and is not taken from one in use", async () => {
+    keepFullyBufferedBodyData();
+    const taken = markFullyBufferedBody(new Response("text"), "text");
+    expect(takeFullyBufferedBodyData(taken)).toBe("text");
+    expect(taken.bodyUsed).toBe(true);
+    expect(takeFullyBufferedBodyData(taken)).toBeUndefined();
+    await expect(taken.text()).rejects.toThrow(TypeError);
+
+    const read = markFullyBufferedBody(new Response("text"), "text");
+    await read.text();
+    expect(takeFullyBufferedBodyData(read)).toBeUndefined();
+
+    const locked = markFullyBufferedBody(new Response("text"), "text");
+    locked.body?.getReader();
+    expect(takeFullyBufferedBodyData(locked)).toBeUndefined();
+  });
+});
+
+describe.each([true, false])("sendWebResponse with a complete body (data kept: %s)", (kept) => {
   // A lone surrogate is encoded as U+FFFD, in three bytes.
   const large = `é \u{1f600} \ud800 ${"x".repeat(2000)}`;
 
@@ -48,7 +112,8 @@ describe("sendWebResponse with a complete body", () => {
     body: string | Uint8Array<ArrayBuffer>,
     init: ResponseInit = { headers: { "content-type": "text/plain" } },
   ): Response {
-    return markFullyBufferedBody(new Response(body, init));
+    if (kept) keepFullyBufferedBodyData();
+    return markFullyBufferedBody(new Response(body, init), body);
   }
 
   it.each([
