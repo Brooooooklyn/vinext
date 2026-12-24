@@ -513,9 +513,10 @@
           data-row="0"
           data-format="times"
           >—</span
-        >. "Even" means less than 10% apart. The price with patches is calculated: $0.66 less
-        because the page cache is no longer asked, and $0.32 less for CPU time, which is within the
-        noise of the hosted runs.
+        >. "Even" means less than 10% apart, or less than 20% for the compressed JSON API, a single
+        request on one machine. The price with patches is calculated: $0.66 less because the page
+        cache is no longer asked, and $0.32 less for CPU time, which is within the noise of the
+        hosted runs.
       </p>
     </div>
   </section>
@@ -1048,8 +1049,9 @@
     <p class="vb-p">
       Browsers accept zstd, and vinext's own Node.js server uses it. Each answer then reserves 3.5
       MB, and with many answers at once V8 collects garbage again and again. Next.js uses gzip. With
-      patch 11 vinext needs no more CPU time than Next.js in the three requests that were measured.
-      On the two hosts this does not matter, because their CDNs compress.
+      patch 11 zstd reserves only what an answer needs, and vinext needs no more CPU time than
+      Next.js in the four requests of the table and the admin table. On the two hosts this does not
+      matter, because their CDNs compress.
     </p>
     <div class="vb-card" id="compression-table" data-embeddable>
       <p class="vb-card-title">CPU ms per request on Node.js 26, one core, 64 requests at a time</p>
@@ -1059,7 +1061,8 @@
             <tr>
               <td></td>
               <td class="vb-group" colspan="3">Next.js</td>
-              <td class="vb-group" colspan="4">vinext with patches 1 to 10</td>
+              <td class="vb-group" colspan="3">vinext with patches 1 to 10</td>
+              <td class="vb-group" colspan="3">Later run, Chrome</td>
             </tr>
             <tr>
               <th data-field="page">Request</th>
@@ -1069,15 +1072,17 @@
               <th data-field="vinextPlain" data-format="n2">no compression</th>
               <th data-field="vinextGzip" data-format="n2">gzip</th>
               <th data-field="vinextBrowser" data-format="n2">Chrome (zstd)</th>
-              <th data-field="vinextEleven" data-format="n2">the same with patch 11</th>
+              <th data-field="vinextTen" data-format="n2">vinext, patches 1 to 10</th>
+              <th data-field="vinextEleven" data-format="n2">with patch 11</th>
+              <th data-field="nextEleven" data-format="n2">Next.js</th>
             </tr>
           </thead>
           <tbody data-draw="rows"></tbody>
         </table>
       </div>
       <p class="vb-card-note vb-after">
-        Medians of two rounds, so differences under about 20% mean nothing here. The last column
-        comes from a later run without the category listing.
+        Medians of two rounds, and of three in the later run. Differences under about 20% mean
+        nothing here. Compare within one run only.
       </p>
     </div>
   </section>

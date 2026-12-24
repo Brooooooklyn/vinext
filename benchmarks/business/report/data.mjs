@@ -188,10 +188,11 @@ if (has("results/coldstart.json")) {
         vinextBrowser: cell(own, id, "node-final-chrome"),
         vinextEleven: cell(eleven, id, "node-patch11"),
         vinextTen: cell(eleven, id, "node-final-chrome"),
+        nextEleven: cell(eleven, id, "next-chrome"),
       })),
       "CPU ms per request on one core at full load, Node.js 26, medians of two rounds of results/ab-compression.jsonl. Plain: the client accepts no compression; " +
         "Browser: it accepts what Chrome does (gzip, deflate, br, zstd), which vinext answers with zstd and Next.js with gzip. vinext has patches 1 to 10, Today none; " +
-        "Eleven also patch 11, and Ten without it, both from a later run (results/ab-zstd.jsonl).",
+        "vinextEleven also patch 11, and vinextTen without it, both from a later run of three rounds (results/ab-zstd.jsonl), as is nextEleven: Next.js in that run.",
     );
 }
 

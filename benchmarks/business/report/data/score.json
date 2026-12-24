@@ -121,8 +121,8 @@
       "id": "compression",
       "measure": "CPU time, JSON API that a Node.js server compresses for Chrome",
       "today": "8.8 ms",
-      "fixed": "2.1 ms",
-      "next": "2.2 ms",
+      "fixed": "1.7 ms",
+      "next": "2.0 ms",
       "ahead": "even",
       "step": "–"
     },

@@ -72,7 +72,7 @@ export function summarize({ local, cost, live, liveAb, relay }) {
 export function score({ summary, cost, liveAb, coldLive, coldLocal, weight, compression }) {
   const rows = [];
   /** Smaller is better in every row. Less than 10% apart counts as even. */
-  const add = (id, measure, format, [today, fixed, next]) => {
+  const add = (id, measure, format, [today, fixed, next], margin = 0.1) => {
     const mine = fixed ?? today;
     if (mine == null || next == null) return;
     rows.push({
@@ -81,7 +81,8 @@ export function score({ summary, cost, liveAb, coldLive, coldLocal, weight, comp
       today: format(today) ?? "–",
       fixed: format(fixed) ?? "–",
       next: format(next),
-      ahead: mine < next * 0.9 ? "vinext" : mine > next * 1.1 ? "Next.js" : "even",
+      ahead:
+        mine < next * (1 - margin) ? "vinext" : mine > next * (1 + margin) ? "Next.js" : "even",
       step: NEXT_STEP[id],
     });
   };
@@ -150,11 +151,15 @@ export function score({ summary, cost, liveAb, coldLive, coldLocal, weight, comp
     page.nextPrefetched,
   ]);
   const api = byId(compression, "api-json");
-  add("compression", "CPU time, JSON API that a Node.js server compresses for Chrome", msFine, [
-    api.vinextToday,
-    api.vinextEleven,
-    api.nextBrowser,
-  ]);
+  // A single request on one machine: less than 20% apart means nothing.
+  const compressed = [api.vinextToday, api.vinextEleven, api.nextEleven];
+  add(
+    "compression",
+    "CPU time, JSON API that a Node.js server compresses for Chrome",
+    msFine,
+    compressed,
+    0.2,
+  );
   const price = byId(cost, "product-ssr");
   const cpu = byId(liveAb, "product-ssr").cpuMeanAfter;
   // With the patches the page makes no lookup: $0.30 for the request to the Worker, and its CPU time.
