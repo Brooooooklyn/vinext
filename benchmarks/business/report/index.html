@@ -514,8 +514,9 @@
           data-format="times"
           >—</span
         >. "Even" means less than 10% apart, or less than 20% for the compressed JSON API, a single
-        request on one machine. The price with patches is calculated: $0.66 less because the page
-        cache is no longer asked, and $0.32 less for CPU time, which is within the noise of the
+        request on one machine. The 8.8 ms of today's vinext in that row come from an earlier run,
+        in which Next.js needed 2.2 ms. The price with patches is calculated: $0.66 less because the
+        page cache is no longer asked, and $0.32 less for CPU time, which is within the noise of the
         hosted runs.
       </p>
     </div>
@@ -1049,9 +1050,9 @@
     <p class="vb-p">
       Browsers accept zstd, and vinext's own Node.js server uses it. Each answer then reserves 3.5
       MB, and with many answers at once V8 collects garbage again and again. Next.js uses gzip. With
-      patch 11 zstd reserves only what an answer needs, and vinext needs no more CPU time than
-      Next.js in the four requests of the table and the admin table. On the two hosts this does not
-      matter, because their CDNs compress.
+      patch 11 zstd reserves about 1 MB at most, and far less for a small answer that is complete,
+      such as JSON. vinext then needs no more CPU time than Next.js in the four requests of the
+      table and the admin table. On the two hosts this does not matter, because their CDNs compress.
     </p>
     <div class="vb-card" id="compression-table" data-embeddable>
       <p class="vb-card-title">CPU ms per request on Node.js 26, one core, 64 requests at a time</p>

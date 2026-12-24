@@ -50,7 +50,9 @@ Behaviour that changes with them:
 - Work that a Route Handler neither awaits nor passes to `after()` or `waitUntil()` can be cut off behind a large body. It already was behind small ones.
 - 404 pages are 0.1 KB larger.
 - Only with `VINEXT_EXPERIMENT_EAGER`: CSS is split in another way, and with it the order of the stylesheets.
-- Large streamed pages compressed with zstd are larger: 10% for the admin table with 500 rows (660 KB), which is still smaller than with gzip. The product page (77 KB) grows by 0.5%.
+- Large answers compressed with zstd are larger. A streamed page grows by 10% at 660 KB (the admin table with 500 rows), the JSON of many products by 1 to 3% at
+  350 KB to 3.5 MB. Both are still smaller than with gzip. The product page (77 KB) grows by 0.5%. The CPU times in `results/ab-zstd.jsonl` were
+  measured before complete bodies over 128 KB got a larger window. None of the requests in it has such a body.
 - Patch 12, only for images on an image CDN that `next/image` knows, such as Unsplash or Cloudinary:
   - A page with such an image saves 2 KB instead of 10 KB, and loads one more script after hydration.
   - The first such images that a visit shows after a client navigation appear one script round trip later: after about 440 ms instead of 240 to 270 at 150 ms

@@ -369,7 +369,7 @@ if (has("live/results/cold.jsonl")) {
   write(
     "score",
     score({ summary, ...tables }),
-    "From the other tables: medians, and geometric means for the CPU ratios (Next.js = 1). Ahead: vinext with the patches against Next.js, even if less than 10% apart. " +
+    "From the other tables: medians, and geometric means for the CPU ratios (Next.js = 1). Ahead: vinext with the patches against Next.js, even if less than 10% apart (20% for the compressed JSON API). " +
       "The price with the patches is calculated from the CPU time of 23 December, without the page cache lookup.",
   );
 }
