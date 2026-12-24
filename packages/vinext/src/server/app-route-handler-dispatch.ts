@@ -81,7 +81,8 @@ import {
   isOnDemandRevalidateRequest,
   PRERENDER_REVALIDATE_HEADER,
 } from "./revalidation-request.js";
-import { traceResponseStart } from "./response-start-tracing.js";
+import { isFullyBufferedBody } from "./fully-buffered-response.js";
+import { traceBufferedResponseStart, traceResponseStart } from "./response-start-tracing.js";
 
 type AppRouteHandlerDispatchRoute = {
   pattern: string;
@@ -271,11 +272,13 @@ export async function dispatchAppRouteHandler(
   // it. The request stage reasserts the never-cache policy on every other
   // bypassed response, after next.config headers.
   // Dispatch alone decides the marker: any other copy of it is dropped.
-  return traceResponseStart(
+  const marked =
     options.bypassSharedCache === true && handlerPolicy.kept
       ? markAppRouteHandlerOwnCachePolicy(response)
-      : takeAppRouteHandlerOwnCachePolicyMarker(response).response,
-  );
+      : takeAppRouteHandlerOwnCachePolicyMarker(response).response;
+  return isFullyBufferedBody(marked)
+    ? traceBufferedResponseStart(marked, options.request.method)
+    : traceResponseStart(marked);
 }
 
 async function dispatchAppRouteHandlerImpl(

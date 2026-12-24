@@ -34,6 +34,7 @@ import { getAfterPhaseRequestApiError } from "./internal/headers-state.js";
 import { assertSafeNavigationUrl } from "./url-safety.js";
 import { hasBasePath, removeTrailingSlash, stripBasePath } from "../utils/base-path.js";
 import { trustProxy } from "../server/proxy-trust.js";
+import { isInMemoryBody, markFullyBufferedBody } from "../server/fully-buffered-response.js";
 
 /** @deprecated Import ImageResponse from `next/og` instead. */
 export function ImageResponse(): never {
@@ -400,6 +401,7 @@ export class NextResponse<_Body = unknown> extends Response {
   constructor(body?: BodyInit | null, init?: ResponseInit) {
     super(body, init);
     this._cookies = new MiddlewareResponseCookies(this.headers);
+    if (isInMemoryBody(body)) markFullyBufferedBody(this);
   }
 
   get cookies(): ResponseCookies {
@@ -410,8 +412,15 @@ export class NextResponse<_Body = unknown> extends Response {
    * Create a JSON response.
    */
   static json<JsonBody>(body: JsonBody, init?: ResponseInit): NextResponse<JsonBody> {
-    const response = Response.json(body, init);
-    return new NextResponse(response.body, response) as NextResponse<JsonBody>;
+    const text = JSON.stringify(body);
+    if (text === undefined) throw new TypeError("Value is not JSON serializable");
+    // `Response.json`, except that its body would be a stream here. A Response
+    // as the init reads one-shot headers once, and keeps workerd's encodeBody.
+    const response = new Response(null, init);
+    if (!response.headers.has("content-type")) {
+      response.headers.set("content-type", "application/json");
+    }
+    return new NextResponse<JsonBody>(text, response);
   }
 
   /**

@@ -1,12 +1,13 @@
 /**
  * Metadata file convention responses (robots(), sitemap(), manifest(),
- * static icons) serialize their body to a string or byte array, and App pages
- * read from the cache are stored whole. With no producer left, they are marked
- * (`markFullyBufferedBody`) and `closeAfterResponseWithBody()` skips the
- * close-tracking wrap when no `after()` work is pending — letting the runtime
- * send an accurate `Content-Length` instead of chunked transfer encoding.
- * Hand-written Route Handler responses are not marked, since they may be
- * `new Response(stream)` still producing, and keep close tracking.
+ * static icons) serialize their body to a string or byte array, App pages
+ * read from the cache are stored whole, and `NextResponse.json()` builds its
+ * body whole. With no producer left, they are marked (`markFullyBufferedBody`)
+ * and `closeAfterResponseWithBody()` skips the close-tracking wrap when no
+ * `after()` work is pending — letting the runtime send an accurate
+ * `Content-Length` instead of chunked transfer encoding.
+ * A Route Handler's plain `Response` is not marked, since it may be
+ * `new Response(stream)` still producing, and keeps close tracking.
  *
  * Runs inside the actual Cloudflare Workers runtime (via wrangler's workerd):
  * `Content-Length` is a wire-level artifact of the runtime's own
@@ -231,6 +232,30 @@ export const config = { matcher: ["/robots.txt"] };
     expect(page.contentLength).toBe(String(new TextEncoder().encode(page.body).byteLength));
   });
 
+  it.each([
+    ["a Route Handler's NextResponse.json()", "/nextjs-compat/api/json-response"],
+    ["a Route Handler that sets cookies", "/api/set-cookie"],
+  ])("preserves Content-Length on %s", async (_name, pathname) => {
+    const res = await fetch(`${baseUrl}${pathname}`, {
+      headers: { "accept-encoding": "identity" },
+    });
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toContain("application/json");
+    const body = await res.arrayBuffer();
+    expect(body.byteLength).toBeGreaterThan(0);
+    expect(res.headers.get("content-length")).toBe(String(body.byteLength));
+  });
+
+  it("gives concurrent requests a body of their own", async () => {
+    const pings = Array.from({ length: 20 }, (_, index) => `ping-${index}`);
+    const bodies = await Promise.all(
+      pings.map(async (ping) =>
+        (await fetch(`${baseUrl}/nextjs-compat/api/json-response?ping=${ping}`)).json(),
+      ),
+    );
+    expect(bodies).toEqual(pings.map((ping) => ({ ping })));
+  });
+
   it("leaves a hand-written Route Handler response chunked (arbitrary bodies keep close tracking)", async () => {
     const res = await fetch(`${baseUrl}/api/get-only`, {
       headers: { "accept-encoding": "identity" },
@@ -247,6 +272,8 @@ export const config = { matcher: ["/robots.txt"] };
 
     const postRes = await fetch(`${baseUrl}/api/after-test`, { method: "POST" });
     expect(postRes.status).toBe(200);
+    // Its buffered body keeps close tracking: the callback waits for the close.
+    expect(postRes.headers.get("content-length")).toBeNull();
     expect(await postRes.json()).toEqual({ success: true });
 
     // The fixture's after() callback does ~2s of simulated background work
