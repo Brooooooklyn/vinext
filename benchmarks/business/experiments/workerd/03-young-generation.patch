@@ -1,0 +1,147 @@
+Subject: [PATCH] Proposal: scale the young generation with memoryMb
+
+With a memory limit, V8's young generation gets an eighth of the limit,
+but at most 8 MiB. V8 makes a semi-space of 4 MiB from that, at any
+limit of 64 MiB or more. Without a limit it uses 32 MiB. When many
+requests run at once, V8 then collects often, and copies again and again
+what they still use.
+
+Replace the 8 MiB with V8's own maximum, 96 MiB, and keep the eighth.
+Document the V8 flag that sets the size, so no new setting is needed.
+
+  limit                    64   128   256   512   1024 MiB
+  semi-space, before        4     4     4     4      4 MiB
+  semi-space, after         4     8    16    32     32 MiB
+  young generation, after  12    24    48    96     96 MiB at most
+
+Neither the commit that added the limits nor the code says why the cap
+is there. The likely reason is that the old generation alone may reach
+the limit, and the young one comes on top. An eighth, rounded up by V8,
+still keeps that to a quarter of the limit, as it is at small limits
+today, but at 128 MiB the overshoot doubles from 12 to 24 MiB. Please
+say if there was another reason.
+
+Evidence, with the released workerd, --max-semi-space-size and a limit
+of 128 MiB, in CPU time per request:
+
+* Semi-space of 8 MiB, as with this patch: a page with a 500-row table
+  took 57 instead of 76 ms (median of 10 runs). A small page and two
+  product pages changed by -4% to +2%, less than their runs differ. V8
+  collected half as often or less. Resident memory grew by 5-14 MiB.
+* In an earlier run with four pages, 16 MiB took 6.5% less on average
+  (28-56 MiB more memory), 32 MiB took 11% less (51-133 MiB more), and
+  no limit 12% less. So at 128 MiB a part of what the limit costs stays.
+  To get more of it back, set the flag, or use a quarter of the limit
+  here.
+
+Risk: exitJs() compares all used memory with the limit, including new
+objects that are already garbage, and runs a full GC if it is higher. So
+a Worker close to its limit needs more of them. In a test Worker that
+keeps 120 MiB, 300 requests caused 20 full GCs instead of 1. One that
+keeps 124 MiB took 2.3 instead of 1.0 ms per request (one run each).
+Neither was restarted. Processes with many isolates need more memory in
+total.
+
+Not known: limits above 128 MiB, which get the largest increase, many
+isolates in one process, and other workloads than these pages.
+
+Tests: server-test.c++ checks the size that V8 ends up with for five
+limits. memory-limits-test passes with the released workerd and
+semi-spaces of 8 and 32 MiB.
+
+To accept this, as workerd wasn't built with it:
+
+* bazel test //src/workerd/server:server-test@
+  //src/workerd/server/tests/memory-limits:memory-limits-test
+* CPU time, resident memory and GCs (--trace-gc) at 128, 256 and
+  512 MiB, with one isolate and with many, and close to the limit
+* a decision by the maintainers on the overshoot
+---
+ site/docs-site/content/docs/services/workers.md   | 10 ++++++++++
+ src/workerd/server/factory/single-tenant-policy.h |  6 +++++-
+ src/workerd/server/server-test.c++                | 17 +++++++++++++++++
+ src/workerd/server/workerd.capnp                  |  4 ++++
+ 4 files changed, 36 insertions(+), 1 deletion(-)
+
+diff --git a/site/docs-site/content/docs/services/workers.md b/site/docs-site/content/docs/services/workers.md
+index d94490a..a2e2e18 100644
+--- a/site/docs-site/content/docs/services/workers.md
++++ b/site/docs-site/content/docs/services/workers.md
+@@ -57,6 +57,16 @@ isolate can temporarily exceed its limit, and the limit does not cap
+ the total memory used by the process. A single allocation too large for
+ V8 to retry can still stop the process.
+ 
++### Trade memory for CPU time
++
++V8 puts new objects into a young generation, which comes on top of the
++limit. Its maximum follows the limit: 24 MiB with a limit of 128 MiB,
++96 MiB above 384 MiB. If a Worker creates many objects per request, a
++larger one can save CPU time. For example, set
++`v8Flags = ["--max-semi-space-size=16"]` in `config.capnp`. V8 can then use
++three times that size, 48 MiB, in each isolate of the process. A Worker
++whose memory stays close to its limit can need more CPU time instead.
++
+ ## Differences from Cloudflare
+ 
+ - By default, workerd serves plain HTTP. To serve HTTPS, put a
+diff --git a/src/workerd/server/factory/single-tenant-policy.h b/src/workerd/server/factory/single-tenant-policy.h
+index 1fe9bb9..051a4b1 100644
+--- a/src/workerd/server/factory/single-tenant-policy.h
++++ b/src/workerd/server/factory/single-tenant-policy.h
+@@ -56,8 +56,12 @@ class SingleTenantIsolateLimitEnforcer final: public IsolateLimitEnforcer {
+     v8::Isolate::CreateParams params;
+     KJ_IF_SOME(limit, heapLimit) {
+       params.constraints.set_max_old_generation_size_in_bytes(limit);
++      // The young generation comes on top of the limit. An eighth of it, which V8 can round up to
++      // a quarter, keeps that small. More than V8's own maximum (3 * 32 MiB) isn't useful, and too
++      // little costs CPU time: V8 then collects more often, and each time copies what the requests
++      // in progress still use. The V8 flag --max-semi-space-size overrides this.
+       params.constraints.set_max_young_generation_size_in_bytes(
+-          kj::min(limit / 8, size_t{8} << 20));
++          kj::min(limit / 8, size_t{96} << 20));
+     }
+     return params;
+   }
+diff --git a/src/workerd/server/server-test.c++ b/src/workerd/server/server-test.c++
+index 4e59a55..7258104 100644
+--- a/src/workerd/server/server-test.c++
++++ b/src/workerd/server/server-test.c++
+@@ -10627,6 +10627,23 @@ struct SerializationTestContext: public SerializationContextGlobalObject {
+ };
+ JSG_DECLARE_ISOLATE_TYPE(SerializationTestIsolate, SerializationTestContext);
+ 
++KJ_TEST("Server: the young generation grows with the memory limit, to a quarter of it at most") {
++  for (size_t mib: {32, 97, 128, 512, 3584}) {
++    auto limit = mib << 20;
++    auto enforcer = kj::refcounted<SingleTenantIsolateLimitEnforcer>(
++        limit, kj::Own<kj::CrossThreadPromiseFulfiller<void>>());
++    SerializationTestIsolate isolate(
++        v8System, kj::heap<jsg::IsolateObserver>(), enforcer->getCreateParams());
++    isolate.runInLockScope([&](SerializationTestIsolate::Lock& lock) {
++      v8::HeapStatistics stats;
++      lock.v8Isolate->GetHeapStatistics(&stats);
++      auto young = stats.heap_size_limit() - limit;
++      KJ_EXPECT(young >= kj::min(limit / 8, size_t{96} << 20), mib, young);
++      KJ_EXPECT(young <= limit / 4, mib, young);
++    });
++  }
++}
++
+ KJ_TEST("Server: a single large old-generation allocation fits on V8's last retry") {
+   auto enforcer = kj::refcounted<SingleTenantIsolateLimitEnforcer>(
+       size_t{32} << 20, kj::Own<kj::CrossThreadPromiseFulfiller<void>>());
+diff --git a/src/workerd/server/workerd.capnp b/src/workerd/server/workerd.capnp
+index 378e95c..d864a60 100644
+--- a/src/workerd/server/workerd.capnp
++++ b/src/workerd/server/workerd.capnp
+@@ -1443,6 +1443,10 @@ struct Worker {
+     # and can terminate the entire process if it runs out of memory. V8 can temporarily exceed
+     # a positive limit. If GC cannot reclaim enough heap and external memory (ArrayBuffers,
+     # Wasm), workerd restarts the isolate or unloads the dynamic Worker.
++    #
++    # V8's young generation, for new objects, comes on top of the limit. It takes at most a quarter
++    # of the limit, and at most 96 MiB. The V8 flag `--max-semi-space-size` (see `v8Flags`) sets a
++    # third of its maximum size, in MiB, for all isolates.
+   }
+ }
+ 
