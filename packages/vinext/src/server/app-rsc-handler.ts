@@ -1797,15 +1797,17 @@ async function handleAppRscRequest<TRoute extends AppRscHandlerRoute>(
               new URL(rscPath, dispatchRequest.url).toString(),
             );
           }
-          // A page that is never stored has no entry to look up, so the render
-          // a shared dispatch would do goes past the cache. A next.config
-          // public policy can store the page, and only a shared dispatch takes
-          // an outer provider policy off the response.
+          // A page or a 404 that is never stored has no entry to look up, so
+          // the render a shared dispatch would do goes past the cache. A
+          // next.config public policy can store the page, and only a shared
+          // dispatch takes an outer provider policy off the response. The 404
+          // of a rejected `fallback: false` page is that page's own.
           const hasNoStoredEntry =
             cache === "shared" &&
             responseStagePolicy === null &&
-            stageProps.kind === "app-page" &&
-            neverStored === true &&
+            (stageProps.kind === "app-page"
+              ? neverStored === true
+              : stageProps.kind === "app-not-found" && stageProps.noFallbackOwner === undefined) &&
             !(await hasOuterProviderPolicy());
           // Shared dispatches are GET/HEAD only. Every host shares one entry,
           // as in Next.js. A next.config public policy is admitted whatever
