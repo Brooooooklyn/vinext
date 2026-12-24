@@ -1,7 +1,8 @@
 /**
  * Bodies that are complete when their handler returns, on the Node server of a
- * hybrid app: a Pages API route's single `res.json()`/`res.end()`. These
- * requests read the raw response.
+ * hybrid app: `NextResponse.json()`, a stored page or route, and a Pages API
+ * route's single `res.json()`/`res.end()`. The server writes them whole, so
+ * these requests read the raw response.
  */
 import fs from "node:fs";
 import http from "node:http";
@@ -95,27 +96,74 @@ describe("complete bodies on the Node server", () => {
     removeIsolatedFixtureSync(fixtureDir);
   });
 
-  // Next.js 16.2.7 answers a small body without compressing it.
-  it("sends a JSON body with its length, compressed from 1024 bytes", async () => {
-    const overhead = Buffer.byteLength(JSON.stringify({ é: "" }));
-    for (const encoding of ["identity", "gzip", "br"]) {
-      for (const size of [10, 1023 - overhead, 1024 - overhead, 5000]) {
-        const response = await request(`/api/json?size=${size}`, { encoding });
-        expect(response.status).toBe(200);
-        expect(decode(response)).toBe(JSON.stringify({ é: "x".repeat(size) }));
-        expect(response.headers.vary).toContain("Accept-Encoding");
-        if (encoding === "identity" || size + overhead < 1024) {
-          expect(response.headers["content-encoding"]).toBeUndefined();
-          expectWhole(response);
-        } else {
-          expect(response.headers["content-encoding"]).toBe(encoding);
-          expect(response.headers["content-length"]).toBeUndefined();
+  // Next.js 16.2.7 answers a small body without compressing it on both routes.
+  it.each(["/json", "/api/json"])(
+    "sends %s with its length, compressed from 1024 bytes",
+    async (route) => {
+      const overhead = Buffer.byteLength(JSON.stringify({ é: "" }));
+      for (const encoding of ["identity", "gzip", "br"]) {
+        for (const size of [10, 1023 - overhead, 1024 - overhead, 5000]) {
+          const response = await request(`${route}?size=${size}`, { encoding });
+          expect(response.status).toBe(200);
+          expect(decode(response)).toBe(JSON.stringify({ é: "x".repeat(size) }));
+          expect(response.headers.vary).toContain("Accept-Encoding");
+          if (encoding === "identity" || size + overhead < 1024) {
+            expect(response.headers["content-encoding"]).toBeUndefined();
+            expectWhole(response);
+          } else {
+            expect(response.headers["content-encoding"]).toBe(encoding);
+            expect(response.headers["content-length"]).toBeUndefined();
+          }
         }
       }
+    },
+  );
+
+  it("sends a stored page and a stored route whole, each hit its own body", async () => {
+    for (const [route, text] of [
+      ["/", "cached page é"],
+      ["/isr", '{"render":'],
+    ]) {
+      let first = await request(route);
+      await vi.waitFor(async () => {
+        first = await request(route);
+        expect(first.headers["x-vinext-cache"]).toBe("HIT");
+      });
+      expect(first.body.toString()).toContain(text);
+      expectWhole(first);
+
+      const hits = await Promise.all([
+        ...["identity", "gzip", "br"].map((encoding) => request(route, { encoding })),
+        request(route),
+      ]);
+      for (const hit of hits) {
+        expect(hit.headers["x-vinext-cache"]).toBe("HIT");
+        expect(decode(hit)).toBe(first.body.toString());
+      }
+      expect(hits.map((hit) => hit.headers["content-encoding"])).toEqual([
+        undefined,
+        "gzip",
+        "br",
+        undefined,
+      ]);
     }
   });
 
-  it("keeps Set-Cookie order and middleware headers", async () => {
+  it("keeps Set-Cookie order, draft mode and middleware headers", async () => {
+    const session = await request("/session");
+    expect(session.headers["x-added-by-middleware"]).toBe("1");
+    expect(session.headers["cache-control"]).toBe(
+      "private, no-cache, no-store, max-age=0, must-revalidate",
+    );
+    expect(session.headers["set-cookie"]?.map((cookie) => cookie.split("=")[0])).toEqual([
+      "mw",
+      "jar",
+      "own",
+      "raw",
+      "__prerender_bypass",
+    ]);
+    expectWhole(session);
+
     const api = await request("/api/json");
     expect(api.headers["x-added-by-middleware"]).toBe("1");
     expect(api.headers["set-cookie"]).toEqual(["mw=1; Path=/", "b=2; Path=/", "a=1; Path=/"]);
@@ -123,14 +171,14 @@ describe("complete bodies on the Node server", () => {
   });
 
   it("answers HEAD without a body", async () => {
-    for (const route of ["/api/json", "/api/end", "/api/write"]) {
+    for (const route of ["/", "/json", "/isr", "/session", "/api/json", "/api/end", "/api/write"]) {
       const agent = new http.Agent({ keepAlive: true, maxSockets: 1 });
       try {
         const head = await request(route, { method: "HEAD", agent, encoding: "gzip" });
         expect(head.status).toBe(200);
         expect(head.body).toHaveLength(0);
         // Surplus bytes would break the next response on the connection.
-        const next = await request("/api/json", { agent });
+        const next = await request("/json", { agent });
         expect(next.body.toString()).toBe(JSON.stringify({ é: "x".repeat(10) }));
       } finally {
         agent.destroy();
@@ -153,9 +201,24 @@ describe("complete bodies on the Node server", () => {
     expect(response.body.toString()).toBe("xxxxxxxxxxtail");
   });
 
-  it("sends a Buffer as it was when the handler ended the response", async () => {
-    for (const encoding of ["identity", "gzip"]) {
-      expect(decode(await request("/api/reused-buffer", { encoding }))).toBe("a".repeat(3000));
+  it.each(["/bytes", "/api/reused-buffer"])(
+    "sends %s as it was when the handler ended the response",
+    async (route) => {
+      for (const encoding of ["identity", "gzip"]) {
+        expect(decode(await request(route, { encoding }))).toBe("a".repeat(3000));
+      }
+    },
+  );
+
+  it("runs after() and waitUntil() work once the response is sent", async () => {
+    for (const form of ["callback", "nested", "waitUntil"]) {
+      const response = await request(`/after?form=${form}`);
+      expect(response.body.toString()).toBe(JSON.stringify({ form }));
+      const events: unknown[] = [];
+      await vi.waitFor(async () => {
+        events.push(...JSON.parse((await request("/after")).body.toString()));
+        expect(events).toEqual(["handler", form]);
+      });
     }
   });
 
@@ -172,21 +235,33 @@ describe("complete bodies on the Node server", () => {
     }
   });
 
+  it("never sends one response object to two requests", async () => {
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const responses = [await request("/shared"), await request("/shared")];
+      expect(responses.map(({ status }) => status)).toEqual([200, 500]);
+    } finally {
+      consoleError.mockRestore();
+    }
+  });
+
   it("survives clients that leave in the middle of a body", async () => {
     const size = 20_000_000;
     for (const encoding of ["identity", "gzip"]) {
-      await new Promise<void>((resolve, reject) => {
-        const socket = net.connect(port, "127.0.0.1", () => {
-          socket.write(
-            `GET /api/json?size=${size} HTTP/1.1\r\nHost: localhost\r\nAccept-Encoding: ${encoding}\r\n\r\n`,
-          );
+      for (const route of ["/json", "/api/json"]) {
+        await new Promise<void>((resolve, reject) => {
+          const socket = net.connect(port, "127.0.0.1", () => {
+            socket.write(
+              `GET ${route}?size=${size} HTTP/1.1\r\nHost: localhost\r\nAccept-Encoding: ${encoding}\r\n\r\n`,
+            );
+          });
+          socket.once("data", () => socket.destroy());
+          socket.once("close", () => resolve());
+          socket.once("error", reject);
         });
-        socket.once("data", () => socket.destroy());
-        socket.once("close", () => resolve());
-        socket.once("error", reject);
-      });
+      }
     }
-    const response = await request("/api/json");
+    const response = await request("/json");
     expect(response.body.toString()).toBe(JSON.stringify({ é: "x".repeat(10) }));
   });
 });

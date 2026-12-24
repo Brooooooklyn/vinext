@@ -78,6 +78,7 @@ import {
   type PagesRenderOptions,
 } from "./pages-request-pipeline.js";
 import { mergeHeaders } from "./worker-utils.js";
+import { isFullyBufferedBody } from "./fully-buffered-response.js";
 import {
   normalizeNextDataPagePathname,
   isNextDataPathname,
@@ -458,6 +459,19 @@ function createCompressor(
   }
 }
 
+/** Compress a complete body in one go, and end the response with it. */
+function endCompressed(
+  res: ServerResponse,
+  encoding: Parameters<typeof createCompressor>[0],
+  body: Buffer,
+): void {
+  const compressor = createCompressor(encoding);
+  compressor.end(body);
+  pipeline(compressor, res, () => {
+    /* ignore pipeline errors on closed connections */
+  });
+}
+
 /**
  * Merge middleware headers and a Web Response's headers into a single
  * record suitable for Node.js `res.writeHead()`. Uses `getSetCookie()`
@@ -835,11 +849,7 @@ function sendCompressed(
         "Accept-Encoding",
       ),
     );
-    const compressor = createCompressor(encoding);
-    compressor.end(buf);
-    pipeline(compressor, res, () => {
-      /* ignore pipeline errors on closed connections */
-    });
+    endCompressed(res, encoding, buf);
   } else {
     const identityHeaders = {
       ...headersWithoutBodyHeaders,
@@ -1586,6 +1596,13 @@ async function sendWebResponse(
     }
   };
 
+  // A complete body is written whole. Read it before the headers are sent, so
+  // that one the app has already used is still answered with a 500.
+  const completeBody =
+    webResponse.body && req.method !== "HEAD" && isFullyBufferedBody(webResponse)
+      ? Buffer.from(await webResponse.arrayBuffer())
+      : undefined;
+
   // Collect headers, handling multi-value headers (e.g. Set-Cookie)
   const nodeHeaders: Record<string, string | string[]> = {};
   webResponse.headers.forEach((value, key) => {
@@ -1607,7 +1624,8 @@ async function sendWebResponse(
       cacheControl: webResponse.headers.get("cache-control"),
       contentEncoding: webResponse.headers.get("content-encoding"),
       contentLength: webResponse.body
-        ? parseContentLengthHeader(webResponse.headers.get("content-length"))
+        ? (completeBody?.length ??
+          parseContentLengthHeader(webResponse.headers.get("content-length")))
         : 0,
     },
   );
@@ -1617,9 +1635,18 @@ async function sendWebResponse(
     delete nodeHeaders["content-length"];
     delete nodeHeaders["content-encoding"];
     nodeHeaders["Content-Encoding"] = encoding;
+  } else if (completeBody) {
+    delete nodeHeaders["transfer-encoding"];
+    nodeHeaders["content-length"] = String(completeBody.length);
   }
 
   writeHead(varyByEncoding ? mergeVaryHeader(nodeHeaders, "Accept-Encoding") : nodeHeaders);
+
+  if (completeBody) {
+    if (shouldCompress) endCompressed(res, encoding, completeBody);
+    else res.end(completeBody);
+    return;
+  }
 
   if (!webResponse.body) {
     res.end();
