@@ -1508,6 +1508,41 @@ describe("Cloudflare Response Store Worker eager stages", () => {
     expect(lookup).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["loads the renderer at once for a page whose lookup is skipped", false],
+    ["doesn't load the renderer for an RSC navigation whose lookup is skipped", true],
+  ])("%s", async (_name, isRscRequest) => {
+    const lookup = vi.fn(async () => miss());
+    const request = await createIsolate(lookup, { ...htmlPage, isRscRequest });
+    // Holds back the preload of the first request, whose lookup is answered at
+    // once. Its refused response makes the second request skip its lookup.
+    vi.useFakeTimers({ toFake: ["clearTimeout", "setTimeout"] });
+    await request();
+    expect(lookup).toHaveBeenCalledOnce();
+    let finishRender!: (response: Response) => void;
+    const renderStarted = new Promise<void>((resolve) => {
+      stages.response.mockImplementation(() => {
+        resolve();
+        return new Promise<Response>((finish) => {
+          finishRender = finish;
+        });
+      });
+    });
+
+    const pending = request();
+    await renderStarted;
+    // The render waits, so only the preload can load the renderer. Its timers
+    // are due at once, unlike the 15 ms that a lookup gets.
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.dynamicImportSettled();
+    await vi.advanceTimersByTimeAsync(1);
+
+    expect(lookup).toHaveBeenCalledOnce();
+    expect(stages.preloadRenderer).toHaveBeenCalledTimes(isRscRequest ? 0 : 1);
+    finishRender(new Response("rendered again"));
+    expect(await (await pending).text()).toBe("rendered again");
+  });
+
   it("doesn't load the renderer for a stored page that answers in time", async () => {
     const request = await createIsolate(async () => hit(), htmlPage);
     vi.useFakeTimers({ toFake: ["clearTimeout", "setTimeout"] });
