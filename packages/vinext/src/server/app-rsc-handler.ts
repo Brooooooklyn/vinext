@@ -413,7 +413,11 @@ export type AppRscHandlerRoute = {
   isDynamic: boolean;
   layouts?: readonly unknown[];
   layoutTreePositions?: readonly number[];
-  /** The build found that vinext never stores this App page, whatever its render does. */
+  /**
+   * The build found that vinext itself never stores this route: an App page
+   * whatever its render does, a Route Handler unless its response declares an
+   * explicit provider policy.
+   */
   neverStored?: boolean;
   params?: readonly string[];
   page?: unknown;
@@ -1842,6 +1846,12 @@ async function handleAppRscRequest<TRoute extends AppRscHandlerRoute>(
           let response = await dispatchResponseStage(dispatchRequest, stageProps, {
             cache: hasNoStoredEntry ? "bypass" : cache,
             ...(cacheIdentity ? { cacheIdentity } : {}),
+            ...(cache === "shared" &&
+            responseStagePolicy === null &&
+            stageProps.kind === "app-route-handler" &&
+            neverStored === true
+              ? { storedByPolicyOnlyRoute: stageProps.routePattern }
+              : {}),
           });
           if (hasNoStoredEntry) response = withDispatchBypassCacheState(response);
           if (stageRequest.method.toUpperCase() === "HEAD" && response.body) {
@@ -3604,9 +3614,11 @@ async function handleAppRscRequest<TRoute extends AppRscHandlerRoute>(
         ? requestPathname || "/"
         : cleanPathname || "/";
     // An intercepted request renders the intercepting route's tree, whose own
-    // config decides whether it is stored.
+    // config decides whether it is stored. A Route Handler renders no intercept.
     const isMatchNeverStored =
-      route.neverStored === true && !isInterceptionMatch && interceptionSourceContext === null;
+      route.neverStored === true &&
+      (isAppRouteHandlerRoute(route) ||
+        (!isInterceptionMatch && interceptionSourceContext === null));
     const matchedResponseStage: RenderAppWorkerResponseStageLocally | undefined =
       transportedResponseStage
         ? (stageRequest, props) => transportedResponseStage(stageRequest, props, isMatchNeverStored)

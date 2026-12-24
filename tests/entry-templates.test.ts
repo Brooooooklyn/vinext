@@ -2449,7 +2449,7 @@ describe("App Router entry templates", () => {
     }
   });
 
-  it("marks the App pages vinext never stores for the request stage", async () => {
+  it("marks the App routes vinext never stores for the request stage", async () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "vinext-never-stored-"));
     const write = (name: string, source: string) => {
       const filePath = path.join(tmpDir, name);
@@ -2459,6 +2459,8 @@ describe("App Router entry templates", () => {
     const pageSource = "export default function Page() { return null; }";
     const page = write("page.tsx", pageSource);
     const pageWith = (name: string, config: string) => write(name, `${config}\n${pageSource}`);
+    const handlerWith = (name: string, config: string) =>
+      write(name, `${config}\nexport function GET() { return new Response(); }`);
     const layoutWith = (name: string, config: string) =>
       write(name, `${config}\nexport default function Layout({ children }) { return children; }`);
     const pageRoute = (pattern: string, overrides: Partial<AppRoute> = {}): AppRoute => ({
@@ -2475,6 +2477,11 @@ describe("App Router entry templates", () => {
         params: ["slug"],
         routeSegments: [pattern.slice(1), "[slug]"],
         ...overrides,
+      });
+    const handlerRoute = (pattern: string, config: string): AppRoute =>
+      pageRoute(pattern, {
+        pagePath: null,
+        routePath: handlerWith(`${pattern.slice(1)}-route.ts`, config),
       });
     const pageConfig = (pattern: string, config: string) =>
       pageWith(`${pattern.slice(1)}-page.tsx`, config);
@@ -2528,11 +2535,15 @@ describe("App Router entry templates", () => {
       pageRoute("/client-zero", {
         pagePath: pageConfig("/client-zero", '"use client";\nexport const revalidate = 0;'),
       }),
-      // A Route Handler's response can declare a policy that stores it.
-      slugRoute("/handler", {
-        pagePath: null,
-        routePath: write("handler-route.ts", "export function GET() { return new Response(); }"),
-      }),
+      // Only an explicit provider policy can store these handlers' responses.
+      handlerRoute("/handler", ""),
+      handlerRoute("/handler-auto", 'export const dynamic = "auto";'),
+      handlerRoute("/handler-zero", "export const revalidate = 0;"),
+      handlerRoute("/handler-isr", "export const revalidate = 60;"),
+      handlerRoute("/handler-force-static", 'export const dynamic = "force-static";'),
+      handlerRoute("/handler-listed", "export function generateStaticParams() { return []; }"),
+      handlerRoute("/handler-export-all", 'export * from "./config";'),
+      handlerRoute("/handler-imported", 'export { revalidate } from "./config";'),
     ];
     const neverStored = (config: Parameters<typeof generateAppRequestRscEntry>[7]) => {
       const code = generateAppRequestRscEntry(tmpDir, routes, null, [], null, "", false, config);
@@ -2552,11 +2563,13 @@ describe("App Router entry templates", () => {
         "/zero-layout",
         "/edge",
       ];
-      expect(neverStored({})).toEqual(pages);
+      const handlers = ["/handler", "/handler-auto", "/handler-zero"];
+      expect(neverStored({})).toEqual([...pages, ...handlers]);
       // The MDX reader shows the page has no config.
       expect(neverStored({ readMdxEsm: await loadMdxEsmReader(process.cwd()) })).toEqual([
         ...pages,
         "/slug-mdx/:slug",
+        ...handlers,
       ]);
       // A cacheComponents build can store any route's shell.
       expect(neverStored({ cacheComponents: true })).toEqual([]);

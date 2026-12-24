@@ -1312,6 +1312,7 @@ describe("Cloudflare Response Store Worker query-free cache identity", () => {
     it.each([
       [true, "pages-api", undefined],
       [true, "hybrid-pages", "api"],
+      [true, "app-route-handler", undefined],
       [false, "app-route-handler", undefined],
     ])(
       "learns nothing from an endpoint's refusal of credentials (policy-only: %s, %s %s)",

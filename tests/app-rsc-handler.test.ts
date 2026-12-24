@@ -3121,6 +3121,46 @@ describe("createAppRscHandler", () => {
       expect(options).toEqual({ cache: "bypass" });
     });
 
+    // An explicit provider policy can store a Route Handler's response, so its
+    // dispatch only names the route the adapter may skip a lookup for.
+    it("names a Route Handler only an explicit policy can store", async () => {
+      const route = createPageRoute({
+        __loadPage: undefined,
+        isDynamic: true,
+        neverStored: true,
+        page: null,
+        params: ["id"],
+        pattern: "/api/items/:id",
+        routeHandler: { GET: () => new Response("route") },
+        routeSegments: ["api", "items", "[id]"],
+      });
+      const matchRoute = () => ({ params: { id: "1" }, route });
+      const path = "/docs/api/items/1";
+
+      const [, props, options] = await dispatchAbout(
+        { matchRequestRoute: matchRoute, matchRoute },
+        { path },
+      );
+      expect(props).toMatchObject({ kind: "app-route-handler" });
+      expect(props).not.toHaveProperty("storedByPolicyOnlyRoute");
+      expect(options).toEqual({ cache: "shared", storedByPolicyOnlyRoute: "/api/items/:id" });
+
+      const [, , configured] = await dispatchAbout(
+        {
+          configHeaders: [
+            {
+              source: "/api/items/:id",
+              headers: [{ key: "Cache-Control", value: "public, s-maxage=60" }],
+            },
+          ],
+          matchRequestRoute: matchRoute,
+          matchRoute,
+        },
+        { path },
+      );
+      expect(configured).toEqual({ cache: "shared" });
+    });
+
     it.each([
       ["api", undefined, "/api/items/:id"],
       ["page", "server", "/api/items/:id"],
