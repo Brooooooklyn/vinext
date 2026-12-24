@@ -3986,9 +3986,9 @@ async function prefetchUrl(url: string, as?: string): Promise<void> {
   // marker write at `packages/next/src/shared/lib/router/router.ts:2525`;
   // the Next.js deploy test reads `window.next.router.components[<path>]` to
   // assert prefetch detection. See issue #1526.
-  await markAppRouteDetectedOnPrefetch(displayUrl, __basePath);
+  if (await markAppRouteDetectedOnPrefetch(displayUrl, __basePath)) return;
 
-  // Legacy fallback for routes without a registered loader (e.g. dev).
+  // Legacy fallback for routes that neither router knows (e.g. in dev).
   // Hints the browser to preload the HTML document so the next click feels
   // faster, even though we can't resolve the chunk ahead of time.
   const link = document.createElement("link");

@@ -86,25 +86,30 @@ function resolveSameOriginPathname(href: string, basePath: string): string | nul
  * keys agree regardless of whether the caller normalised trailing slashes
  * first (e.g. `link.tsx` normalises to match `trailingSlash` config before
  * calling, while `router.prefetch()` passes the raw user-supplied URL).
+ *
+ * Returns whether the href belongs to the App Router. There is nothing to
+ * prefetch then: Next.js stops after the mark, and a document prefetch would
+ * have the server render a page that most visitors never open.
  */
 export async function markAppRouteDetectedOnPrefetch(
   href: string,
   basePath: string,
-): Promise<void> {
-  if (typeof window === "undefined") return;
-  if (!window.__VINEXT_LINK_PREFETCH_ROUTES__?.length) return;
+): Promise<boolean> {
+  if (typeof window === "undefined") return false;
+  if (!window.__VINEXT_LINK_PREFETCH_ROUTES__?.length) return false;
   // Without config rewrites the route manifests alone decide, so the
   // rewrite-aware module would load the config matchers for nothing.
   const owner = HAS_CLIENT_REWRITES
     ? (await import("./hybrid-client-route-owner.js")).resolveHybridClientRouteOwner(href, basePath)
     : resolveDirectHybridClientRouteOwner(canonicalizeHrefPathname(href), basePath);
-  if (owner !== "app") return;
+  if (owner !== "app") return false;
 
   const rawPathname = resolveSameOriginPathname(href, basePath);
-  if (rawPathname === null) return;
+  if (rawPathname === null) return false;
 
   // Normalise to stripped form so the key agrees with the read-side lookup in
   // performNavigation, which also strips trailing slashes before checking.
   const pathname = removeTrailingSlash(rawPathname);
   getPagesRouterComponentsMap()[pathname] = { __appRouter: true };
+  return true;
 }
