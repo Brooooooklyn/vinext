@@ -710,7 +710,14 @@ async function handleRequestImpl(
                   pagesCacheIdentityOrigin(stageRequest.url, i18nConfig),
                 ),
               }
-            : { cache },
+            : {
+                cache,
+                ...(cache === "shared" &&
+                matchedPage?.route.dataKind === "server" &&
+                responseStagePolicyHeaders === null
+                  ? { storedByPolicyOnlyRoute: matchedPage.route.pattern }
+                  : {}),
+              },
           env,
           ctx,
         );
@@ -802,10 +809,19 @@ async function handleRequestImpl(
                 ),
                 stagedHeaders,
               });
+        const matchedApi =
+          cache === "shared" &&
+          responseStagePolicyHeaders === null &&
+          typeof matchApiRoute === "function"
+            ? matchApiRoute(apiUrl, req)
+            : null;
         const dispatched = trackedDispatchResponseStage(
           req,
           responseStageProps(),
-          { cache },
+          {
+            cache,
+            ...(matchedApi ? { storedByPolicyOnlyRoute: matchedApi.route.pattern } : {}),
+          },
           env,
           ctx,
         );

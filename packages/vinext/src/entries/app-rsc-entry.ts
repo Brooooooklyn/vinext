@@ -804,11 +804,14 @@ const __requestHandler = createAppRscRequestHandler({
           }
           return {
             ...__pagesRequestEntry,
-            handleApiRoute(stageRequest) { return dispatchPagesResponseStage(stageRequest, "api"); },
+            handleApiRoute(stageRequest, pagesUrl) {
+              const route = __pagesRequestEntry.matchApiRoute?.(pagesUrl, stageRequest)?.route;
+              return dispatchPagesResponseStage(stageRequest, "api", undefined, undefined, undefined, undefined, route?.pattern);
+            },
             renderPage(stageRequest, pagesUrl, _query, _ctx, _middlewareHeaders, renderOptions) {
               const excluded = renderOptions?.noFallbackRoutes?.length ? new Set(renderOptions.noFallbackRoutes) : undefined;
               const route = __pagesRequestEntry.matchPageRoute?.(pagesUrl, stageRequest, excluded)?.route;
-              return dispatchPagesResponseStage(stageRequest, "page", route?.dataKind, __pagesRequestEntry.hasRequestAwareDocument, route?.runsInitialProps === true, renderOptions?.reportNoFallback ? { routes: renderOptions.noFallbackRoutes ?? [] } : undefined);
+              return dispatchPagesResponseStage(stageRequest, "page", route?.dataKind, __pagesRequestEntry.hasRequestAwareDocument, route?.runsInitialProps === true, renderOptions?.reportNoFallback ? { routes: renderOptions.noFallbackRoutes ?? [] } : undefined, route?.pattern);
             },
           };
         },
@@ -2366,8 +2369,9 @@ ${responseStageOnly ? "const __responseStageOptions = {" : "const __appRscHandle
             ...__pagesEntry,
             ...(typeof __pagesEntry.handleApiRoute === "function"
               ? {
-                  handleApiRoute(stageRequest) {
-                    return dispatchPagesResponseStage(stageRequest, "api");
+                  handleApiRoute(stageRequest, pagesUrl) {
+                    const route = __pagesEntry.matchApiRoute?.(pagesUrl, stageRequest)?.route;
+                    return dispatchPagesResponseStage(stageRequest, "api", undefined, undefined, undefined, undefined, route?.pattern);
                   },
                 }
               : {}),
@@ -2376,7 +2380,7 @@ ${responseStageOnly ? "const __responseStageOptions = {" : "const __appRscHandle
                   renderPage(stageRequest, pagesUrl, _query, _ctx, _middlewareHeaders, renderOptions) {
                     const excluded = renderOptions?.noFallbackRoutes?.length ? new Set(renderOptions.noFallbackRoutes) : undefined;
                     const route = __pagesEntry.matchPageRoute?.(pagesUrl, stageRequest, excluded)?.route;
-                    return dispatchPagesResponseStage(stageRequest, "page", route?.dataKind, __pagesEntry.hasRequestAwareDocument, route?.runsInitialProps === true, renderOptions?.reportNoFallback ? { routes: renderOptions.noFallbackRoutes ?? [] } : undefined);
+                    return dispatchPagesResponseStage(stageRequest, "page", route?.dataKind, __pagesEntry.hasRequestAwareDocument, route?.runsInitialProps === true, renderOptions?.reportNoFallback ? { routes: renderOptions.noFallbackRoutes ?? [] } : undefined, route?.pattern);
                   },
                 }
               : {}),

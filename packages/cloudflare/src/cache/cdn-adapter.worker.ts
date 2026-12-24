@@ -949,8 +949,13 @@ export default {
       options: VinextResponseStageDispatchOptions,
     ): CloudflareResponseStageInvocation => {
       const expectedResponseStageBuildIdentity = getVinextCdnBuildIdentity();
-      // The identity is the key's, not the render's, and holds a Request.
-      const { cacheIdentity: _cacheIdentity, ...stageOptions } = options;
+      // The identity is the key's, not the render's, and holds a Request. The
+      // route pattern selects no response, so it must not key one.
+      const {
+        cacheIdentity: _cacheIdentity,
+        storedByPolicyOnlyRoute: _storedByPolicyOnlyRoute,
+        ...stageOptions
+      } = options;
       return {
         ...(expectedResponseStageBuildIdentity === null
           ? {}

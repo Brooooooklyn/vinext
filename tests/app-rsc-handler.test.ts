@@ -3120,6 +3120,38 @@ describe("createAppRscHandler", () => {
       expect(props).toMatchObject({ kind: "app-not-found" });
       expect(options).toEqual({ cache: "bypass" });
     });
+
+    it.each([
+      ["api", undefined, "/api/items/:id"],
+      ["page", "server", "/api/items/:id"],
+      ["page", "none", undefined],
+      ["page", "static", undefined],
+    ] as const)(
+      "names a hybrid Pages %s route with %s data only when it renders per request",
+      async (resourceKind, dataKind, expected) => {
+        const [, props, options] = await dispatchAbout(
+          {
+            renderPagesFallback: async (fallbackOptions) =>
+              fallbackOptions.dispatchPagesResponseStage?.(
+                fallbackOptions.request,
+                resourceKind,
+                dataKind,
+                false,
+                false,
+                undefined,
+                "/api/items/:id",
+              ) ?? null,
+          },
+          { path: "/docs/api/items/1" },
+        );
+
+        expect(props).toMatchObject({ kind: "hybrid-pages" });
+        expect(options).toEqual({
+          cache: "shared",
+          ...(expected === undefined ? {} : { storedByPolicyOnlyRoute: expected }),
+        });
+      },
+    );
   });
 
   // Next.js rewrites an intercepted request to the intercepting route's own app

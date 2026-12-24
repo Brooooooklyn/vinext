@@ -2302,12 +2302,17 @@ describe("App Router entry templates", () => {
     );
     expect(code).toContain("cacheabilityRequestProjection: __cacheabilityRequestProjection,");
     expect(code).not.toContain("virtual:vinext-cacheability-manifest");
-    expect(code).toContain('dispatchPagesResponseStage(stageRequest, "api")');
+    expect(code).toContain(
+      "const route = __pagesRequestEntry.matchApiRoute?.(pagesUrl, stageRequest)?.route;",
+    );
+    expect(code).toContain(
+      'dispatchPagesResponseStage(stageRequest, "api", undefined, undefined, undefined, undefined, route?.pattern)',
+    );
     expect(code).toContain(
       "const route = __pagesRequestEntry.matchPageRoute?.(pagesUrl, stageRequest, excluded)?.route;",
     );
     expect(code).toContain(
-      'dispatchPagesResponseStage(stageRequest, "page", route?.dataKind, __pagesRequestEntry.hasRequestAwareDocument, route?.runsInitialProps === true, renderOptions?.reportNoFallback ? { routes: renderOptions.noFallbackRoutes ?? [] } : undefined)',
+      'dispatchPagesResponseStage(stageRequest, "page", route?.dataKind, __pagesRequestEntry.hasRequestAwareDocument, route?.runsInitialProps === true, renderOptions?.reportNoFallback ? { routes: renderOptions.noFallbackRoutes ?? [] } : undefined, route?.pattern)',
     );
     expect(code).toContain("buildId: process.env.__VINEXT_BUILD_ID ?? null");
     expect(code).toContain("return __dispatchAppRequestStage(request, ctx, dispatchResponseStage");
