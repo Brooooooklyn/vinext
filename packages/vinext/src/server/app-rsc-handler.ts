@@ -245,6 +245,7 @@ import {
 } from "./request-tracing.js";
 import { isWebSocketUpgradeResponse } from "./websocket-upgrade-response.js";
 import { takeAppRouteHandlerOwnCachePolicyMarker } from "./route-handler-cache-policy-marker.js";
+import { lazyModule } from "../utils/lazy-module.js";
 
 type AppPageParams = Record<string, string | string[]>;
 type RequestContext = ReturnType<typeof requestContextFromRequest>;
@@ -364,6 +365,11 @@ function requestOptsOutOfWorkerResponseStage(
   if (request.headers.has(VINEXT_PRERENDER_ROUTE_PARAMS_HEADER)) return true;
   return false;
 }
+
+const loadFetchCache = lazyModule(async () => {
+  const { ensureFetchPatch, setCurrentFetchSoftTags } = await import("vinext/shims/fetch-cache");
+  return { ensureFetchPatch, setCurrentFetchSoftTags };
+});
 
 let parsedCacheabilityRequestProjection:
   | { buildId: string; manifest: CacheabilityManifest | null; raw: string }
@@ -3758,7 +3764,7 @@ async function handleAppRscRequest<TRoute extends AppRscHandlerRoute>(
           request.method,
         );
       }
-      const { setCurrentFetchSoftTags } = await import("vinext/shims/fetch-cache");
+      const { setCurrentFetchSoftTags } = await loadFetchCache();
       setCurrentFetchSoftTags(
         buildPageCacheTags(cleanPathname, [], [...route.routeSegments], "route"),
       );
@@ -4174,7 +4180,7 @@ export function createAppRscRequestHandler<TRoute extends AppRscHandlerRoute>(
           // execution. Keep its fetch runtime out of the request-stage startup
           // graph; single-stage handlers still install it before user code runs.
           if (!dispatchResponseStage) {
-            const { ensureFetchPatch } = await import("vinext/shims/fetch-cache");
+            const { ensureFetchPatch } = await loadFetchCache();
             ensureFetchPatch();
           }
           const preMiddlewareRequestContext = requestContextFromRequest(request);

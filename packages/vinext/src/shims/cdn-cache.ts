@@ -26,7 +26,10 @@
  */
 
 import {
+  getDataCacheHandler,
   hasPrerenderedPagesReader,
+  isBuiltInMemoryCacheHandler,
+  readPrerenderedStaticPage,
   type CacheHandlerValue,
   type IncrementalCacheValue,
 } from "./cache-handler.js";
@@ -311,8 +314,6 @@ export class DefaultCdnCacheAdapter implements CdnCacheAdapter {
   }
 
   async get(key: string, ctx?: Record<string, unknown>): Promise<CacheHandlerValue | null> {
-    const { getDataCacheHandler, isBuiltInMemoryCacheHandler, readPrerenderedStaticPage } =
-      await import("./cache-handler.js");
     const handler = getDataCacheHandler();
     // `next start` serves an automatically static page's build HTML whatever
     // the cache handler, without asking it. A custom handler never stores these
@@ -329,7 +330,6 @@ export class DefaultCdnCacheAdapter implements CdnCacheAdapter {
     data: IncrementalCacheValue | null,
     ctx?: Record<string, unknown>,
   ): Promise<void> {
-    const { getDataCacheHandler } = await import("./cache-handler.js");
     await getDataCacheHandler().set(key, data, ctx);
   }
 
