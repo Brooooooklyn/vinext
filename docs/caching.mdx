@@ -599,7 +599,7 @@ Like `fetch` itself, a cached `fetch` copies its URL, headers, `cf` and body whe
 
 ## Where generated metadata goes
 
-`generateMetadata()` can resolve after the rest of the page. Next.js streams a dynamic page, so its generated tags (`<title>`, canonical, robots and so on) arrive in `<body>` once they resolve. It renders a static or ISR page whole before serving it, so that page has them in `<head>`. Browsers and most crawlers read metadata in either place. Bots that match `htmlLimitedBots` wait for the metadata and get it in `<head>`, in both.
+`generateMetadata()` can resolve after the rest of the page. Next.js streams a dynamic page, so its generated tags (`<title>`, canonical, robots and so on) arrive in `<body>` once they resolve, unless they are ready when the document starts. It renders a static or ISR page whole before serving it, so that page has them in `<head>`. Browsers and most crawlers read metadata in either place. Bots that match `htmlLimitedBots` wait for the metadata and get it in `<head>`, in both.
 
 vinext streams every render that a visitor waits on, including the miss that stores a page, so the first byte doesn't wait for the whole page. Renders that no visitor waits on are rendered whole, and store generated metadata in `<head>`:
 
@@ -610,6 +610,6 @@ vinext streams every render that a visitor waits on, including the miss that sto
 
 This differs from Next.js in these cases:
 
-- **A page stored from a miss has generated metadata in `<body>`.** Its first regeneration replaces it with a `<head>` document. A `revalidate = false` page keeps it until it's invalidated or the cache drops it. With Workers Response Store or Workers Cache, deploying with `--warm-cache` stores the warmed pages with metadata in `<head>`.
+- **A page stored from a miss can have generated metadata in `<body>`,** when the metadata isn't ready as the document starts. Its first regeneration replaces it with a `<head>` document. A `revalidate = false` page keeps it until it's invalidated or the cache drops it. With Workers Response Store or Workers Cache, deploying with `--warm-cache` stores the warmed pages with metadata in `<head>`.
 - **A miss streams its first byte sooner.** Next.js waits for the whole page.
 - **On Workers Cache, a browser's own conditional request that misses the cache waits for the whole page,** like a revalidation.

@@ -66,6 +66,19 @@ export function traceResponseStart(response: Response): Response {
 }
 
 /**
+ * Trace a response marked as fully buffered, such as a page read from the
+ * cache, and hand it back as it is. As in `traceCachedResponseStart` below, the
+ * "start response" span is recorded as the response is handed back to be sent,
+ * not for a HEAD request, and the runtime sends the stored body itself.
+ */
+export function traceBufferedResponseStart(response: Response, requestMethod: string): Response {
+  if (response.body && requestMethod.toUpperCase() !== "HEAD") {
+    frameworkTracer.trace(createResponseStartSpanDescriptor(), () => undefined);
+  }
+  return response;
+}
+
+/**
  * Trace a response replayed by a cache above the framework renderer.
  *
  * Nothing in this request produces a replayed body, so it is marked as fully

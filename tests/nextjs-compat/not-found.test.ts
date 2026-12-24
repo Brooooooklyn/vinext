@@ -549,6 +549,30 @@ describe("Next.js compat: not-found", () => {
     },
   );
 
+  // Next.js 16.2.7 mounts such a route in the browser, where the boundary's
+  // title comes after the page's generateMetadata() title and wins. The page's
+  // stays in the body as inert markup until the browser takes it over.
+  it.each([
+    ["ready", true],
+    ["slow", false],
+  ])(
+    "only the access boundary's title is in the head beside generateMetadata()'s (%s)",
+    async (metadata, ready) => {
+      const { res, html } = await fetchHtml(baseUrl, `/caught-boundary-title/${metadata}`);
+      expect(res.status).toBe(403);
+      expect(html).toContain('id="caught-boundary-title-forbidden"');
+      expect(html).toContain('id="caught-boundary-title-sidebar"');
+      const headEnd = html.indexOf("</head>");
+      const head = html.slice(0, headEnd);
+      expect(head.match(/<title>[^<]*<\/title>/g)).toEqual(["<title>Boundary title</title>"]);
+      expect(html.slice(headEnd).match(/.{15}<title>[^<]*<\/title>/g)).toEqual([
+        '<div hidden=""><title>Page title</title>',
+      ]);
+      // Tags that are ready with the shell still go to the head.
+      expect(head.includes('<meta name="description" content="Page description"')).toBe(ready);
+    },
+  );
+
   // The page's forbidden() or unauthorized() and a slot's notFound() beside it
   // are each caught by their own boundary, beside the route's other slot.
   // Observed in Next.js 16.2.7: Turbopack answers the page's status, as here,

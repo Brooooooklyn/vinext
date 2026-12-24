@@ -904,7 +904,7 @@ describe("fetch cache shim", () => {
         const entries = getRequestContext().currentFetchDedupeEntries;
 
         // A fully buffered body with no after() work skips close tracking, so
-        // the response never reports closing.
+        // the entries go as the response is returned, before it counts as closed.
         const response = markFullyBufferedBody(new Response("done"));
         expect(closeAfterResponseWithBody(response, ctx)).toBe(response);
         expect(ctx.afterContext.responseClosed).toBe(false);

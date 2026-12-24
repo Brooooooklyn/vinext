@@ -23,6 +23,7 @@ import {
   APP_ROUTE_HEAD_ID_PREFIX,
   APP_SOURCE_PAGE_SEGMENTS_KEY,
   APP_STATIC_SIBLINGS_KEY,
+  APP_STREAMING_METADATA_BODY_ID_PREFIX,
   AppElementsWire,
   APP_SLOT_BINDINGS_KEY,
   APP_UNMATCHED_SLOT_WIRE_VALUE,
@@ -48,6 +49,10 @@ import {
   APP_RSC_RENDER_MODE_PREFETCH_LOADING_SHELL,
 } from "../packages/vinext/src/server/app-rsc-render-mode.js";
 import { makeThenableParams } from "../packages/vinext/src/shims/thenable-params.js";
+import {
+  withCaughtNotFoundBoundaries,
+  type CaughtNotFoundBoundaries,
+} from "../packages/vinext/src/shims/caught-not-found-boundaries.js";
 import {
   createMountedSlotToken,
   normalizeMountedSlotsHeader,
@@ -346,33 +351,27 @@ async function renderRouteDocument(
   elements: AppElements,
   routeId: string,
   onError?: (error: unknown) => void,
+  caught?: CaughtNotFoundBoundaries,
 ): Promise<string> {
   const { ElementsContext, Slot } = await import("../packages/vinext/src/shims/slot.js");
   // Match production Flight serialization, which starts the flat page and
   // route entries concurrently before the decoded route tree is rendered.
   const pageEntry = Object.entries(elements).find(([key]) => key.startsWith("page:"))?.[1];
-  return renderHtml(
+  const document = createElement(
+    "html",
+    null,
+    createElement("head"),
     createElement(
-      "html",
+      "body",
       null,
-      createElement("head"),
       createElement(
-        "body",
-        null,
-        createElement(
-          ElementsContext.Provider,
-          { value: elements },
-          createElement(
-            Fragment,
-            null,
-            pageEntry as ReactNode,
-            createElement(Slot, { id: routeId }),
-          ),
-        ),
+        ElementsContext.Provider,
+        { value: elements },
+        createElement(Fragment, null, pageEntry as ReactNode, createElement(Slot, { id: routeId })),
       ),
     ),
-    onError,
   );
+  return renderHtml(caught ? withCaughtNotFoundBoundaries(caught, document) : document, onError);
 }
 
 function readDocumentSection(html: string, tagName: "head" | "body"): string {
@@ -485,6 +484,9 @@ function PageProbe() {
 }
 
 async function generatePageMetadata() {
+  // Slow, as upstream's fixtures are: React hoists metadata that is ready with
+  // the shell into the head.
+  await new Promise((resolve) => setTimeout(resolve, 50));
   return {
     title: "generated page",
     alternates: {
@@ -501,6 +503,7 @@ async function buildGeneratedMetadataRouteElements(
   serveStreamingMetadata?: boolean,
   options: {
     generateMetadata?: () => Promise<Record<string, unknown>>;
+    page?: () => ReactNode | Promise<ReactNode>;
     placeStreamedMetadataInHead?: boolean;
   } = {},
 ): Promise<AppElements> {
@@ -514,7 +517,7 @@ async function buildGeneratedMetadataRouteElements(
       notFound: null,
       notFounds: [null],
       page: {
-        default: PageProbe,
+        default: options.page ?? PageProbe,
         generateMetadata: options.generateMetadata ?? generatePageMetadata,
       },
       params: [],
@@ -720,12 +723,124 @@ describe("app page route wiring helpers", () => {
 
     expect(head).not.toContain("<title>generated page</title>");
     expect(head).not.toContain('rel="canonical"');
-    expect(head).not.toContain('hreflang="en-US"');
+    expect(head).not.toContain('hrefLang="en-US"');
     expect(head).not.toContain('name="robots"');
     expect(body).toContain("<title>generated page</title>");
     expect(body).toContain('rel="canonical" href="https://example.com/generated"');
-    expect(body).toContain('href="https://example.com/en/generated" hreflang="en-US"');
+    expect(body).toContain('hrefLang="en-US" href="https://example.com/en/generated"');
     expect(body).toContain('name="robots" content="noindex, nofollow"');
+  });
+
+  it("puts generated metadata that is ready with the shell in the head", async () => {
+    // Like Next.js, which renders the tags inside a Suspense boundary: React
+    // hoists those rendered before the shell flushes, and nothing is left to
+    // reveal later.
+    // https://github.com/vercel/next.js/blob/canary/packages/next/src/lib/metadata/metadata.tsx
+    const elements = await buildGeneratedMetadataRouteElements("HeadlessChrome", undefined, true, {
+      async generateMetadata() {
+        return {
+          title: "ready metadata",
+          alternates: { canonical: "https://example.com/ready" },
+        };
+      },
+      async page() {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        return createElement("main", null, "Slower page");
+      },
+    });
+    const html = await renderRouteDocument(elements, "route:/generated");
+    const head = readDocumentSection(html, "head");
+    const body = readDocumentSection(html, "body");
+
+    expect(head).toContain("<title>ready metadata</title>");
+    expect(head).toContain('rel="canonical" href="https://example.com/ready"');
+    expect(body).toContain("Slower page");
+    expect(body).not.toContain("<title>");
+    expect(body).not.toContain("$RC");
+  });
+
+  // Next.js mounts such a route in the browser, where the boundary's title,
+  // mounted below the metadata's, names the document. React's own orders here
+  // give the metadata's instead: it writes it first, and hydrates it last.
+  it.each([
+    { status: 403, id: "page:403", title: "403: This page could not be accessed." },
+    { status: 404, id: "page", title: "404: This page could not be found." },
+    { status: 401, id: "page:401", title: "401: You're not authorized to access this page." },
+  ])(
+    "keeps the metadata's title behind the built-in $status page's when the document renders it caught",
+    async ({ id, title }) => {
+      for (const ready of [true, false]) {
+        const elements = await buildGeneratedMetadataRouteElements(
+          "HeadlessChrome",
+          undefined,
+          true,
+          {
+            async generateMetadata() {
+              if (!ready) await new Promise((resolve) => setTimeout(resolve, 50));
+              return {
+                title: "denied metadata",
+                alternates: { canonical: "https://example.com/denied" },
+              };
+            },
+            async page() {
+              if (ready) await new Promise((resolve) => setTimeout(resolve, 50));
+              return createElement("main", null, "Page");
+            },
+          },
+        );
+        const html = await renderRouteDocument(elements, "route:/generated", undefined, {
+          ids: new Set([id]),
+          rendered: new Set<string>(),
+        });
+        const head = readDocumentSection(html, "head").replaceAll("&#x27;", "'");
+
+        expect(head.match(/<title>[^<]*<\/title>/g)).toEqual([`<title>${title}</title>`]);
+        // As inert markup, which the browser takes over once it knows whether
+        // the metadata came before the route mounted.
+        expect(readDocumentSection(html, "body").match(/.{15}<title>[^<]*<\/title>/g)).toEqual([
+          '<div hidden=""><title>denied metadata</title>',
+        ]);
+        // The other tags don't compete with the boundary's.
+        expect(head.includes('rel="canonical" href="https://example.com/denied"')).toBe(ready);
+      }
+    },
+  );
+
+  it("places streamed metadata ahead of the layouts", () => {
+    // As in Next.js, a document's generated title comes before one that the
+    // page renders itself, and the first title names the tab.
+    const elements = buildAppPageElements({
+      element: createElement(PageProbe),
+      makeThenableParams,
+      matchedParams: {},
+      metadataPlacement: "body",
+      resolveHead: createResolvedHead,
+      route: {
+        error: null,
+        errors: [null],
+        layoutTreePositions: [0],
+        layouts: [{ default: RootLayout }],
+        loading: null,
+        notFound: null,
+        notFounds: [null],
+        routeSegments: ["dashboard"],
+        templateTreePositions: [],
+        templates: [],
+      },
+      routePath: "/dashboard",
+      rootNotFoundModule: null,
+    });
+    const slotIds: unknown[] = [];
+    findElement(elements["route:/dashboard"], (element) => {
+      if (getElementTypeName(element.type) === "Slot") slotIds.push(element.props.id);
+      return false;
+    });
+
+    expect(slotIds.slice(0, 3)).toEqual([
+      `${APP_ROUTE_HEAD_ID_PREFIX}route:/dashboard`,
+      `${APP_STREAMING_METADATA_BODY_ID_PREFIX}route:/dashboard`,
+      "layout:/",
+    ]);
   });
 
   it("renders generated metadata in the head for configured html-limited bots", async () => {

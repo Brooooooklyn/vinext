@@ -4,6 +4,8 @@ import React from "react";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { AppElementsWire } from "../packages/vinext/src/server/app-elements.js";
 import { dispatchAppPage } from "../packages/vinext/src/server/app-page-dispatch.js";
+import { isFullyBufferedBody } from "../packages/vinext/src/server/fully-buffered-response.js";
+import { frameworkTracer } from "../packages/vinext/src/server/tracer.js";
 import { renderAppPageHttpAccessFallback } from "../packages/vinext/src/server/app-page-boundary-render.js";
 import { resolveAppPageInterceptSegmentConfig } from "../packages/vinext/src/server/app-page-intercept-segment-config.js";
 import {
@@ -1514,6 +1516,47 @@ describe("app page dispatch", () => {
     expect(response.status).toBe(200);
     expect(response.headers.get("x-vinext-cache")).toBe("HIT");
     await expect(response.text()).resolves.toBe("<html>cached</html>");
+  });
+
+  it("hands a cached page on as fully buffered, and a rendered one as a stream", async () => {
+    const cached = await dispatchAppPage(
+      createDispatchOptions({
+        isProduction: true,
+        isrGet: vi.fn(async () =>
+          buildISRCacheEntry(buildCachedAppPageValue("<html>cached</html>")),
+        ),
+        revalidateSeconds: 60,
+      }).options,
+    );
+    expect(cached.headers.get("x-vinext-cache")).toBe("HIT");
+    expect(isFullyBufferedBody(cached)).toBe(true);
+    await expect(cached.text()).resolves.toBe("<html>cached</html>");
+
+    const rendered = await dispatchAppPage(createDispatchOptions().options);
+    expect(isFullyBufferedBody(rendered)).toBe(false);
+    await expect(rendered.text()).resolves.toBe("<html>page</html>");
+  });
+
+  it("records the start of a cached page's response", async () => {
+    const trace = vi.spyOn(frameworkTracer, "trace");
+    try {
+      const response = await dispatchAppPage(
+        createDispatchOptions({
+          isProduction: true,
+          isrGet: vi.fn(async () =>
+            buildISRCacheEntry(buildCachedAppPageValue("<html>cached</html>")),
+          ),
+          revalidateSeconds: 60,
+        }).options,
+      );
+      expect(response.headers.get("x-vinext-cache")).toBe("HIT");
+      await expect(response.text()).resolves.toBe("<html>cached</html>");
+      expect(
+        trace.mock.calls.filter(([{ type }]) => type === "NextNodeServer.startResponse"),
+      ).toHaveLength(1);
+    } finally {
+      trace.mockRestore();
+    }
   });
 
   it("sends the request's navigation params and path on a cached RSC hit", async () => {
