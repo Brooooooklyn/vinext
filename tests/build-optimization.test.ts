@@ -183,7 +183,8 @@ describe("clientManualChunks", () => {
 
   it("keeps shared vinext shims in the runtime chunk", () => {
     expect(clientManualChunks("/vinext/shims/link.js")).toBe("vinext");
-    expect(appClientManualChunks("/vinext/shims/navigation.js")).toBe("vinext");
+    expect(appClientManualChunks("/vinext/shims/internal/router-context.js")).toBe("vinext");
+    expect(appOnlyClientManualChunks("/vinext/shims/navigation.js")).toBe("vinext");
   });
 
   it("leaves Pages Router page-owned client shims to the pages that import them", () => {
@@ -240,7 +241,7 @@ describe("clientManualChunks", () => {
     expect(appClientManualChunks("/vinext/server/navigation-planner.js")).toBeUndefined();
   });
 
-  it("gives the next/navigation hooks their own chunk in Pages Router builds", () => {
+  it("gives the next/navigation hooks their own chunk when there are Pages Router pages", () => {
     for (const shim of [
       "internal/navigation-untracked.ts",
       "internal/pages-router-accessor.ts",
@@ -252,7 +253,9 @@ describe("clientManualChunks", () => {
       "unrecognized-action-error.ts",
     ]) {
       expect(clientManualChunks(`/vinext/shims/${shim}`)).toBe("vinext-navigation");
-      expect(appClientManualChunks(`/vinext/shims/${shim}`)).toBe("vinext");
+      expect(appClientManualChunks(`/vinext/shims/${shim}`)).toBe("vinext-navigation");
+      // Every App-only page loads the hooks, so they stay in "vinext".
+      expect(appOnlyClientManualChunks(`/vinext/shims/${shim}`)).toBe("vinext");
     }
     // next/error imports next/navigation, so it loads only with the pages that use it.
     expect(clientManualChunks("/vinext/shims/error.tsx")).toBeUndefined();
