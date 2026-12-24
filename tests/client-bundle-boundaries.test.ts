@@ -97,6 +97,15 @@ class ClientBundle {
     return [...this.#chunks.values()].flatMap((chunk) => this.#vinextModules(chunk));
   }
 
+  /** The npm packages the build puts in these files' chunks, or in any client chunk. */
+  packages(files: string[] = [...this.#chunks.keys()]): string[] {
+    const ids = files.flatMap((file) => this.#chunks.get(file)!.moduleIds);
+    const names = ids.flatMap(
+      (id) => /.*[\\/]node_modules[\\/]((?:@[^\\/]+[\\/])?[^\\/]+)/.exec(id)?.[1] ?? [],
+    );
+    return [...new Set(names.map((name) => name.split(path.sep).join("/")))];
+  }
+
   /** The chunk a module ends up in. */
   chunkOf(matches: string | RegExp): Rolldown.OutputChunk {
     const chunks = [...this.#chunks.values()].filter((chunk) =>
@@ -219,6 +228,9 @@ const APP_ROUTER_RUNTIME = [
 /** Resolves which router owns a URL after config rewrites. */
 const REWRITE_AWARE_OWNER = "shims/internal/hybrid-client-route-owner";
 
+/** Where next/image loads unpic: the browser needs it only for some images. */
+const UNPIC_OWNER = "shims/image-unpic";
+
 const CONFIG_RULES: NextConfig = {
   redirects: async () => [{ source: "/old", destination: "/about", permanent: false }],
   rewrites: async () => ({
@@ -296,6 +308,30 @@ describe.each([
     expect(link.dynamicImports).toContain(
       bundle.chunkOf("shims/internal/link-app-runtime").fileName,
     );
+  });
+
+  // unpic has the URL formats of every image CDN, and ipaddr.js parses every
+  // form of an address: 10 KB compressed that most images have no use for.
+  it("loads next/image without the libraries only some remote images need", () => {
+    const image = bundle.chunkOf("shims/image");
+    for (const entries of [
+      [appEntry(), image],
+      [pagesEntry(), page("legacy")],
+    ]) {
+      expect(bundle.loadedWith(...entries)).toContain("shims/image");
+      expect(bundle.loadedWith(...entries)).not.toContain(UNPIC_OWNER);
+      const packages = bundle.packages(bundle.filesLoadedWith(...entries));
+      expect(packages).toContain("react");
+      expect(packages.filter((name) => name.includes("unpic"))).toEqual([]);
+    }
+    // Loaded for an image on an image CDN, by a chunk with nothing else.
+    expect(bundle.loadedOnDemandBy(image)).toContain(UNPIC_OWNER);
+    const unpic = bundle.chunkOf(UNPIC_OWNER);
+    expect(bundle.packages([unpic.fileName])).toContain("unpic");
+    expect(unpic.fileName).not.toBe(image.fileName);
+    // The browser has its own version of the check.
+    expect(bundle.packages()).not.toContain("ipaddr.js");
+    expect(bundle.all().map(({ module }) => module)).not.toContain("shims/image-private-ip");
   });
 
   it("loads the config matchers only for config rewrites, and never with a page", () => {

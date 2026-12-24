@@ -5,13 +5,15 @@
  * attacks via next/image. Covers hostname globs, pathname globs, protocol,
  * port, and search matching — mirroring Next.js's matchRemotePattern semantics.
  */
+import { createRequire } from "node:module";
 import { describe, it, expect } from "vite-plus/test";
 import {
   matchRemotePattern,
   hasRemoteMatch,
-  isPrivateIp,
   type RemotePattern,
 } from "../packages/vinext/src/shims/image-config.js";
+import { isPrivateIp } from "../packages/vinext/src/shims/image-private-ip.js";
+import { isPrivateIp as isPrivateIpInBrowser } from "../packages/vinext/src/shims/image-private-ip.browser.js";
 
 // ─── matchRemotePattern: hostname matching ──────────────────────────────
 
@@ -351,5 +353,105 @@ describe("isPrivateIp", () => {
     expect(isPrivateIp("www.vercel.com")).toBe(false);
     expect(isPrivateIp("nextjs.org")).toBe(false);
     expect(isPrivateIp("docs.nextjs.org")).toBe(false);
+  });
+});
+
+// The browser has its own version, without ipaddr.js. A remote image hydrates
+// from the server's HTML only if both give the same answer for its hostname,
+// which is one the URL parser has normalized.
+describe("isPrivateIp in the browser", () => {
+  type Address = { toByteArray(): number[] };
+  type AddressClass = {
+    prototype: { SpecialRanges: Record<string, [Address, number] | [Address, number][]> };
+  };
+  const require = createRequire(new URL("../packages/vinext/package.json", import.meta.url));
+  const ipaddr = require("ipaddr.js") as { IPv4: AddressClass; IPv6: AddressClass };
+
+  const toHost = (value: bigint, size: number): string => {
+    const digits = value.toString(16).padStart(size / 4, "0");
+    return size === 32
+      ? digits
+          .match(/../g)!
+          .map((byte) => parseInt(byte, 16))
+          .join(".")
+      : `[${digits.match(/..../g)!.join(":")}]`;
+  };
+  /** The first and last address of every block, and the ones next to them. */
+  const blockEdges = ({ prototype }: AddressClass, size: number): string[] =>
+    Object.values(prototype.SpecialRanges)
+      .flatMap((blocks) => (Array.isArray(blocks[0]) ? blocks : [blocks]) as [Address, number][])
+      .flatMap(([address, length]) => {
+        const first = BigInt(
+          `0x${address
+            .toByteArray()
+            .map((byte) => byte.toString(16).padStart(2, "0"))
+            .join("")}`,
+        );
+        const last = first | ((1n << BigInt(size - length)) - 1n);
+        return [first - 1n, first, last, last + 1n]
+          .filter((value) => value >= 0n && value < 1n << BigInt(size))
+          .map((value) => toHost(value, size));
+      });
+
+  const expectSameAnswers = (hosts: string[]) => {
+    const hostnames = hosts.map((host) => new URL(`http://${host}/`).hostname);
+    expect(
+      hostnames.filter((hostname) => isPrivateIpInBrowser(hostname) !== isPrivateIp(hostname)),
+    ).toEqual([]);
+    return hostnames;
+  };
+
+  it("agrees with the server on the edges of every block ipaddr.js knows", () => {
+    const ipv4 = blockEdges(ipaddr.IPv4, 32);
+    const ipv6 = blockEdges(ipaddr.IPv6, 128);
+    expect(ipv4.length).toBeGreaterThan(50);
+    expect(ipv6.length).toBeGreaterThan(50);
+    const hostnames = expectSameAnswers([
+      ...ipv4,
+      ...ipv6,
+      ...ipv4.map((address) => `[::ffff:${address}]`),
+      ...ipv4.map((address) => `[64:ff9b::${address}]`),
+      ...ipv4.map((address) => `[::${address}]`),
+    ]);
+    const answers = new Set(hostnames.map(isPrivateIpInBrowser));
+    expect(answers).toEqual(new Set([true, false]));
+  });
+
+  it("agrees with the server across the address space", () => {
+    // A fixed sequence, so a failure repeats.
+    let seed = 1n;
+    const next = () => (seed = (seed * 6364136223846793005n + 1442695040888963407n) % (1n << 64n));
+    const hosts = Array.from({ length: 4000 }, (_, index) =>
+      index % 2 ? toHost(next() >> 32n, 32) : toHost((next() << 64n) | next(), 128),
+    );
+    expectSameAnswers(hosts);
+  });
+
+  it("agrees with the server on other forms of an address and on names", () => {
+    const hostnames = expectSameAnswers([
+      "0x7f.1",
+      "2130706433",
+      "017700000001",
+      "127.0.0.01",
+      "8.8.8.8",
+      "8.8.2056",
+      "[::1]",
+      "[::]",
+      "[1::]",
+      "[2606:4700::1111]",
+      "localhost",
+      "vercel.com",
+      "cafe.be",
+      "1.2.3.4.example.com",
+      "10.0.0.5.nip.io",
+    ]);
+    expect(hostnames.filter(isPrivateIpInBrowser)).toEqual([
+      "127.0.0.1",
+      "127.0.0.1",
+      "127.0.0.1",
+      "127.0.0.1",
+      "[::1]",
+      "[::]",
+    ]);
   });
 });

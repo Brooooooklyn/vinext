@@ -23,10 +23,12 @@ const ROUTE_OWNED_CLIENT_SHIMS = new Set([
   "head",
   "head-state",
   "image",
-  // Only image-props imports it. A group also takes in its modules'
-  // dependencies, so in "vinext" it would load ipaddr.js on every page.
+  "image-cdn-url",
+  "image-cdn.browser",
   "image-config",
+  "image-private-ip.browser",
   "image-props",
+  "image-unpic",
   "internal/hybrid-client-route-owner",
   "layout-segment-context",
   "legacy-image",
@@ -41,15 +43,18 @@ const ROUTE_OWNED_CLIENT_SHIMS = new Set([
 // Pages builds leave them to graph-based chunking so they load with the pages
 // that use them, instead of with the shared "vinext" chunk on every page. The
 // shims the entry imports stay in "vinext", so page chunks never import the
-// entry chunk. `image-config` is listed because a group also takes in its
-// modules' dependencies, so it would keep ipaddr.js in "vinext".
+// entry chunk.
 const PAGE_OWNED_CLIENT_SHIMS = new Set([
   "dynamic",
   "dynamic-preload-chunks",
   "form",
   "image",
+  "image-cdn-url",
+  "image-cdn.browser",
   "image-config",
+  "image-private-ip.browser",
   "image-props",
+  "image-unpic",
   "legacy-image",
   "offline",
   "script",

@@ -277,11 +277,19 @@ try {
     await deps[name]?.processing;
     libraries[name] = deps[name] ? fs.readFileSync(deps[name].file, "utf8") : null;
   }
-  // Served raw from node_modules, so Vite would not discover its imports.
-  const imageConfig = await server.environments.client.transformRequest(
-    "/node_modules/vinext/dist/shims/image-config.js",
-  );
-  const ipaddrImport = imageConfig.code.match(/from "([^"]*ipaddr[^"]*)"/)?.[1] ?? null;
+  // Served raw from node_modules, so Vite would not discover their imports.
+  const imageImport = async (module, imported) => {
+    const { code } = await server.environments.client.transformRequest(
+      "/node_modules/vinext/dist/shims/" + module + ".js",
+    );
+    const imports = [...code.matchAll(/(?:from|import) "([^"]+)"/g)].map((match) => match[1]);
+    return imports.find((specifier) => specifier.includes(imported)) ?? null;
+  };
+  const imageImports = {
+    unpic: await imageImport("image-unpic", "unpic"),
+    cdnImage: await imageImport("image", "image-cdn."),
+    privateIp: await imageImport("image-props", "image-private-ip"),
+  };
   // Server environments pre-bundle with platform "node" (or "neutral" on
   // Cloudflare), where Vite leaves require() calls to excluded ids as is.
   const rscOptimizer = server.environments.rsc.depsOptimizer;
@@ -308,7 +316,7 @@ try {
     runtime: runtimeEntryUrl && (await importUrl(runtimeEntryUrl, "/dist/shims/navigation.js")),
   };
   console.log(
-    "probe:" + JSON.stringify({ deps: Object.keys(deps), libraries, ipaddrImport, navigationUrls }),
+    "probe:" + JSON.stringify({ deps: Object.keys(deps), libraries, imageImports, navigationUrls }),
   );
 } finally {
   await server.close();
@@ -372,10 +380,10 @@ describe("client dependency scan", () => {
   // A pre-bundled shim carries its own copy of vinext's module state, so
   // <Link> navigations would not reach the app's instrumentation hooks.
   it("keeps an installed vinext's next/* shims out of the dependency optimizers", async () => {
-    const { deps, libraries, ipaddrImport, navigationUrls } = await runProbe<{
+    const { deps, libraries, imageImports, navigationUrls } = await runProbe<{
       deps: string[];
       libraries: Record<string, string | null>;
-      ipaddrImport: string | null;
+      imageImports: Record<"unpic" | "cdnImage" | "privateIp", string | null>;
       navigationUrls: { app: string | null; runtime: string | null };
     }>(createInstalledVinextProject());
     expect(deps).toEqual(expect.arrayContaining(["esm-nav-lib", "cjs-link-lib"]));
@@ -394,8 +402,11 @@ describe("client dependency scan", () => {
     for (const code of Object.values(libraries)) {
       expect(code).not.toMatch(/\.\/(?:navigation|link)-[\w-]+\.js/);
     }
-    // The raw next/image shim's CommonJS dependency must still be pre-bundled.
-    expect(ipaddrImport).toContain("/.vite/deps/");
+    // The raw next/image shim's dependency must still be pre-bundled, and the
+    // browser gets the modules that don't import ipaddr.js or unpic at once.
+    expect(imageImports.unpic).toContain("/.vite/deps/");
+    expect(imageImports.cdnImage).toContain("/dist/shims/image-cdn.browser.js");
+    expect(imageImports.privateIp).toContain("/dist/shims/image-private-ip.browser.js");
     // One browser module instance: the same URL, version query included.
     expect(navigationUrls.app).toMatch(/\/dist\/shims\/navigation\.js\?v=/);
     expect(navigationUrls.runtime).toBe(navigationUrls.app);

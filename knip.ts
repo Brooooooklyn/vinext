@@ -55,6 +55,8 @@ export default {
         "@vercel/og",
         // The CommonJS syntax tests resolve this from vinext's install, not the root workspace.
         "vite-plugin-commonjs",
+        // The image config test compares with the version in vinext's install.
+        "ipaddr.js",
         // The Static Assets worker test resolves this from the Cloudflare fixture's wrangler install.
         "miniflare",
         // scripts/version.mts resolves release APIs from the pinned Changesets CLI,

@@ -1,10 +1,13 @@
 import { expect, test, type Page, type APIRequestContext } from "@playwright/test";
 
-// next/image's remote-pattern checks use ipaddr.js. It should load only on the
-// routes that render next/image, never with the runtime on every route.
-const IPADDR_MARKER = "neither IPv6 nor IPv4";
+// The remote image checks of next/image should load only on the routes that
+// render it, never with the runtime on every route.
+const REMOTE_CHECK_MARKER = "is not configured in images.remotePatterns";
+// Those checks use ipaddr.js on the server. The browser has a smaller version,
+// and loads unpic only for an image on an image CDN (see image-cdn.spec.ts).
+const LIBRARY_MARKERS = ["neither IPv6 nor IPv4", "ci_url_encoded"];
 
-async function loadsIpaddr(page: Page, request: APIRequestContext, path: string) {
+async function loadedScripts(page: Page, request: APIRequestContext, path: string) {
   await page.goto(path);
   await page.waitForFunction(() => (window as any).__NEXT_HYDRATED_AT !== undefined);
   const urls = await page.evaluate(() =>
@@ -14,11 +17,18 @@ async function loadsIpaddr(page: Page, request: APIRequestContext, path: string)
       .filter((name) => new URL(name).pathname.endsWith(".js")),
   );
   const scripts = await Promise.all(urls.map(async (url) => (await request.get(url)).text()));
-  return scripts.some((code) => code.includes(IPADDR_MARKER));
+  return scripts.join("\n");
 }
 
-test("only routes that render next/image load ipaddr.js", async ({ page, request }) => {
-  expect(await loadsIpaddr(page, request, "/about")).toBe(false);
-  expect(await loadsIpaddr(page, request, "/nextjs-compat/image-blur-placeholder")).toBe(true);
+test("only routes that render next/image load its remote image checks", async ({
+  page,
+  request,
+}) => {
+  const about = await loadedScripts(page, request, "/about");
+  expect(about).not.toContain(REMOTE_CHECK_MARKER);
+
+  const image = await loadedScripts(page, request, "/nextjs-compat/image-blur-placeholder");
+  expect(image).toContain(REMOTE_CHECK_MARKER);
+  for (const marker of LIBRARY_MARKERS) expect(image).not.toContain(marker);
   await expect(page.locator("#transparent-image")).toBeVisible();
 });
