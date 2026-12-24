@@ -262,6 +262,9 @@ describe("clientManualChunks", () => {
     expect(appClientManualChunks("/vinext/shims/app-router-tree-context.js")).toBeUndefined();
     expect(appClientManualChunks("/vinext/shims/compat-router.js")).toBeUndefined();
     expect(appClientManualChunks("/vinext/shims/dynamic.js")).toBeUndefined();
+    expect(appClientManualChunks("/vinext/shims/error.tsx")).toBeUndefined();
+    expect(appClientManualChunks("/vinext/shims/head.ts")).toBeUndefined();
+    expect(appClientManualChunks("/vinext/shims/head-state.ts")).toBeUndefined();
     expect(appClientManualChunks("/vinext/shims/link.js")).toBeUndefined();
     expect(appClientManualChunks("/vinext/shims/router.ts")).toBeUndefined();
     expect(appClientManualChunks("/vinext/shims/image.tsx?client")).toBeUndefined();
