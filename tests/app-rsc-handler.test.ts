@@ -13640,6 +13640,114 @@ describe("createAppRscHandler", () => {
     ]);
   });
 
+  describe("request URL", () => {
+    // One parsed URL serves the config rules, the Pages data check and the
+    // trailing slash of a locale root, so none may change it for another.
+    const i18nConfig = { locales: ["en", "fr"], defaultLocale: "en" };
+    const createUrlHandler = async (basePath: string) => {
+      const { applyLocaleToRoutes } =
+        await import("../packages/vinext/src/config/config-matchers.js");
+      const pages: { data: string | undefined; pathname: string | undefined }[] = [];
+      const handler = createHandler({
+        basePath,
+        configHeaders: applyLocaleToRoutes(
+          [
+            { source: "/", headers: [{ key: "x-locale-root", value: "1" }] },
+            {
+              source: "/:path*",
+              has: [
+                { type: "host" as const, key: "host", value: "example.test" },
+                { type: "query" as const, key: "from", value: "(?<from>.*)" },
+              ],
+              headers: [{ key: "x-from", value: ":from" }],
+            },
+          ],
+          i18nConfig,
+          "header",
+          { trailingSlash: true },
+        ),
+        configRewrites: {
+          afterFiles: [],
+          beforeFiles: applyLocaleToRoutes(
+            [
+              {
+                source: "/old/:slug",
+                has: [{ type: "query" as const, key: "from", value: "(?<from>.*)" }],
+                destination: "/products/:slug?via=:from",
+              },
+            ],
+            i18nConfig,
+            "rewrite",
+            { trailingSlash: true },
+          ),
+          fallback: [],
+        },
+        i18nConfig,
+        matchRequestRoute: () => null,
+        matchRoute: () => null,
+        async renderPagesFallback({ pagesDataRequest, pathname }) {
+          pages.push({ data: pagesDataRequest?.url, pathname });
+          return new Response("page");
+        },
+        trailingSlash: true,
+      });
+      return { handler, pages };
+    };
+
+    for (const basePath of ["", "/docs"]) {
+      const origin = "https://example.test";
+      it.each([
+        { from: null, page: "/", root: true, target: "/" },
+        { from: null, page: "/fr/", root: true, target: "/fr/" },
+        { from: "mail", page: "/fr/", root: true, target: "/fr/?from=mail" },
+        { from: "a b", page: "/en/products/7", root: false, target: "/old/7/?from=a%20b" },
+        { from: "é", page: "/fr/products/7", root: false, target: "/fr/old/7/?from=%C3%A9" },
+        {
+          from: null,
+          page: "/",
+          root: false,
+          target: "/_next/data/build-id/index.json",
+        },
+        {
+          from: "mail",
+          page: "/fr/products/7",
+          root: false,
+          target: "/_next/data/build-id/fr/old/7.json?from=mail",
+        },
+      ])(`applies every rule to ${basePath}$target`, async ({ from, page, root, target }) => {
+        const url = `${origin}${basePath}${target}`;
+        const { handler, pages } = await createUrlHandler(basePath);
+        const response = await handler(new Request(url), null);
+
+        expect(response.status).toBe(200);
+        expect(response.headers.get("x-locale-root")).toBe(root ? "1" : null);
+        expect(response.headers.get("x-from")).toBe(from);
+        expect(pages.at(-1)?.pathname).toContain(page);
+        const isData = target.startsWith("/_next/data/");
+        expect(pages.at(-1)?.data).toBe(isData ? `${origin}${target}` : undefined);
+      });
+    }
+
+    it("traces the target of a request that no Worker entry traces", async () => {
+      const handler = createHandler({
+        configHeaders: [],
+        dispatchMatchedPage: async () => new Response("page"),
+      });
+      capturedNotFoundSpans.length = 0;
+      captureNotFoundSpans = true;
+      try {
+        await handler(new Request("https://example.test/docs/about?a=1#hash"), null);
+        expect(
+          capturedNotFoundSpans.find(
+            ({ descriptor }) => descriptor.type === "BaseServer.handleRequest",
+          )?.descriptor.attributes["http.target"],
+        ).toBe("/docs/about?a=1");
+      } finally {
+        captureNotFoundSpans = false;
+      }
+    });
+  });
+
   it("returns config redirects before route dispatch and skips finalization", async () => {
     const dispatchMatchedPage = vi.fn(async () => new Response("page", { status: 200 }));
     const handler = createHandler({

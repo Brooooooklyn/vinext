@@ -1133,6 +1133,7 @@ async function applyConfigHeadersToMiddlewareRedirect(
 }
 
 function requestWithoutRscCacheBustingSearchParam(request: Request): Request {
+  if (!request.url.includes("?")) return request;
   const url = new URL(request.url);
   // `hasRscCacheBustingSearchParam` and `stripRscCacheBustingSearchParam` share
   // the same encoding-aware matcher (`isRscCacheBustingSearchPair`), so the
@@ -4082,6 +4083,7 @@ export function createAppRscRequestHandler<TRoute extends AppRscHandlerRoute>(
       rawRequest.headers.get(VINEXT_MW_CTX_HEADER),
       options.devForwardedMiddlewareContextKey,
     );
+    // Shared by everything below that only reads the request's URL.
     const rawUrl = new URL(rawRequest.url);
     let pagesDataCandidate: Request | null = null;
     if (
@@ -4191,7 +4193,11 @@ export function createAppRscRequestHandler<TRoute extends AppRscHandlerRoute>(
             const { ensureFetchPatch } = await loadFetchCache();
             ensureFetchPatch();
           }
-          const preMiddlewareRequestContext = requestContextFromRequest(request);
+          const preMiddlewareRequestContext = requestContextFromRequest(
+            request,
+            // A `/_next/data` request was given its page's URL.
+            isPagesDataRequest ? undefined : rawUrl,
+          );
           const middlewareContext: AppRscMiddlewareContext = {
             headers: null,
             requestHeaders: null,
@@ -4239,7 +4245,7 @@ export function createAppRscRequestHandler<TRoute extends AppRscHandlerRoute>(
             // Read the raw URL: `request` already has a `/_next/data`
             // pathname rewritten to its page path.
             restoreLocaleRootTrailingSlash: shouldRestoreLocaleRootTrailingSlash(
-              new URL(rawRequest.url).pathname,
+              rawUrl.pathname,
               options,
             ),
             middlewareHeaders: middlewareContext.headers,
@@ -4287,7 +4293,6 @@ export function createAppRscRequestHandler<TRoute extends AppRscHandlerRoute>(
     options.registerCacheAdapters();
     await options.ensureInstrumentation?.(isExecutionContextLike(ctx) ? ctx : null);
 
-    const traceUrl = new URL(rawRequest.url);
     return traceFrameworkRequest({
       callback: () =>
         handleAppRscRequestLifecycle(
@@ -4303,7 +4308,11 @@ export function createAppRscRequestHandler<TRoute extends AppRscHandlerRoute>(
       headers: rawRequest.headers,
       isRsc: rawRequest.headers.get(RSC_HEADER) === "1",
       method: rawRequest.method,
-      target: traceUrl.pathname + traceUrl.search,
+      // Only read when no Worker entry traces the request already.
+      get target() {
+        const { pathname, search } = new URL(rawRequest.url);
+        return pathname + search;
+      },
     });
   };
 
