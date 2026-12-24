@@ -8,7 +8,11 @@ checked by a second reader. "Guess" and "calculated" mean that nobody has measur
 Today every page and every file in `public/` goes through the Worker (`runWorkerFirst: ["/*", ...]`). A page that is fully static, such as
 the landing page, could be a static asset: Cloudflare then answers near the visitor, starts no isolate and charges nothing for it.
 The routing works in Cloudflare's local asset router, with a line `/ /_vinext/pages/index.html 200` in `_redirects` and only the paths
-of `proxy.ts` in `runWorkerFirst`. The time to the first byte is unknown, because no static file was measured on the hosts.
+of `proxy.ts` in `runWorkerFirst`.
+
+Measured on 24 December 2026 with the landing page's HTML put into the build by hand (`results/static-live.json`): the first byte arrives after
+30 ms, instead of 78 through the Worker. Vercel's cached page takes 36. Part of the difference is the way to the Worker, which was placed in
+Virginia, next to the API, while the client reached Cloudflare in Chicago. A Worker without a placement would lose less.
 
 It is not a change of configuration only:
 

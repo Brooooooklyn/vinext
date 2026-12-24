@@ -70,7 +70,7 @@
       "fixed": "77 ms",
       "next": "37 ms",
       "ahead": "Next.js",
-      "step": "Serve fully static pages as static files, near the visitor and before the Worker starts. Needs changes to client navigation, forms and draft mode."
+      "step": "Serve fully static pages as static files, near the visitor and before the Worker starts. Tried by hand with the landing page: 30 ms, and 36 on Vercel in the same run. Needs changes to client navigation, forms and draft mode."
     },
     {
       "id": "coldLocal",

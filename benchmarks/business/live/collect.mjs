@@ -47,9 +47,12 @@ const seen = new Set();
 for (const [scenario, s] of Object.entries(run.scenarios)) {
   for (const e of await query(s.from - 200, s.to + 1500)) {
     const marker =
-      /"bench":"([^"]+)","isolate":"(\w+)","count":(\d+)/.exec(
+      /"bench":"([^"]+)","isolate":"(\w+)","count":(\d+)(?:,"reads":(\d+))?/.exec(
         typeof e.source === "string" ? e.source : JSON.stringify(e.source ?? ""),
-      ) ?? (e.source?.bench ? [0, e.source.bench, e.source.isolate, e.source.count] : null);
+      ) ??
+      (e.source?.bench
+        ? [0, e.source.bench, e.source.isolate, e.source.count, e.source.reads]
+        : null);
     if (marker && !seen.has(e.$metadata.id)) {
       seen.add(e.$metadata.id);
       out.push({
@@ -59,6 +62,7 @@ for (const [scenario, s] of Object.entries(run.scenarios)) {
         bench: marker[1],
         isolate: marker[2],
         count: Number(marker[3]),
+        reads: marker[4] == null ? undefined : Number(marker[4]),
       });
       continue;
     }

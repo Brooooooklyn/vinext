@@ -1,5 +1,36 @@
+diff --git a/packages/vinext/src/entries/multi-stage-worker-entry.ts b/packages/vinext/src/entries/multi-stage-worker-entry.ts
+index afec9ca..ff04d57 100644
+--- a/packages/vinext/src/entries/multi-stage-worker-entry.ts
++++ b/packages/vinext/src/entries/multi-stage-worker-entry.ts
+@@ -4,14 +4,23 @@ import type { VinextMultiStageOutput } from "../server/multi-stage.js";
+  * Generate the Worker entry of a multi-stage output: the adapter's module, and
+  * the stages the adapter wants evaluated when the isolate starts. They follow
+  * the adapter, request stage first, which is the order the adapter's own
+- * `import()` calls evaluate them in.
++ * `import()` calls evaluate them in. With `nativeBodyRelay`, the module that
++ * exports `withNativeBodyRelay()`, the runtime sends another server's body
++ * itself.
+  */
+ export function generateMultiStageWorkerEntry({
+   eagerStages,
+   entry,
+-}: Pick<VinextMultiStageOutput, "eagerStages" | "entry">): string {
++  nativeBodyRelay,
++}: Pick<VinextMultiStageOutput, "eagerStages" | "entry"> & { nativeBodyRelay?: string }): string {
+   return [
+-    `export { default } from ${JSON.stringify(entry)};`,
++    ...(nativeBodyRelay
++      ? [
++          `import handler from ${JSON.stringify(entry)};`,
++          `import { withNativeBodyRelay } from ${JSON.stringify(nativeBodyRelay)};`,
++          "export default withNativeBodyRelay(handler);",
++        ]
++      : [`export { default } from ${JSON.stringify(entry)};`]),
+     `export * from ${JSON.stringify(entry)};`,
+     ...(eagerStages ? ['import "virtual:vinext-request-stage";'] : []),
+     ...(eagerStages === "all" ? ['import "virtual:vinext-response-stage";'] : []),
 diff --git a/packages/vinext/src/index.ts b/packages/vinext/src/index.ts
-index 9c71412..a4355dc 100644
+index 9c71412..1345bcc 100644
 --- a/packages/vinext/src/index.ts
 +++ b/packages/vinext/src/index.ts
 @@ -1913,6 +1913,7 @@ const PAGES_RESPONSE_STAGE_ENTRY = resolveRuntimeEntryModule("pages-response-sta
@@ -10,10 +41,10 @@ index 9c71412..a4355dc 100644
  const WORKER_ROUTER_ENTRIES = new Set([
    resolveRuntimeEntryModule("app-router-entry"),
    resolveRuntimeEntryModule("pages-router-entry"),
-@@ -6572,6 +6573,21 @@ export default function vinext(options: VinextOptions = {}): PluginOption[] {
-                 "} };",
-               ].join("\n");
-             }
+@@ -6545,8 +6546,21 @@ export default function vinext(options: VinextOptions = {}): PluginOption[] {
+         filter: { id: /virtual:vinext-/ },
+         async handler(id) {
+           if (id === RESOLVED_WORKER_ENTRY) {
 +            // Only the handler that the Worker exports itself may relay bodies
 +            // natively, so a custom worker that delegates to vinext, or a host
 +            // whose entry isn't known, gets the plain handler.
@@ -22,10 +53,25 @@ index 9c71412..a4355dc 100644
 +                ? await this.resolve("virtual:cloudflare/user-entry")
 +                : null;
 +            const ownEntry = workerEntry && (await this.resolve("vinext/server/fetch-handler"));
-+            if (ownEntry && ownEntry.id === workerEntry.id) {
++            const nativeBodyRelay =
++              ownEntry && ownEntry.id === workerEntry.id ? NATIVE_BODY_RELAY_ENTRY : undefined;
+             if (selectedMultiStageOutput?.type === "multi-stage") {
+-              return generateMultiStageWorkerEntry(selectedMultiStageOutput);
++              return generateMultiStageWorkerEntry({
++                ...selectedMultiStageOutput,
++                nativeBodyRelay,
++              });
+             }
+             const entry = hasAppDir
+               ? "vinext/server/app-router-entry"
+@@ -6572,6 +6586,13 @@ export default function vinext(options: VinextOptions = {}): PluginOption[] {
+                 "} };",
+               ].join("\n");
+             }
++            if (nativeBodyRelay) {
 +              return [
 +                `import handler from ${JSON.stringify(entry)};`,
-+                `import { withNativeBodyRelay } from ${JSON.stringify(NATIVE_BODY_RELAY_ENTRY)};`,
++                `import { withNativeBodyRelay } from ${JSON.stringify(nativeBodyRelay)};`,
 +                "export default withNativeBodyRelay(handler);",
 +              ].join("\n");
 +            }
@@ -33,7 +79,7 @@ index 9c71412..a4355dc 100644
            }
            if (id === RESOLVED_REQUEST_STAGE) {
 diff --git a/packages/vinext/src/server/defer-until-stream-consumed.ts b/packages/vinext/src/server/defer-until-stream-consumed.ts
-index f5fb332..a0c67b3 100644
+index f5fb332..322bead 100644
 --- a/packages/vinext/src/server/defer-until-stream-consumed.ts
 +++ b/packages/vinext/src/server/defer-until-stream-consumed.ts
 @@ -1,4 +1,6 @@
@@ -49,11 +95,11 @@ index f5fb332..a0c67b3 100644
    onCancel?: (reason: unknown) => void;
 +  /**
 +   * Asked before the body is sent, when the runtime could relay it without
-+   * JavaScript (see `native-body-relay.ts`). Return true only if the layer can
-+   * do without `onStart`, and without the other callbacks when sending the body
-+   * to the client fails. A layer that leaves this out keeps the wrapper.
++   * JavaScript (see `native-body-relay.ts`). Return "after-first-chunk" if the
++   * layer needs `onStart`, and true if it can do without. The other callbacks
++   * run in both cases. A layer that leaves this out keeps the wrapper.
 +   */
-+  canRelayNatively?: () => boolean;
++  canRelayNatively?: () => boolean | "after-first-chunk";
  };
  
  type StreamConsumptionLayer = StreamConsumptionCallbacks & {
@@ -65,7 +111,79 @@ index f5fb332..a0c67b3 100644
  // Wrappers this module returned that nothing has read or cancelled yet, keyed
  // to the callbacks they run. Workers and Node keep a stream's identity through
  // `new Response(stream).body`, so a wrapper often comes straight back in for
-@@ -237,5 +244,26 @@ export function observeStreamConsumption(
+@@ -141,17 +148,28 @@ export function observeStreamConsumption(
+     return failure;
+   };
+ 
+-  // Returns the first layer whose start callback threw. As with separate
+-  // layers, the chunk never reaches the layers outside it.
+-  const start = (): (Failure & { index: number }) | undefined => {
++  // Runs the start callbacks. If one throws, its layer sees the error as a
++  // separate wrapper would, and cancels the layers inside it (which already
++  // passed the chunk on) and the source. The chunk never reaches the layers
++  // outside it, but the error does, and it is what the consumer sees.
++  const start = (
++    isCancelled: () => boolean,
++    cancelSource: (error: unknown) => void,
++  ): Failure | undefined => {
+     for (const [index, current] of layers.entries()) {
+       try {
+         current.runInCreationContext(() => current.onStart?.());
+       } catch (error) {
+-        return { error, index };
++        // It may have cancelled the stream before it threw.
++        if (isCancelled()) return undefined;
++        settled = true;
++        const failure = finish({ error }, index, index + 1);
++        cancelLayers(error, index);
++        cancelSource(error);
++        return finish(failure, index + 1);
+       }
+       // A start callback may have cancelled the stream.
+-      if (settled) return undefined;
++      if (isCancelled()) return undefined;
+     }
+     return undefined;
+   };
+@@ -178,27 +196,18 @@ export function observeStreamConsumption(
+               if (!done) {
+                 if (!started) {
+                   started = true;
+-                  const startFailure = start();
+-                  // A start callback cancelled the stream, which already
++                  const failure = start(
++                    () => settled,
++                    (error) =>
++                      void layer
++                        .runInCreationContext(() => reader.cancel(error))
++                        .catch(() => {})
++                        .finally(release),
++                  );
++                  if (failure) controller.error(failure.error);
++                  // Or a start callback cancelled the stream, which already
+                   // ran every layer's cancel and flush callbacks.
+                   if (settled) return;
+-                  if (startFailure) {
+-                    // As a separate wrapper would, the failing layer sees
+-                    // the error, cancels the layers inside it (which already
+-                    // passed the chunk on) and the source, and then its
+-                    // error reaches the layers outside it.
+-                    settled = true;
+-                    const { error, index } = startFailure;
+-                    let failure = finish({ error }, index, index + 1);
+-                    cancelLayers(error, index);
+-                    layer
+-                      .runInCreationContext(() => reader.cancel(error))
+-                      .catch(() => {})
+-                      .finally(release);
+-                    failure = finish(failure, index + 1);
+-                    controller.error(failure?.error);
+-                    return;
+-                  }
+                 }
+                 controller.enqueue(value);
+                 return;
+@@ -237,5 +246,23 @@ export function observeStreamConsumption(
      { highWaterMark: 0 },
    );
    unreadWrappers.set(wrapped, layers);
@@ -73,20 +191,17 @@ index f5fb332..a0c67b3 100644
 +    registerNativeRelay(wrapped, {
 +      cancel: () => void cancelLayers(undefined, layers.length),
 +      finish: (failure) => finish(failure),
++      start: (cancelSource) => start(() => false, cancelSource),
 +      takeSource() {
-+        if (
-+          !unreadWrappers.has(wrapped) ||
-+          wrapped.locked ||
-+          !layers.every((current) =>
-+            current.runInCreationContext(() => current.canRelayNatively?.() === true),
-+          )
-+        ) {
-+          return undefined;
-+        }
++        if (!unreadWrappers.has(wrapped) || wrapped.locked) return undefined;
++        const answers = layers.map((current) =>
++          current.runInCreationContext(() => current.canRelayNatively?.() ?? false),
++        );
++        if (answers.includes(false)) return undefined;
 +        unreadWrappers.delete(wrapped);
 +        settled = true;
 +        release();
-+        return stream;
++        return { needsStart: answers.includes("after-first-chunk"), source: stream };
 +      },
 +    });
 +  }
@@ -127,10 +242,10 @@ index 08539b2..3bb5dc6 100644
          const integration = integrations[index];
 diff --git a/packages/vinext/src/server/native-body-relay.ts b/packages/vinext/src/server/native-body-relay.ts
 new file mode 100644
-index 0000000..bacb7d7
+index 0000000..b03c618
 --- /dev/null
 +++ b/packages/vinext/src/server/native-body-relay.ts
-@@ -0,0 +1,185 @@
+@@ -0,0 +1,250 @@
 +/**
 + * Lets workerd itself send a response body that it received from another
 + * server, instead of reading and writing every chunk from JavaScript.
@@ -140,8 +255,8 @@ index 0000000..bacb7d7
 + * Handler passes on from `fetch()`, such as a model provider's token stream,
 + * that wrapper is most of the request's CPU time. workerd pipes such a body
 + * into an `IdentityTransformStream` natively, and the pipe's promise tells when
-+ * it ended, so the wrapper is needed only by a layer that has to see the first
-+ * chunk or every way in which the body can end.
++ * it ended. If a layer has to see the first chunk, as the "start response" span
++ * does, JavaScript passes on that one, and the runtime the others.
 + *
 + * Everything unknown keeps the wrapper: a body that may be a JavaScript stream,
 + * a layer that didn't agree, a runtime that isn't workerd or doesn't report
@@ -157,11 +272,17 @@ index 0000000..bacb7d7
 +  /** Runs the layers' end callbacks, and returns the error the consumer sees. */
 +  finish(failure?: StreamFailure): StreamFailure | undefined;
 +  /**
++   * Runs the layers' start callbacks. If one throws, it runs the callbacks for
++   * that as well, and returns the error the consumer sees.
++   */
++  start(cancelSource: (error: unknown) => void): StreamFailure | undefined;
++  /**
 +   * Takes the source stream out of the wrapper, which nothing may read from
 +   * then on. Returns undefined, and changes nothing, when the wrapper was read
-+   * already or one of its layers needs it.
++   * already or one of its layers needs it. With `needsStart`, `start()` has to
++   * be called for the first chunk.
 +   */
-+  takeSource(): ReadableStream<Uint8Array> | undefined;
++  takeSource(): { needsStart: boolean; source: ReadableStream<Uint8Array> } | undefined;
 +};
 +
 +type IdentityTransformStreamConstructor = new () => {
@@ -187,7 +308,9 @@ index 0000000..bacb7d7
 +const isWorkerd = "WebSocketPair" in globalThis;
 +const responseUrl = isWorkerd ? responseProperty("url") : undefined;
 +const responseBody = isWorkerd ? responseProperty("body") : undefined;
-+const nativeGetReader: unknown = Reflect.get(ReadableStream.prototype, "getReader");
++const nativeGetReader = Reflect.get(ReadableStream.prototype, "getReader") as (
++  this: ReadableStream<Uint8Array>,
++) => ReadableStreamDefaultReader<Uint8Array>;
 +const nativePipeTo = Reflect.get(
 +  ReadableStream.prototype,
 +  "pipeTo",
@@ -237,17 +360,27 @@ index 0000000..bacb7d7
 +/**
 + * The runtime's identity stream, if it can replace a wrapper.
 + *
-+ * `request.signal` must report that the client left (the default from
-+ * compatibility date 2026-11-17): the runtime tells a pipe only with the next
-+ * chunk that nothing reads its other end, and the connection to a server that
-+ * is silent would stay open until then. An `IdentityTransformStream` written in
-+ * JavaScript, as in workerd's TypeScript implementation of streams, saves
-+ * nothing.
++ * `request.signal` must report that the client left: the runtime tells a pipe
++ * only with the next chunk that nothing reads its other end, and the connection
++ * to a server that is silent would stay open until then. That needs
++ *
++ * - `enable_request_signal`, on from compatibility date 2026-11-17,
++ * - `spec_compliant_dispatch_exceptions`, on from 2026-09-15: without it, an
++ *   `abort` listener of the app that throws keeps later ones from running,
++ * - workerd 1.20261014.1 or later. Before that, the signal says nothing when the
++ *   runtime notices only as it writes to the client. The runtime names every
++ *   compatibility flag it knows, and the next version added the one below.
++ *
++ * An `IdentityTransformStream` written in JavaScript, as in workerd's TypeScript
++ * implementation of streams, saves nothing.
 + */
 +function getIdentityTransformStream(): IdentityTransformStreamConstructor | undefined {
 +  const { Cloudflare, IdentityTransformStream } = globalThis as WorkerdGlobals;
++  const flags = Cloudflare?.compatibilityFlags ?? {};
 +  return isWorkerd &&
-+    Cloudflare?.compatibilityFlags?.enable_request_signal === true &&
++    flags.enable_request_signal === true &&
++    flags.spec_compliant_dispatch_exceptions === true &&
++    "pipe_to_backward_propagation" in flags &&
 +    typeof IdentityTransformStream === "function" &&
 +    Function.prototype.toString.call(IdentityTransformStream).includes("[native code]")
 +    ? IdentityTransformStream
@@ -258,15 +391,27 @@ index 0000000..bacb7d7
 +  fetch(request: Request, env?: never, ctx?: never): Promise<Response>;
 +};
 +
++function isPlainHandler(handler: unknown): boolean {
++  return (
++    typeof handler === "object" &&
++    handler !== null &&
++    Object.getPrototypeOf(handler) === Object.prototype &&
++    typeof Reflect.get(handler, "fetch") === "function"
++  );
++}
++
 +/**
 + * Wrap the handler that the runtime itself calls, so that the runtime reads
 + * what it returns and `request.signal` is about the reader of the body. A
 + * Worker that calls vinext from its own handler may still read the body, in
 + * `waitUntil()` for example, after the client left.
++ *
++ * An adapter's entry may export a class or an instance of one instead of a
++ * plain object. The runtime gets those as they are.
 + */
 +export function withNativeBodyRelay<T extends WorkerHandler>(handler: T): T {
 +  const IdentityTransformStream = getIdentityTransformStream();
-+  if (!IdentityTransformStream) return handler;
++  if (!IdentityTransformStream || !isPlainHandler(handler)) return handler;
 +  return {
 +    ...handler,
 +    async fetch(request, env, ctx) {
@@ -288,15 +433,20 @@ index 0000000..bacb7d7
 +  if (!relay || request.method === "HEAD") return response;
 +  const { signal } = request;
 +  if (signal.aborted) return response;
-+  const source = relay.takeSource();
-+  if (!source) return response;
++  const taken = relay.takeSource();
++  if (!taken) return response;
 +
++  const { needsStart, source } = taken;
 +  const { readable, writable } = new IdentityTransformStream();
 +  let settled = false;
++  let piping = false;
++  let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
 +  const onAbort = () => {
 +    if (settled) return;
 +    settled = true;
 +    relay.cancel();
++    // The pipe has the signal as well, and cancels the source itself.
++    if (!piping) (reader ?? source).cancel(signal.reason).catch(() => {});
 +  };
 +  const settle = (failure?: StreamFailure) => {
 +    if (settled) return;
@@ -307,10 +457,40 @@ index 0000000..bacb7d7
 +    // Rejects when the consumer is gone, which leaves nobody to tell.
 +    (result ? writable.abort(result.error) : writable.close()).catch(() => {});
 +  };
++  /** Returns false if the body ended with it. */
++  const sendFirstChunk = async (): Promise<boolean> => {
++    reader = nativeGetReader.call(source);
++    const { done, value } = await reader.read();
++    if (done || settled) return false;
++    reader.releaseLock();
++    reader = undefined;
++    const failure = relay.start((error) => void source.cancel(error).catch(() => {}));
++    if (failure) {
++      settled = true;
++      signal.removeEventListener("abort", onAbort);
++      writable.abort(failure.error).catch(() => {});
++      return false;
++    }
++    const writer = writable.getWriter();
++    try {
++      await writer.write(value);
++    } catch {
++      // The consumer is gone.
++      onAbort();
++      return false;
++    }
++    writer.releaseLock();
++    return !settled;
++  };
++  const send = async () => {
++    if (needsStart && !(await sendFirstChunk())) return;
++    piping = true;
++    await nativePipeTo.call(source, writable, { preventAbort: true, preventClose: true, signal });
++  };
 +  signal.addEventListener("abort", onAbort);
 +  // The pipe isn't passed to `waitUntil()`, which would end it 30 seconds after
 +  // the client left. The runtime keeps the request open while it sends the body.
-+  nativePipeTo.call(source, writable, { preventAbort: true, preventClose: true, signal }).then(
++  send().then(
 +    () => settle(),
 +    (error: unknown) => settle({ error }),
 +  );
@@ -332,7 +512,7 @@ index e1f52d4..f42ae9e 100644
      descriptor: ResolvedFrameworkSpanDescriptor,
      callback: (span: FrameworkTracingBackendSpan) => T,
 diff --git a/packages/vinext/src/server/request-tracing.ts b/packages/vinext/src/server/request-tracing.ts
-index c6a25b2..67db598 100644
+index c6a25b2..1ebaa5b 100644
 --- a/packages/vinext/src/server/request-tracing.ts
 +++ b/packages/vinext/src/server/request-tracing.ts
 @@ -1,5 +1,5 @@
@@ -350,20 +530,30 @@ index c6a25b2..67db598 100644
 +    observeStreamConsumption(response.body!, {
 +      onFlush: onConsumed,
 +      onError,
-+      canRelayNatively: () => !frameworkTracer.isRecording(),
++      canRelayNatively: () => true,
 +    }),
      response as ResponseInit,
    );
  }
 diff --git a/packages/vinext/src/server/response-start-tracing.ts b/packages/vinext/src/server/response-start-tracing.ts
-index 1697baa..cbae8a3 100644
+index 1697baa..5acb5d1 100644
 --- a/packages/vinext/src/server/response-start-tracing.ts
 +++ b/packages/vinext/src/server/response-start-tracing.ts
-@@ -36,6 +36,7 @@ function traceResponseStartStream(
+@@ -28,6 +28,9 @@ function traceResponseStartStream(
+   onSettled: () => void,
+ ): ReadableStream<Uint8Array> {
+   const runInTraceContext = frameworkTracer.captureActiveContext();
++  // Asked now: a span that has ended by the time the body is sent no longer
++  // says that it was traced.
++  const isRecording = frameworkTracer.isRecording();
+   return observeStreamConsumption(stream, {
+     onStart() {
+       runInTraceContext(() =>
+@@ -36,6 +39,7 @@ function traceResponseStartStream(
        onSettled();
      },
      onFlush: onSettled,
-+    canRelayNatively: () => !frameworkTracer.isRecording(),
++    canRelayNatively: () => (isRecording ? "after-first-chunk" : true),
    });
  }
  
@@ -427,12 +617,29 @@ index 725cfe0..e754c9a 100644
    const wrapped = new Response(body, {
      status: response.status,
      statusText: response.statusText,
+diff --git a/tests/fetch-handler.test.ts b/tests/fetch-handler.test.ts
+index d05c3b5..e09d687 100644
+--- a/tests/fetch-handler.test.ts
++++ b/tests/fetch-handler.test.ts
+@@ -282,6 +282,12 @@ describe("multi-stage Worker entry", () => {
+     );
+   });
+ 
++  it("lets the runtime relay bodies when the Worker exports vinext's own handler", () => {
++    expect(generateMultiStageWorkerEntry({ entry, nativeBodyRelay: "/server/relay.js" })).toBe(
++      `import handler from "${entry}";\nimport { withNativeBodyRelay } from "/server/relay.js";\nexport default withNativeBodyRelay(handler);\nexport * from "${entry}";\n`,
++    );
++  });
++
+   it("exports a loader for the App Router's SSR bundle only with eager stages", () => {
+     const stage = 'export * from "/server/stage.js";\n';
+     const options = { entry: "/server/stage.js", hasAppDir: true };
 diff --git a/tests/native-body-relay-worker.test.ts b/tests/native-body-relay-worker.test.ts
 new file mode 100644
-index 0000000..98b1acf
+index 0000000..4a21e6a
 --- /dev/null
 +++ b/tests/native-body-relay-worker.test.ts
-@@ -0,0 +1,244 @@
+@@ -0,0 +1,342 @@
 +/**
 + * A Route Handler that passes on another server's body, on the Workers runtime:
 + * the runtime relays the body itself (server/native-body-relay.ts), and what
@@ -447,7 +654,13 @@ index 0000000..98b1acf
 +import { createBuilder } from "vite";
 +import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 +import vinext from "../packages/vinext/src/index.js";
-+import { createIsolatedFixture, removeIsolatedFixture } from "./helpers.js";
++import { responseStoreAdapter } from "../packages/cloudflare/src/cache/response-store-adapter.js";
++import {
++  createIsolatedFixture,
++  removeIsolatedFixture,
++  startWorkerdWorker,
++  type WorkerdWorker,
++} from "./helpers.js";
 +
 +const FIXTURE_DIR = path.resolve(import.meta.dirname, "./fixtures/cf-app-basic");
 +
@@ -457,7 +670,10 @@ index 0000000..98b1acf
 +
 +type MiniflareInstance = { dispose(): Promise<void>; ready: Promise<URL> };
 +
-+const ROUTE = `import { after } from "next/server";
++// Deployed builds load vinext's Workers tracing with the Worker's entry. This
++// one doesn't, because it takes the entry from the built package.
++const ROUTE = `import "vinext/internal/server/cloudflare-workers-tracing";
++import { after } from "next/server";
 +
 +const state = (globalThis.__relay ??= { events: {}, reads: 0 });
 +if (!state.read) {
@@ -494,7 +710,11 @@ index 0000000..98b1acf
 +  let upstreamUrl = "";
 +  let lastId = 0;
 +
-+  async function buildApp(files: Record<string, string>, main: string): Promise<string> {
++  async function buildApp(
++    files: Record<string, string>,
++    main: string,
++    options: { cache?: ReturnType<typeof responseStoreAdapter>; config?: object } = {},
++  ): Promise<string> {
 +    const root = await createIsolatedFixture(
 +      FIXTURE_DIR,
 +      "vinext-native-body-relay-worker-",
@@ -513,9 +733,14 @@ index 0000000..98b1acf
 +      "wrangler.jsonc": JSON.stringify({
 +        name: "native-body-relay",
 +        compatibility_date: "2026-04-01",
-+        compatibility_flags: ["nodejs_compat", "enable_request_signal"],
++        compatibility_flags: [
++          "nodejs_compat",
++          "enable_request_signal",
++          "spec_compliant_dispatch_exceptions",
++        ],
 +        main,
 +        assets: { not_found_handling: "none", binding: "ASSETS" },
++        ...options.config,
 +      }),
 +    };
 +    for (const [name, content] of Object.entries(contents)) {
@@ -530,7 +755,7 @@ index 0000000..98b1acf
 +      root,
 +      configFile: false,
 +      plugins: [
-+        vinext({ appDir: root }),
++        vinext({ appDir: root, cache: options.cache }),
 +        cloudflare({ viteEnvironment: { name: "rsc", childEnvironments: ["ssr"] } }),
 +      ],
 +      logLevel: "silent",
@@ -539,9 +764,8 @@ index 0000000..98b1acf
 +    return root;
 +  }
 +
-+  async function startApp(root: string): Promise<string> {
-+    // Miniflare rather than wrangler, which traces every request: the wrapper
-+    // is kept for those.
++  async function startApp(root: string, bindings: object = {}): Promise<string> {
++    // Miniflare rather than wrangler, which traces every request.
 +    const require = createRequire(
 +      await fs.realpath(path.join(root, "node_modules/wrangler/package.json")),
 +    );
@@ -569,6 +793,7 @@ index 0000000..98b1acf
 +          path: path.join(dist, file),
 +        })),
 +        modulesRoot: dist,
++        ...bindings,
 +      }),
 +    );
 +    workers.push(worker);
@@ -580,7 +805,7 @@ index 0000000..98b1acf
 +      const { pathname, searchParams } = new URL(req.url!, "http://upstream");
 +      res.on("close", () => upstreamClosed.add(searchParams.get("id")!));
 +      res.writeHead(200, { "content-type": "text/plain" });
-+      const chunks = ["a", "b", "c"];
++      const chunks = pathname === "/busy" ? Array(400).fill("a".repeat(200)) : ["a", "b", "c"];
 +      const timer = setInterval(() => {
 +        const chunk = chunks.shift();
 +        if (chunk) return void res.write(chunk);
@@ -611,10 +836,49 @@ index 0000000..98b1acf
 +    };
 +  }
 +
-+  describe("as the Worker's own entry", () => {
++  function leaveAfterFirstChunk(url: string): Promise<void> {
++    return new Promise((resolve, reject) => {
++      const client = http.get(url, (res) => {
++        res.on("error", () => {});
++        res.once("data", () => {
++          client.destroy();
++          resolve();
++        });
++      });
++      client.once("error", reject);
++    });
++  }
++
++  describe.each([
++    { name: "as the Worker's own entry", options: {}, bindings: {} },
++    {
++      name: "as the Worker's own entry, behind the Response Store",
++      options: {
++        cache: responseStoreAdapter({ mode: "self-contained" }),
++        config: {
++          exports: {
++            default: { type: "worker", cache: { enabled: false } },
++            ResponseStoreBinding: { type: "worker", cache: { enabled: true } },
++          },
++          r2_buckets: [{ binding: "CACHE_BODIES", bucket_name: "native-body-relay" }],
++          durable_objects: {
++            bindings: [{ name: "CACHE_METADATA", class_name: "CacheMetadata" }],
++          },
++          migrations: [{ tag: "v1", new_sqlite_classes: ["CacheMetadata"] }],
++          version_metadata: { binding: "CF_VERSION_METADATA" },
++        },
++      },
++      bindings: {
++        r2Buckets: ["CACHE_BODIES"],
++        durableObjects: { CACHE_METADATA: { className: "CacheMetadata", useSQLite: true } },
++        versionMetadata: "CF_VERSION_METADATA",
++      },
++    },
++  ])("$name", ({ bindings, options }) => {
 +    let baseUrl = "";
 +    beforeAll(async () => {
-+      baseUrl = await startApp(await buildApp({}, "vinext/server/fetch-handler"));
++      const root = await buildApp({}, "vinext/server/fetch-handler", options);
++      baseUrl = await startApp(root, bindings);
 +    }, 180_000);
 +
 +    it("sends the body without reading it in JavaScript", async () => {
@@ -645,18 +909,59 @@ index 0000000..98b1acf
 +
 +    it("closes the other server's connection when the client leaves", async () => {
 +      const { events, id, url } = request(baseUrl, "silent");
-+      await new Promise<void>((resolve, reject) => {
-+        const client = http.get(url, (res) => {
-+          res.on("error", () => {});
-+          res.once("data", () => {
-+            client.destroy();
-+            resolve();
-+          });
-+        });
-+        client.once("error", reject);
-+      });
++      await leaveAfterFirstChunk(url);
 +      await vi.waitFor(() => expect(upstreamClosed.has(id)).toBe(true));
 +      expect(await events()).toEqual(["sent", "abort after 0 reads"]);
++    });
++
++    it("runs the after() callbacks when the client leaves a busy stream", async () => {
++      const { events, id, url } = request(baseUrl, "busy", "late-after");
++      await leaveAfterFirstChunk(url);
++      await vi.waitFor(() => expect(upstreamClosed.has(id)).toBe(true));
++      await vi.waitFor(async () => {
++        expect(await events()).toEqual(["sent", "abort after 0 reads", "after() after 0 reads"]);
++      });
++    });
++  });
++
++  // wrangler traces every request, as Cloudflare does with observability on.
++  describe("for traced requests", () => {
++    let baseUrl = "";
++    let worker: WorkerdWorker | undefined;
++    beforeAll(async () => {
++      const root = await buildApp({}, "vinext/server/fetch-handler");
++      worker = await startWorkerdWorker(root, path.join(root, "dist/server/wrangler.json"));
++      baseUrl = worker.baseUrl;
++    }, 180_000);
++    afterAll(() => worker?.teardown());
++
++    it("reads only the first chunk in JavaScript", async () => {
++      const { events, url } = request(baseUrl, "ok", "late-after");
++      expect(await (await fetch(url)).text()).toBe("abc");
++      await vi.waitFor(async () => {
++        expect(await events()).toEqual(["sent", "after() after 1 reads"]);
++      });
++    });
++
++    it("breaks the body when the other server's connection breaks", async () => {
++      const { url } = request(baseUrl, "broken");
++      await expect((await fetch(url)).text()).rejects.toThrow();
++    });
++
++    it("closes the other server's connection when the client leaves", async () => {
++      const { events, id, url } = request(baseUrl, "silent");
++      await leaveAfterFirstChunk(url);
++      await vi.waitFor(() => expect(upstreamClosed.has(id)).toBe(true));
++      expect(await events()).toEqual(["sent", "abort after 1 reads"]);
++    });
++
++    it("runs the after() callbacks when the client leaves a busy stream", async () => {
++      const { events, id, url } = request(baseUrl, "busy", "late-after");
++      await leaveAfterFirstChunk(url);
++      await vi.waitFor(() => expect(upstreamClosed.has(id)).toBe(true));
++      await vi.waitFor(async () => {
++        expect(await events()).toEqual(["sent", "abort after 1 reads", "after() after 1 reads"]);
++      });
 +    });
 +  });
 +
@@ -679,10 +984,10 @@ index 0000000..98b1acf
 +});
 diff --git a/tests/native-body-relay.test.ts b/tests/native-body-relay.test.ts
 new file mode 100644
-index 0000000..d0fd0e0
+index 0000000..831ce31
 --- /dev/null
 +++ b/tests/native-body-relay.test.ts
-@@ -0,0 +1,355 @@
+@@ -0,0 +1,523 @@
 +/**
 + * The unit tests run on Node with stand-ins for what vinext reads from workerd.
 + * Node's `fetch()` stands in for the runtime's: its responses have a URL, and a
@@ -690,6 +995,7 @@ index 0000000..d0fd0e0
 + * the same code on workerd.
 + */
 +import http from "node:http";
++import { createRequire } from "node:module";
 +import type { AddressInfo } from "node:net";
 +import {
 +  afterAll,
@@ -717,6 +1023,9 @@ index 0000000..d0fd0e0
 +  upstream = http.createServer((req, res) => {
 +    const { pathname } = new URL(req.url!, "http://upstream");
 +    res.writeHead(200, { "content-type": "text/event-stream" });
++    res.flushHeaders();
++    if (pathname === "/empty") return void res.end();
++    if (pathname === "/headers") return;
 +    res.write("a");
 +    if (pathname.startsWith("/silent")) return;
 +    setTimeout(() => (pathname === "/broken" ? res.destroy() : res.end("b")), 20);
@@ -733,9 +1042,16 @@ index 0000000..d0fd0e0
 +let relay: RelayModule;
 +let streams: StreamModule;
 +
++const compatibilityFlags = {
++  enable_request_signal: true,
++  // Known to the runtime, whether it is on or off.
++  pipe_to_backward_propagation: false,
++  spec_compliant_dispatch_exceptions: true,
++};
++
 +async function loadModules(globals: Record<string, unknown> = {}): Promise<void> {
 +  const workerd: Record<string, unknown> = {
-+    Cloudflare: { compatibilityFlags: { enable_request_signal: true } },
++    Cloudflare: { compatibilityFlags },
 +    IdentityTransformStream: NativeIdentityTransformStream,
 +    WebSocketPair: class {},
 +    ...globals,
@@ -771,7 +1087,8 @@ index 0000000..d0fd0e0
 +async function respond(
 +  body: ReadableStream<Uint8Array>,
 +  options: {
-+    canRelayNatively?: () => boolean;
++    canRelayNatively?: () => boolean | "after-first-chunk";
++    onStart?: () => void;
 +    onWrapped?: (wrapped: Response) => Response;
 +    request?: Request;
 +  } = { canRelayNatively: () => true },
@@ -779,7 +1096,10 @@ index 0000000..d0fd0e0
 +  const events: string[] = [];
 +  const wrapped = new Response(
 +    streams.observeStreamConsumption(body, {
-+      onStart: () => void events.push("start"),
++      onStart() {
++        events.push("start");
++        options.onStart?.();
++      },
 +      onFlush: () => void events.push("flush"),
 +      onError: (error) => void events.push(`error ${error instanceof Error}`),
 +      onCancel: () => void events.push("cancel"),
@@ -879,7 +1199,119 @@ index 0000000..d0fd0e0
 +  });
 +});
 +
++describe("relaying a native body after its first chunk", () => {
++  const canRelayNatively = () => "after-first-chunk" as const;
++
++  it("runs the start callbacks before the consumer sees the chunk", async () => {
++    const { events, relayed, response } = await respond((await fetchUpstream()).body!, {
++      canRelayNatively,
++    });
++    expect(relayed).toBe(true);
++    const reader = response.body!.getReader();
++    expect(new TextDecoder().decode((await reader.read()).value)).toBe("a");
++    expect(events).toEqual(["start"]);
++    expect(new TextDecoder().decode((await reader.read()).value)).toBe("b");
++    expect((await reader.read()).done).toBe(true);
++    expect(events).toEqual(["start", "flush"]);
++  });
++
++  it("does so if only one of the layers needs it", async () => {
++    const events: string[] = [];
++    let body: ReadableStream<Uint8Array> = (await fetchUpstream()).body!;
++    for (const answer of [true, "after-first-chunk", true] as const) {
++      body = streams.observeStreamConsumption(body, {
++        onStart: () => void events.push(`start ${answer}`),
++        onFlush: () => void events.push(`flush ${answer}`),
++        canRelayNatively: () => answer,
++      });
++    }
++    const response = await handle(new Response(body));
++    expect(response.body).not.toBe(body);
++    expect(await response.text()).toBe("ab");
++    expect(events).toEqual([
++      "start true",
++      "start after-first-chunk",
++      "start true",
++      "flush true",
++      "flush after-first-chunk",
++      "flush true",
++    ]);
++  });
++
++  it("runs no start callback for an empty body", async () => {
++    const { events, relayed, response } = await respond((await fetchUpstream("/empty")).body!, {
++      canRelayNatively,
++    });
++    expect(relayed).toBe(true);
++    expect(await response.text()).toBe("");
++    expect(events).toEqual(["flush"]);
++  });
++
++  it("breaks the body when the upstream connection breaks", async () => {
++    const { events, response } = await respond((await fetchUpstream("/broken")).body!, {
++      canRelayNatively,
++    });
++    await expect(response.text()).rejects.toThrow();
++    expect(events).toEqual(["start", "error true", "flush"]);
++  });
++
++  it("breaks the body when a start callback throws", async () => {
++    const { events, response } = await respond((await fetchUpstream("/silent")).body!, {
++      canRelayNatively,
++      onStart() {
++        throw new Error("start failed");
++      },
++    });
++    await expect(response.text()).rejects.toThrow("start failed");
++    expect(events).toEqual(["start", "error true", "flush"]);
++  });
++
++  it.each(["/headers", "/silent"])(
++    "runs the cancel callbacks when the client leaves (%s)",
++    async (pathname) => {
++      const client = new AbortController();
++      const { events, response } = await respond((await fetchUpstream(pathname)).body!, {
++        canRelayNatively,
++        request: new Request("http://localhost/", { signal: client.signal }),
++      });
++      const isSilent = pathname === "/silent";
++      if (isSilent) await response.body!.getReader().read();
++      const started = isSilent ? ["start"] : [];
++      expect(events).toEqual(started);
++      client.abort();
++      expect(events).toEqual([...started, "cancel", "flush"]);
++      // Its end runs none again.
++      upstream.closeAllConnections();
++      await new Promise((resolve) => setTimeout(resolve, 20));
++      expect(events).toEqual([...started, "cancel", "flush"]);
++    },
++  );
++
++  it("runs the cancel callbacks when nothing takes the first chunk", async () => {
++    const { events, response } = await respond((await fetchUpstream("/silent")).body!, {
++      canRelayNatively,
++    });
++    await response.body!.cancel();
++    await vi.waitFor(() => expect(events).toEqual(["start", "cancel", "flush"]));
++  });
++});
++
 +describe("keeping the wrapper", () => {
++  it("leaves a Worker's class or an instance of one as it is", () => {
++    class Entrypoint {
++      async fetch() {
++        return new Response();
++      }
++    }
++    for (const handler of [Entrypoint, new Entrypoint(), {}, undefined]) {
++      expect(relay.withNativeBodyRelay(handler as never)).toBe(handler);
++    }
++    const queue = () => {};
++    const plain = { fetch: async () => new Response(), queue };
++    expect(relay.withNativeBodyRelay(plain)).not.toBe(plain);
++    expect(relay.withNativeBodyRelay(plain).queue).toBe(queue);
++  });
++
 +  async function expectWrapper(
 +    body: ReadableStream<Uint8Array>,
 +    options?: Parameters<typeof respond>[1],
@@ -971,7 +1403,31 @@ index 0000000..d0fd0e0
 +  it.each([
 +    ["Node.js", { WebSocketPair: undefined }],
 +    ["a runtime without compatibility flags", { Cloudflare: undefined }],
-+    ["a Worker without request.signal", { Cloudflare: { compatibilityFlags: {} } }],
++    [
++      "a Worker without request.signal",
++      {
++        Cloudflare: { compatibilityFlags: { ...compatibilityFlags, enable_request_signal: false } },
++      },
++    ],
++    [
++      "a Worker in which a listener that throws ends the dispatch",
++      {
++        Cloudflare: {
++          compatibilityFlags: { ...compatibilityFlags, spec_compliant_dispatch_exceptions: false },
++        },
++      },
++    ],
++    [
++      "a runtime whose request.signal misses failed writes",
++      {
++        Cloudflare: {
++          compatibilityFlags: {
++            enable_request_signal: true,
++            spec_compliant_dispatch_exceptions: true,
++          },
++        },
++      },
++    ],
 +    ["a runtime without IdentityTransformStream", { IdentityTransformStream: undefined }],
 +    [
 +      "a runtime with streams written in JavaScript",
@@ -1011,7 +1467,24 @@ index 0000000..d0fd0e0
 +    expect(await send(true)).toBe(false);
 +  });
 +
-+  it("need the wrapper while a span may be recorded", async () => {
++  it("ask OpenTelemetry once the app registered a provider", async () => {
++    const { openTelemetryTracingIntegration } =
++      await import("../packages/vinext/src/server/opentelemetry-tracing.js");
++    const requireFromSentry = createRequire(import.meta.resolve("@sentry/nextjs/package.json"));
++    const { trace } = requireFromSentry("@opentelemetry/api") as {
++      trace: { disable(): void; setGlobalTracerProvider(provider: object): boolean };
++    };
++    trace.disable();
++    expect(openTelemetryTracingIntegration.isRecording?.()).toBe(false);
++    try {
++      expect(trace.setGlobalTracerProvider({ getTracer: () => ({}) })).toBe(true);
++      expect(openTelemetryTracingIntegration.isRecording?.()).toBe(true);
++    } finally {
++      trace.disable();
++    }
++  });
++
++  it("tell a span that may be recorded from one that is not", async () => {
 +    const { createFrameworkTracer } =
 +      await import("../packages/vinext/src/server/framework-tracer.js");
 +    const { createWorkersTracingIntegration } =

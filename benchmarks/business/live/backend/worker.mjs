@@ -25,6 +25,31 @@ function make(path, query) {
 }
 const of = (value, delay) => (value ? { body: JSON.stringify(value), delay } : undefined);
 
+const WORDS = "Thanks for the question. The Trailblazer runs true to size. ".match(/\S+\s*/g);
+/** Server-sent events of 180 bytes each, `gap` ms apart, as an AI provider sends them. */
+const EVENTS = Array.from({ length: 50 }, (_, n) => {
+  const make = (pad) =>
+    `data: ${JSON.stringify({ n, choices: [{ delta: { content: WORDS[n % WORDS.length] } }], pad })}\n\n`;
+  return new TextEncoder().encode(make("x".repeat(180 - make("").length)));
+});
+function chat(query) {
+  const count = Math.min(Number(query.get("n")) || 50, EVENTS.length);
+  const gap = Math.min(Number(query.get("gap")) || 20, 100);
+  const { readable, writable } = new IdentityTransformStream();
+  const writer = writable.getWriter();
+  const send = async () => {
+    for (const event of EVENTS.slice(0, count)) {
+      await sleep(gap);
+      await writer.write(event);
+    }
+    await writer.close();
+  };
+  send().catch(() => {});
+  return new Response(readable, {
+    headers: { "content-type": "text/event-stream", "cache-control": "no-cache, no-transform" },
+  });
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -33,6 +58,7 @@ export default {
       return new Response("Not found", { status: 404 });
     const path = url.pathname.slice(prefix.length);
     if (path === "/ping") return Response.json({ colo: request.cf?.colo });
+    if (path === "/chat") return chat(url.searchParams);
     const id = path + url.search;
     let answer = answers.get(id);
     if (!answer) {

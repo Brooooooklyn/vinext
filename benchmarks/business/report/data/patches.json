@@ -75,8 +75,8 @@
     {
       "n": "13",
       "change": "A route that returns another server's stream unchanged, such as an AI provider's answer, lets workerd pass it on itself.",
-      "helps": "CPU time of such streams: about 40% less with 50 chunks, about 15% less with 10, no change with one.",
-      "watch": "Needs request.signal switched on, the default from compatibility date 2026-11-17. No gain for apps whose Worker has an entry of its own that calls vinext, for routes that call after() before they answer, or for traced requests. Whether observability on Cloudflare counts as tracing is unknown."
+      "helps": "CPU time of such streams. On one machine: about 40% less with 50 chunks, 15% less with 10, no change with one. On Cloudflare, median: 6 ms instead of 19 with 50 chunks, 5 instead of 8 with 10.",
+      "watch": "Needs compatibility date 2026-11-17, or two flags, and a workerd from mid-October 2026 or later. No gain for apps whose Worker has an entry of its own that calls vinext, or for routes that call after() before they answer."
     }
   ],
   "meta": [

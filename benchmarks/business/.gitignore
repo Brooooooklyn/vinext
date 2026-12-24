@@ -17,6 +17,10 @@
 /targets/next-vercel/
 /targets/vinext-node/
 
+# benchmarks/.gitignore leaves out every app/ folder, but these are sources
+!/app-src/app/
+!/live/probes/app/
+
 node_modules/
 package-lock.json
 

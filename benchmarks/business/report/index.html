@@ -672,8 +672,11 @@
           data-format="n1"
           >—</span
         >
-        ms. This comes from a run of its own and is not part of the averages. Routes that change the
-        stream, as many AI libraries do, gain nothing.
+        ms. This comes from a run of its own and is not part of the averages. On the hosts, the
+        median of 36 answers was 6 ms with the patch, 19 without it and 30 for Next.js on Vercel.
+        The averages are higher and too uneven to compare, because the first answer of each new
+        isolate takes much longer. Routes that change the stream, as many AI libraries do, gain
+        nothing.
       </li>
       <li>
         <b>ETags.</b> Next.js computes an ETag for each cached page and for the pages and the JSON
@@ -1197,11 +1200,10 @@
   <section class="vb-section" id="vinext-changes">
     <h2 class="vb-h2">What to change in vinext</h2>
     <p class="vb-p">
-      These patches exist. Patches 1 to 10 pass vinext's tests; for 11 to 13 only the tests around
-      the code they change ran, and the few that fail also fail without the patches. The patches are
-      in the fork under
-      <code>benchmarks/business/experiments/vinext</code>, to be applied in this order. None is
-      applied to vinext itself.
+      These patches exist, and are proposed as a pull request in the fork, one commit each. With all
+      of them, vinext's unit and integration tests ran in full: all integration tests pass, and the
+      few unit tests that fail here also fail without the patches. As files, the patches are under
+      <code>benchmarks/business/experiments/vinext</code>, to be applied in this order.
     </p>
     <div class="vb-card" id="patches-table">
       <div class="vb-scroll">
@@ -1310,8 +1312,8 @@
         The CPU times and hosted figures "with the patches" were measured with patches 1 to 10.
         Patches 11 to 13 change little or nothing in them, with one exception: the JSON API that a
         Node.js server compresses, in the first table, has patches 1 to 11. What browsers download
-        was measured with patches 1 to 12. The effect of patches 11 to 13 was measured on one
-        machine only, not on the hosts.
+        was measured with patches 1 to 12. The effect of patches 11 and 12 was measured on one
+        machine only, not on the hosts; patch 11 cannot matter there.
       </li>
       <li>Image optimization, Partial Prerendering and Cache Components are not covered.</li>
     </ul>

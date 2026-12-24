@@ -1,0 +1,125 @@
+{
+  "note": "Hosted: a Route Handler that returns the body of an uncached fetch() unchanged, 180 bytes per chunk, 20 ms apart, one request at a time, 24 December 2026. The two Workers took turns within a run. Run 1 was made before patch 13 worked for traced requests, so its patched build is left out, and Vercel was measured only in it, a few minutes later. CPU time is Cloudflare's cpuTimeMs of the Worker, and on Vercel the counter of the function's process. Cloudflare rounds to whole milliseconds. fourthOrLater leaves out the first three requests of each isolate. readsInJavaScript: stream reads per answer.",
+  "rows": [
+    {
+      "chunks": 50,
+      "variant": "vinext-today",
+      "run": 2,
+      "answers": 36,
+      "cpuMedianMs": 19.0,
+      "cpuMeanMs": 41.7,
+      "cpuP90Ms": 97,
+      "firstInIsolate": 12,
+      "fourthOrLater": {
+        "answers": 9,
+        "cpuMedianMs": 17,
+        "cpuMeanMs": 16,
+        "cpuP90Ms": 18
+      },
+      "readsInJavaScript": 101
+    },
+    {
+      "chunks": 50,
+      "variant": "vinext-patched",
+      "run": 2,
+      "answers": 36,
+      "cpuMedianMs": 6.0,
+      "cpuMeanMs": 23.9,
+      "cpuP90Ms": 68,
+      "firstInIsolate": 10,
+      "fourthOrLater": {
+        "answers": 12,
+        "cpuMedianMs": 5.0,
+        "cpuMeanMs": 5.7,
+        "cpuP90Ms": 6
+      },
+      "readsInJavaScript": 1
+    },
+    {
+      "chunks": 50,
+      "variant": "vinext-today",
+      "run": 1,
+      "answers": 36,
+      "cpuMedianMs": 15.5,
+      "cpuMeanMs": 19.1,
+      "cpuP90Ms": 25,
+      "firstInIsolate": 2,
+      "fourthOrLater": {
+        "answers": 22,
+        "cpuMedianMs": 15.0,
+        "cpuMeanMs": 16.9,
+        "cpuP90Ms": 24
+      },
+      "readsInJavaScript": 101
+    },
+    {
+      "chunks": 50,
+      "variant": "next-on-vercel",
+      "run": 1,
+      "answers": 36,
+      "cpuMedianMs": 29.5,
+      "cpuMeanMs": 31.0,
+      "cpuP90Ms": 38.6
+    },
+    {
+      "chunks": 10,
+      "variant": "vinext-today",
+      "run": 2,
+      "answers": 36,
+      "cpuMedianMs": 8.0,
+      "cpuMeanMs": 12.6,
+      "cpuP90Ms": 12,
+      "firstInIsolate": 3,
+      "fourthOrLater": {
+        "answers": 23,
+        "cpuMedianMs": 8,
+        "cpuMeanMs": 7.9,
+        "cpuP90Ms": 11
+      },
+      "readsInJavaScript": 21
+    },
+    {
+      "chunks": 10,
+      "variant": "vinext-patched",
+      "run": 2,
+      "answers": 36,
+      "cpuMedianMs": 5.0,
+      "cpuMeanMs": 7.1,
+      "cpuP90Ms": 9,
+      "firstInIsolate": 1,
+      "fourthOrLater": {
+        "answers": 23,
+        "cpuMedianMs": 5,
+        "cpuMeanMs": 4.7,
+        "cpuP90Ms": 6
+      },
+      "readsInJavaScript": 1
+    },
+    {
+      "chunks": 10,
+      "variant": "vinext-today",
+      "run": 1,
+      "answers": 36,
+      "cpuMedianMs": 10.0,
+      "cpuMeanMs": 28.8,
+      "cpuP90Ms": 85,
+      "firstInIsolate": 11,
+      "fourthOrLater": {
+        "answers": 4,
+        "cpuMedianMs": 6.5,
+        "cpuMeanMs": 7.5,
+        "cpuP90Ms": 8
+      },
+      "readsInJavaScript": 21
+    },
+    {
+      "chunks": 10,
+      "variant": "next-on-vercel",
+      "run": 1,
+      "answers": 36,
+      "cpuMedianMs": 9.3,
+      "cpuMeanMs": 10.5,
+      "cpuP90Ms": 10.9
+    }
+  ]
+}

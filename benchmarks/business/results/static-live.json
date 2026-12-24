@@ -1,0 +1,53 @@
+{
+  "note": "Hosted: milliseconds until the response headers arrive, over a connection that is already open, all rows in turn, 24 December 2026, from one place in the United States. It entered Cloudflare in Chicago and Vercel in Cleveland. The Workers are placed in Virginia, next to the mock API, so an answer from the Worker also travels from Chicago to Virginia and back; a static file and Vercel's cached page do not. The static page was put into the build by hand: vinext does not do this.",
+  "rows": [
+    {
+      "variant": "vinext-today",
+      "what": "landing page, cached",
+      "answers": 30,
+      "firstByteP25Ms": 65.2,
+      "firstByteMedianMs": 77.5,
+      "firstByteP90Ms": 156.6
+    },
+    {
+      "variant": "vinext-patched",
+      "what": "landing page, cached",
+      "answers": 30,
+      "firstByteP25Ms": 71.5,
+      "firstByteMedianMs": 81.7,
+      "firstByteP90Ms": 159.6
+    },
+    {
+      "variant": "vinext-today",
+      "what": "the same page as a static file",
+      "answers": 30,
+      "firstByteP25Ms": 27.3,
+      "firstByteMedianMs": 29.9,
+      "firstByteP90Ms": 54.9
+    },
+    {
+      "variant": "vinext-today",
+      "what": "a script, static file",
+      "answers": 30,
+      "firstByteP25Ms": 28.7,
+      "firstByteMedianMs": 30.5,
+      "firstByteP90Ms": 51.7
+    },
+    {
+      "variant": "next-on-vercel",
+      "what": "landing page, cached",
+      "answers": 30,
+      "firstByteP25Ms": 32.9,
+      "firstByteMedianMs": 35.9,
+      "firstByteP90Ms": 48.5
+    },
+    {
+      "variant": "next-on-vercel",
+      "what": "a script, static file",
+      "answers": 30,
+      "firstByteP25Ms": 29.8,
+      "firstByteMedianMs": 31.1,
+      "firstByteP90Ms": 36.2
+    }
+  ]
+}

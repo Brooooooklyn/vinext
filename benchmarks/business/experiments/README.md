@@ -1,6 +1,6 @@
 # Changes to vinext and workerd that the benchmark suggested
 
-None of them is applied in this repository. [ideas.md](ideas.md) has what was studied but not built.
+On the branch that has this folder, the vinext patches are also commits, one each. [ideas.md](ideas.md) has what was studied but not built.
 
 ## vinext
 
@@ -29,17 +29,22 @@ git -C ../vinext-patched apply --index "$PWD"/benchmarks/business/experiments/vi
 | 13 pass-on-bodies-natively               | A Route Handler that returns the body of an uncached `fetch()` as it is, such as an AI provider's tokens, no longer has every chunk read and written in JavaScript.                                                                                         |
 
 Patches 01 to 10 were measured together, on one machine and on Cloudflare. Patch 11 concerns only the Node.js server, patch 12 only browsers:
-it was tested in Chromium on one machine, not in Firefox or Safari and not on Cloudflare. Patch 13 was measured on one machine only:
-about 40% less CPU time for such an answer with 50 chunks, about 15% less with 10, no change with one (`results/relay.json`).
+it was tested in Chromium on one machine, not in Firefox or Safari. Patch 13 was measured in both places. On one machine: about 40% less CPU
+time for such an answer with 50 chunks, about 15% less with 10, no change with one (`results/relay.json`). On Cloudflare: 6 ms in the median instead
+of 19 with 50 chunks, 5 instead of 8 with 10 (`results/relay-live.json`, 36 answers each).
 
 Patch 13 needs all of the following, and changes nothing otherwise:
 
 - a production build for Workers in which vinext's own handler is the Worker's entry, not one that is called from the app's own Worker,
-- the flag `enable_request_signal`, which is on from compatibility date 2026-11-17,
+- compatibility date 2026-11-17, or the flags `enable_request_signal` and `spec_compliant_dispatch_exceptions`,
+- workerd 1.20261015.1 or later, which Cloudflare runs. In versions before 1.20261014.1 `request.signal` does not fire when the runtime notices only
+  while it writes that the visitor left, so the patch would skip `after()` callbacks,
 - workerd's own streams in C++: with the autogate `ts-web-streams` the patch does nothing,
 - a body that nobody has read, cloned or changed. A route that makes or changes the stream in JavaScript, as many AI libraries do, keeps today's way,
 - no `after()` before the answer is returned, no draft mode, no `HEAD`,
-- a request that is not traced. Whether requests on Cloudflare with observability switched on count as traced is unknown. If they do, those requests gain nothing.
+
+Requests that are traced still read the first chunk in JavaScript, because the span "start response" needs it. On Cloudflare that is every request of a
+Worker with observability switched on, also when only its logs are on.
 
 Behaviour that changes with them:
 

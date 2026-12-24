@@ -57,6 +57,8 @@ node live/ab.mjs                              # two builds of vinext take turns;
 node live/ab-report.mjs <run of vinextEast> <run of vinext> --json=live/results/ab-summary.json
 node live/cost.mjs live/results/live.json <Worker run with traces> <Next.js run> --json=live/results/cost.json
 node live/cold.mjs                            # the first requests after a quiet period
+node live/ab.mjs --scenarios=relay-50,relay-10   # another server's stream, passed on
+node live/static.mjs                          # a page from the Worker against the same page as a static file
 ```
 
 `<run>` is a file such as `live/results/next-<time>.json`. `report/data.mjs` reads the two runs on Vercel by their names: change them there

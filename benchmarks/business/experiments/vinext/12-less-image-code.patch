@@ -1,3 +1,16 @@
+diff --git a/knip.ts b/knip.ts
+index 89c6e95..42664f8 100644
+--- a/knip.ts
++++ b/knip.ts
+@@ -55,6 +55,8 @@ export default {
+         "@vercel/og",
+         // The CommonJS syntax tests resolve this from vinext's install, not the root workspace.
+         "vite-plugin-commonjs",
++        // The image config test compares with the version in vinext's install.
++        "ipaddr.js",
+         // The Static Assets worker test resolves this from the Cloudflare fixture's wrangler install.
+         "miniflare",
+         // scripts/version.mts resolves release APIs from the pinned Changesets CLI,
 diff --git a/packages/vinext/src/build/client-build-config.ts b/packages/vinext/src/build/client-build-config.ts
 index 84872aa..2546179 100644
 --- a/packages/vinext/src/build/client-build-config.ts

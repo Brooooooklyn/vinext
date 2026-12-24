@@ -5,14 +5,14 @@
 //
 //   node live/measure.mjs --target=next|vinext|vinextEast [--n=40] [--warm=15] [--scenarios=a,b]
 //
-// Hard limits: MAX_TOTAL requests per host over all runs (live/spent.json), and it stops at the first
+// Hard limits: MAX_TOTAL requests to each host over all runs (live/spent.json), and it stops at the first
 // sign of trouble: a bot challenge, or three errors in a row.
 import fs from "node:fs";
 import path from "node:path";
 import { sessionCookie, uploadContentType, webhookHeaders } from "../harness/requests.mjs";
 
 const LIVE = import.meta.dirname;
-const MAX_TOTAL = 10_000;
+const MAX_TOTAL = { vercel: 10_000, cloudflare: 10_740 };
 const PAUSE_MS = 40;
 const arg = (name, fallback) =>
   process.argv
@@ -101,6 +101,8 @@ const S = {
   },
   "pages-ssr": { path: (i) => `/legacy/products/${100 + i}`, group: "pages" },
   "pages-api": { path: "/api/legacy/products?limit=50&q=shoe", group: "pagesApi" },
+  "relay-50": { path: "/api/relay?n=50&gap=20", group: "route" },
+  "relay-10": { path: "/api/relay?n=10&gap=20", group: "route" },
 };
 // Calls to the mock API that one request causes. It runs on Cloudflare, so they count there.
 const UPSTREAM = {
@@ -115,6 +117,8 @@ const UPSTREAM = {
   blog: 1,
   "api-bff": 5,
   "pages-ssr": 3,
+  "relay-50": 1,
+  "relay-10": 1,
 };
 const PROBE = {
   app: "/probe",
@@ -127,11 +131,11 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let errors = 0;
 
 async function send(r, id) {
-  if (++spent[host] > MAX_TOTAL)
-    throw new Error(`The limit of ${MAX_TOTAL} requests to ${host} is reached`);
+  if (++spent[host] > MAX_TOTAL[host])
+    throw new Error(`The limit of ${MAX_TOTAL[host]} requests to ${host} is reached`);
   spent.cloudflare += UPSTREAM[id.replace(/-w?\d+$/, "")] ?? 0;
-  if (spent.cloudflare > MAX_TOTAL)
-    throw new Error(`The limit of ${MAX_TOTAL} requests to cloudflare is reached`);
+  if (spent.cloudflare > MAX_TOTAL.cloudflare)
+    throw new Error(`The limit of ${MAX_TOTAL.cloudflare} requests to cloudflare is reached`);
   const start = performance.now();
   const res = await fetch(origin + r.path, {
     method: r.method ?? "GET",

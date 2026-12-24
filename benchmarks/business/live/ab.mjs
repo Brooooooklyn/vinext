@@ -2,7 +2,9 @@
 // Two builds of vinext on two Workers in the same region: sends each request to both, one after the
 // other, in alternating order. Then: node live/collect.mjs <each results file>, node live/ab-report.mjs.
 //
-//   node live/ab.mjs [--n=36] [--warm=6] [--scenarios=a,b]       writes results/ab-<target>-<time>.json
+//   node live/ab.mjs [--n=36] [--warm=6] [--scenarios=a,b] [--targets=vinextEast,vinext]
+//
+// It writes results/ab-<target>-<time>.json.
 //
 // The CPU and wall times come from Cloudflare's log of each invocation, not from here. It counts its
 // requests in live/spent.json like measure.mjs, with the same limit, and stops after three errors in a row.
@@ -10,14 +12,15 @@ import fs from "node:fs";
 import path from "node:path";
 
 const LIVE = import.meta.dirname;
-const MAX_TOTAL = 10_000;
+// 1,000 more than live/measure.mjs allows: agreed for the last run.
+const MAX_TOTAL = 10_740;
 const PAUSE_MS = 40;
 const arg = (name, fallback) =>
   process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3) ?? fallback;
 const N = Number(arg("n", 36));
 const WARM = Number(arg("warm", 6));
 const state = JSON.parse(fs.readFileSync(path.join(LIVE, "state.json"), "utf8"));
-const TARGETS = ["vinextEast", "vinext"];
+const TARGETS = arg("targets", "vinextEast,vinext").split(",");
 const origin = (target) => `https://${state.names[target]}.${state.workersSubdomain}.workers.dev`;
 
 // `calls`: requests to the mock API that one request causes. They run on Cloudflare too.
@@ -30,11 +33,18 @@ const SCENARIOS = {
   "admin-table": { path: () => "/admin/orders?rows=500", calls: 0 },
   "api-json": { path: () => "/api/products?limit=50&q=shoe", calls: 0 },
   "pages-api": { path: () => "/api/legacy/products?limit=50&q=shoe", calls: 0 },
+  // Another server's stream, passed on: 50 or 10 events, 20 ms apart. Only when named.
+  "relay-50": { path: () => "/api/relay?n=50&gap=20", calls: 1, extra: true },
+  "relay-10": { path: () => "/api/relay?n=10&gap=20", calls: 1, extra: true },
 };
-const only = arg("scenarios")?.split(",") ?? Object.keys(SCENARIOS);
+const only =
+  arg("scenarios")?.split(",") ?? Object.keys(SCENARIOS).filter((id) => !SCENARIOS[id].extra);
 const spentFile = path.join(LIVE, "spent.json");
 const spent = JSON.parse(fs.readFileSync(spentFile, "utf8"));
-const planned = only.reduce((a, id) => a + 2 * (N + WARM) * (1 + SCENARIOS[id].calls), 0);
+const planned = only.reduce(
+  (a, id) => a + TARGETS.length * (N + WARM) * (1 + SCENARIOS[id].calls),
+  0,
+);
 console.log(`${planned} requests planned, ${MAX_TOTAL - spent.cloudflare} left`);
 if (spent.cloudflare + planned > MAX_TOTAL) throw new Error("That is over the limit");
 

@@ -90,9 +90,9 @@ export const PATCHES = [
     change:
       "A route that returns another server's stream unchanged, such as an AI provider's answer, lets workerd pass it on itself.",
     helps:
-      "CPU time of such streams: about 40% less with 50 chunks, about 15% less with 10, no change with one.",
+      "CPU time of such streams. On one machine: about 40% less with 50 chunks, 15% less with 10, no change with one. On Cloudflare, median: 6 ms instead of 19 with 50 chunks, 5 instead of 8 with 10.",
     watch:
-      "Needs request.signal switched on, the default from compatibility date 2026-11-17. No gain for apps whose Worker has an entry of its own that calls vinext, for routes that call after() before they answer, or for traced requests. Whether observability on Cloudflare counts as tracing is unknown.",
+      "Needs compatibility date 2026-11-17, or two flags, and a workerd from mid-October 2026 or later. No gain for apps whose Worker has an entry of its own that calls vinext, or for routes that call after() before they answer.",
   },
 ];
 
@@ -165,7 +165,7 @@ export const NEXT_STEP = {
   admin:
     "Decide at build time that this page is never stored, so that new isolates do not ask the page cache, and reduce the CPU time of large pages.",
   firstByte:
-    "Serve fully static pages as static files, near the visitor and before the Worker starts. Needs changes to client navigation, forms and draft mode.",
+    "Serve fully static pages as static files, near the visitor and before the Worker starts. Tried by hand with the landing page: 30 ms, and 36 on Vercel in the same run. Needs changes to client navigation, forms and draft mode.",
   coldLocal: "–",
   coldFirst: "–",
   coldSecond:
