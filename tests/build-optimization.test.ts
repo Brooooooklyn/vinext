@@ -192,6 +192,7 @@ describe("clientManualChunks", () => {
     expect(clientManualChunks("/vinext/shims/dynamic-preload-chunks.tsx")).toBeUndefined();
     expect(clientManualChunks("/vinext/shims/form.tsx")).toBeUndefined();
     expect(clientManualChunks("/vinext/shims/image.tsx?client")).toBeUndefined();
+    expect(clientManualChunks("/vinext/shims/image-cdn-url.js")).toBeUndefined();
     expect(clientManualChunks("/vinext/shims/image-config.ts")).toBeUndefined();
     expect(clientManualChunks("/vinext/shims/image-private-ip.browser.ts")).toBeUndefined();
     expect(clientManualChunks("/vinext/shims/image-props.js")).toBeUndefined();
@@ -287,6 +288,7 @@ describe("clientManualChunks", () => {
     expect(appClientManualChunks("/vinext/shims/link.js")).toBeUndefined();
     expect(appClientManualChunks("/vinext/shims/router.ts")).toBeUndefined();
     expect(appClientManualChunks("/vinext/shims/image.tsx?client")).toBeUndefined();
+    expect(appClientManualChunks("/vinext/shims/image-cdn-url.js")).toBeUndefined();
     expect(appClientManualChunks("/vinext/shims/image-config.ts")).toBeUndefined();
     expect(appClientManualChunks("/vinext/shims/image-private-ip.browser.ts")).toBeUndefined();
     expect(appClientManualChunks("/vinext/shims/image-props.js")).toBeUndefined();
