@@ -131,6 +131,39 @@ describe("Pages Router records app routes as detected on prefetch", () => {
     expect(Router.components["/dashboard"]).toEqual({ __appRouter: true });
   });
 
+  it("marks App Router targets without the rewrite-aware module when there are no rewrites", async () => {
+    vi.stubEnv("__VINEXT_HAS_CLIENT_REWRITES", "false");
+    const loadRewriteAwareOwner = vi.fn(() => ({}));
+    vi.doMock(
+      "../packages/vinext/src/shims/internal/hybrid-client-route-owner.js",
+      loadRewriteAwareOwner,
+    );
+    try {
+      const fakeWindow = installFakeBrowserGlobals([
+        { canPrefetchLoadingShell: false, patternParts: ["dashboard"], isDynamic: false },
+        { canPrefetchLoadingShell: false, patternParts: ["docs", ":slug"], isDynamic: true },
+      ]);
+      fakeWindow.__VINEXT_PAGES_LINK_PREFETCH_ROUTES__ = [
+        { canPrefetchLoadingShell: false, patternParts: ["docs", "legacy"], isDynamic: false },
+      ];
+
+      const routerModule = await import("../packages/vinext/src/shims/router.js");
+      const Router = routerModule.default;
+
+      await Router.prefetch("/%64ashboard");
+      await Router.prefetch("/docs/new");
+      await Router.prefetch("/docs/legacy");
+
+      expect(Router.components["/dashboard"]).toEqual({ __appRouter: true });
+      expect(Router.components["/docs/new"]).toEqual({ __appRouter: true });
+      expect(Router.components["/docs/legacy"]).toBeUndefined();
+      expect(loadRewriteAwareOwner).not.toHaveBeenCalled();
+    } finally {
+      vi.doUnmock("../packages/vinext/src/shims/internal/hybrid-client-route-owner.js");
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("does not mark unrelated routes that are not in the App Router manifest", async () => {
     installFakeBrowserGlobals([
       { canPrefetchLoadingShell: false, patternParts: ["dashboard"], isDynamic: false },

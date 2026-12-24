@@ -4530,6 +4530,78 @@ describe("Link prefetch scheduling", () => {
     }
   });
 
+  it.each([
+    { href: "/reports/latest", owner: "pages" },
+    { href: "/reports/2026", owner: "app" },
+  ])(
+    "hands $href to the $owner router without the rewrite-aware module when there are no rewrites",
+    async ({ href, owner }) => {
+      vi.stubEnv("__VINEXT_HAS_PAGES_ROUTER", "true");
+      vi.stubEnv("__VINEXT_HAS_CLIENT_REWRITES", "false");
+      const loadRewriteAwareOwner = vi.fn(() => ({}));
+      const ownerModule =
+        "../packages/vinext/src/shims/internal/hybrid-client-route-owner.js" as const;
+      vi.doMock(ownerModule, loadRewriteAwareOwner);
+      const assign = vi.fn();
+      const observer = stubIntersectionObserver();
+      const result = await renderIsolatedLink({
+        href,
+        nodeEnv: "production",
+        // The stubbed document has no element to scroll.
+        props: { scroll: false },
+        windowOverrides: {
+          location: {
+            assign,
+            href: "https://example.com/current",
+            origin: "https://example.com",
+            pathname: "/current",
+            search: "",
+          },
+          __VINEXT_LINK_PREFETCH_ROUTES__: [
+            {
+              canPrefetchLoadingShell: false,
+              isDynamic: true,
+              patternParts: ["reports", ":id"],
+            },
+          ],
+          __VINEXT_PAGES_LINK_PREFETCH_ROUTES__: [
+            {
+              canPrefetchLoadingShell: false,
+              isDynamic: false,
+              patternParts: ["reports", "latest"],
+            },
+          ],
+        },
+      });
+
+      try {
+        observer.dispatchIntersectingEntry(result.anchor);
+        await flushPrefetchTasks();
+        await result.capturedAnchorProps.onClick?.({
+          button: 0,
+          currentTarget: { hasAttribute: () => false, target: "" },
+          defaultPrevented: false,
+          preventDefault() {
+            this.defaultPrevented = true;
+          },
+        });
+
+        if (owner === "pages") {
+          expect(assign).toHaveBeenCalledExactlyOnceWith(href);
+          expect(result.navigate).not.toHaveBeenCalled();
+          expect(result.fetch).not.toHaveBeenCalled();
+        } else {
+          expect(assign).not.toHaveBeenCalled();
+          expect(result.navigate).toHaveBeenCalledOnce();
+        }
+        expect(loadRewriteAwareOwner).not.toHaveBeenCalled();
+      } finally {
+        vi.doUnmock(ownerModule);
+        result.restoreNodeEnv();
+      }
+    },
+  );
+
   it("prefetches an App link by a safe as when its hidden href is dangerous", async () => {
     vi.stubEnv("__VINEXT_HAS_PAGES_ROUTER", "true");
     const observer = stubIntersectionObserver();

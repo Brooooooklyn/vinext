@@ -31,6 +31,8 @@ import {
   resolveHybridClientRewriteHref,
   resolveHybridClientRouteOwner,
 } from "../packages/vinext/src/shims/internal/hybrid-client-route-owner.js";
+import { resolveDirectHybridClientRouteOwner } from "../packages/vinext/src/shims/internal/hybrid-client-route-owner-direct.js";
+import { canonicalizeHrefPathname } from "../packages/vinext/src/shims/url-utils.js";
 
 const APP_BASE = "http://localhost/";
 
@@ -120,6 +122,38 @@ describe("resolveHybridClientRouteOwner", () => {
     expect(resolveHybridClientRouteOwner("/about", "")).toBe("app");
     expect(resolveHybridClientRouteOwner("/%61bout", "")).toBe("app");
     expect(resolveHybridClientRouteOwner("/%61bout?q=1", "")).toBe("app");
+  });
+
+  it("agrees with the direct resolver that builds without rewrites use", () => {
+    // next/link and the Pages prefetch marker skip this module when the app has
+    // no config rewrites.
+    installWindow({
+      app: [appRoute(["about"], false), appRoute(["shop", ":id"]), appRoute(["fr", "news"], false)],
+      handlers: [routeHandler(["feed"], false)],
+      locales: ["en", "fr"],
+      pages: [pagesRoute([":slug"]), pagesRoute(["shop", "sale"], false)],
+    });
+    const owners = {
+      "/docs/about": "app",
+      "/docs/%61bout?q=%61#top": "app",
+      "http://localhost/docs/%61bout": "app",
+      "/docs/shop/1": "app",
+      "/docs/shop/sale": "pages",
+      "/docs/fr/news": "app",
+      "/docs/fr/other": "pages",
+      "/docs/feed": "document",
+      "/docs/api/users": "document",
+      "/docs/a/b/c": null,
+      "https://example.com/docs/about": null,
+      "http://[": null,
+    };
+    for (const [href, owner] of Object.entries(owners)) {
+      expect(resolveHybridClientRouteOwner(href, "/docs"), href).toBe(owner);
+      expect(
+        resolveDirectHybridClientRouteOwner(canonicalizeHrefPathname(href), "/docs"),
+        href,
+      ).toBe(owner);
+    }
   });
 
   it("applies a client rewrite to an unreserved escape of its source", () => {
