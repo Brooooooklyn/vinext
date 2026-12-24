@@ -30,6 +30,7 @@ import { hasQueryInvariantRenderProof, type RenderObservation } from "./cache-pr
 import { isAppPprDynamicFallbackShellHtml } from "./app-ppr-fallback-shell.js";
 import { buildPageCacheTags } from "./implicit-tags.js";
 import { markFrameworkLinkHeaders } from "./app-response-header-provenance.js";
+import { markFullyBufferedBody } from "./fully-buffered-response.js";
 export {
   finalizeAppPageHtmlCacheResponse,
   finalizeAppPageRscCacheResponse,
@@ -406,10 +407,12 @@ export function buildAppPageCachedResponse(
       rscHeaders.set(VINEXT_SPECIAL_ERROR_STATUS_HEADER, String(storedStatus));
     }
 
-    return new Response(cachedValue.rscData, {
-      status,
-      headers: rscHeaders,
-    });
+    return markFullyBufferedBody(
+      new Response(cachedValue.rscData, {
+        status,
+        headers: rscHeaders,
+      }),
+    );
   }
 
   // A redirect's document is empty.
@@ -433,7 +436,9 @@ export function buildAppPageCachedResponse(
     headers: htmlHeaders,
   });
   markFrameworkLinkHeaders(response.headers, cachedValue.headers?.link);
-  return response;
+  // The entry holds the whole document, so nothing is left to produce it. A
+  // redirect's empty one writes no chunk, so it starts no response to trace.
+  return cachedValue.html.length > 0 ? markFullyBufferedBody(response) : response;
 }
 
 type ServeAppPageCachedHtmlOptions = {
