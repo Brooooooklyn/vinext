@@ -104,3 +104,50 @@ describe.each(["app", "pages"] as const)("%s router dev route discovery", (route
     await stop(second.server);
   });
 });
+
+describe("App Router dev hot reload", () => {
+  // Production keeps some modules that a request loads with import() (see
+  // lazyModule). Development must go on loading them, so that edits show.
+  it("answers with edited pages, client components and Route Handlers", async () => {
+    const root = await createFixture("app");
+    const write = async (version: string): Promise<void> => {
+      await fs.mkdir(path.join(root, "app", "api"), { recursive: true });
+      await Promise.all([
+        fs.writeFile(
+          path.join(root, "app", "client.tsx"),
+          `"use client";\nexport function Client() { return <b>client ${version}</b>; }\n`,
+        ),
+        fs.writeFile(
+          path.join(root, "app", "page.tsx"),
+          `import { Client } from "./client";\nexport default function Home() { return <p>page ${version}<Client /></p>; }\n`,
+        ),
+        fs.writeFile(
+          path.join(root, "app", "api", "route.ts"),
+          `export const GET = () => new Response("route ${version}");\n`,
+        ),
+      ]);
+    };
+    await write("one");
+    const { server, baseUrl } = await start(root);
+    const expectVersion = async (version: string): Promise<void> => {
+      await expectRoute(baseUrl, "/", `<p>page ${version}<b>client ${version}</b></p>`);
+      await expectRoute(baseUrl, "/api", `route ${version}`);
+    };
+    await expectVersion("one");
+
+    await write("two");
+    await expectVersion("two");
+
+    // A module that fails to load once must not stay broken.
+    await fs.writeFile(
+      path.join(root, "app", "client.tsx"),
+      `"use client";\nthrow new Error("x");\n`,
+    );
+    await expect
+      .poll(async () => (await fetch(baseUrl)).text(), { timeout: 10_000 })
+      .not.toContain("<b>client two</b>");
+    await write("three");
+    await expectVersion("three");
+    await stop(server);
+  });
+});
