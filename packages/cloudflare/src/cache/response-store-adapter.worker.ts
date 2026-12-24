@@ -821,11 +821,14 @@ function publicResponse(
     headers.set("Cache-Control", "no-store, must-revalidate");
   }
   return traceCachedResponseStart(
-    new Response(response.body, {
-      headers,
-      status: response.status,
-      statusText: response.statusText,
-    }),
+    preserveFullyBufferedBodyMetadata(
+      response,
+      new Response(response.body, {
+        headers,
+        status: response.status,
+        statusText: response.statusText,
+      }),
+    ),
     publicCacheStatus ?? null,
     responseStageProps,
     requestMethod,
@@ -1118,7 +1121,13 @@ const handler = {
         );
       }
 
-      return publicResponse(foreground(new Response(foregroundBody, rendered)), "MISS", props);
+      return publicResponse(
+        foreground(
+          preserveFullyBufferedBodyMetadata(rendered, new Response(foregroundBody, rendered)),
+        ),
+        "MISS",
+        props,
+      );
     };
 
     const { handleRequestStage } = await loadVinextRequestStage<
