@@ -11,6 +11,7 @@ import path from "node:path";
 import { createBuilder, type Rolldown } from "vite";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import vinext from "../packages/vinext/src/index.js";
+import type { NextConfig } from "../packages/vinext/src/config/next-config.js";
 
 const ROOT_NODE_MODULES = path.resolve(import.meta.dirname, "../node_modules");
 const VINEXT_SRC = `${path.resolve(import.meta.dirname, "../packages/vinext/src")}${path.sep}`;
@@ -124,14 +125,14 @@ async function createFixture(files: Record<string, string>): Promise<string> {
   return root;
 }
 
-async function buildClient(root: string): Promise<ClientBundle> {
+async function buildClient(root: string, nextConfig: NextConfig): Promise<ClientBundle> {
   let chunks: Rolldown.OutputChunk[] = [];
   const builder = await createBuilder({
     root,
     configFile: false,
     logLevel: "silent",
     plugins: [
-      vinext({ appDir: root }),
+      vinext({ appDir: root, nextConfig }),
       {
         name: "test:collect-client-chunks",
         applyToEnvironment: (environment) => environment.name === "client",
@@ -145,8 +146,14 @@ async function buildClient(root: string): Promise<ClientBundle> {
   return new ClientBundle(chunks);
 }
 
-/** Request code that shares a file with code next/link runs. */
+/** Config and request code that shares a file with code the browser runs. */
 const SERVER_ONLY_EXPORTS: Record<string, string[]> = {
+  "config/config-matchers": [
+    "applyLocaleToRoutes",
+    "applyMiddlewareRequestHeaders",
+    "matchHeaders",
+    "proxyExternalRequest",
+  ],
   "server/app-rsc-cache-busting": [
     "applyRscCompatibilityIdHeader",
     "applyRscDeploymentIdHeader",
@@ -156,20 +163,42 @@ const SERVER_ONLY_EXPORTS: Record<string, string[]> = {
     "resolveInvalidRscCacheBustingRequest",
   ],
   "server/headers": [
+    "INTERNAL_HEADERS",
     "VINEXT_CACHE_HEADER",
+    "VINEXT_INTERNAL_HEADERS",
     "VINEXT_PRERENDER_SECRET_HEADER",
     "VINEXT_REVALIDATE_HEADER",
     "VINEXT_TIMING_HEADER",
   ],
 };
 
-describe("client bundle of an App and Pages Router app", () => {
+/** Modules that only run on the server, though modules the browser loads import them. */
+const SERVER_ONLY_MODULES = [
+  "config/header-params",
+  "server/fetch-forbidden-method",
+  "server/request-pipeline",
+  "utils/middleware-request-headers",
+];
+
+const CONFIG_RULES: NextConfig = {
+  redirects: async () => [{ source: "/old", destination: "/about", permanent: false }],
+  rewrites: async () => ({
+    beforeFiles: [{ source: "/before/:slug", destination: "/about" }],
+    afterFiles: [],
+    fallback: [{ source: "/fallback/:slug", destination: "/legacy" }],
+  }),
+};
+
+describe.each([
+  { name: "without config rewrites", nextConfig: {} },
+  { name: "with config rewrites and redirects", nextConfig: CONFIG_RULES },
+])("client bundle of an App and Pages Router app $name", ({ nextConfig }) => {
   let root = "";
   let bundle: ClientBundle;
 
   beforeAll(async () => {
     root = await createFixture(FIXTURE_FILES);
-    bundle = await buildClient(root);
+    bundle = await buildClient(root, nextConfig);
   }, 120_000);
 
   afterAll(async () => {
@@ -178,7 +207,7 @@ describe("client bundle of an App and Pages Router app", () => {
 
   const appEntry = () => bundle.chunkOf("server/app-browser-entry");
 
-  it("leaves the server half of next/link's App Router modules out of every client chunk", () => {
+  it("has no server-only code in any client chunk", () => {
     const modules = bundle.all();
     // The browser does use these files, so an empty result isn't a renamed one.
     for (const [module, serverOnly] of Object.entries(SERVER_ONLY_EXPORTS)) {
@@ -189,6 +218,7 @@ describe("client bundle of an App and Pages Router app", () => {
         module,
       ).toEqual([]);
     }
+    expect(modules.filter(({ module }) => SERVER_ONLY_MODULES.includes(module))).toEqual([]);
   });
 
   it("gives next/link the App Router runtime the entry has already loaded", () => {

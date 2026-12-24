@@ -7,6 +7,14 @@ import {
 import type { NextRedirect } from "../config/next-config.js";
 import type { ClientRedirect } from "./client-redirects.js";
 
+// next/router builds the redirect's location with these. It loads them from
+// here, not from config-matchers.js itself: a dynamic import of that module
+// can keep all its exports, and most of them only run on the server.
+export {
+  encodeRedirectLocation,
+  preserveRedirectDestinationQuery,
+} from "../config/config-matchers.js";
+
 // Keyed by the published rule so matchRedirect's per-array index stays cached
 // across navigations.
 const matcherRules = new WeakMap<ClientRedirect, NextRedirect[]>();
