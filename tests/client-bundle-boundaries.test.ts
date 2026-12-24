@@ -55,6 +55,8 @@ export default function Legacy() {
 }`,
   "pages/hooks.tsx": `import { usePathname } from "next/navigation";
 export default function Hooks() { return <p>{usePathname()}</p>; }`,
+  "pages/failed.tsx": `import NextError from "next/error";
+export default function Failed() { return <NextError statusCode={500} />; }`,
   "pages/product.tsx": `export function getServerSideProps({ query }: any) {
   if (query.fail) throw new Error("no database");
   return query.gone ? { notFound: true } : { props: {} };
@@ -200,6 +202,17 @@ const SERVER_ONLY_MODULES = [
   "utils/middleware-request-headers",
 ];
 
+/** The App Router runtime: what it takes to render and navigate a Flight tree. */
+const APP_ROUTER_RUNTIME = [
+  "server/app-elements-wire",
+  "server/app-rsc-cache-busting",
+  "server/navigation-planner",
+  "shims/app-router-navigation",
+  "shims/default-global-error",
+  "shims/error-boundary",
+  "shims/slot",
+];
+
 /** Resolves which router owns a URL after config rewrites. */
 const REWRITE_AWARE_OWNER = "shims/internal/hybrid-client-route-owner";
 
@@ -244,6 +257,17 @@ describe.each([
       ).toEqual([]);
     }
     expect(modules.filter(({ module }) => SERVER_ONLY_MODULES.includes(module))).toEqual([]);
+  });
+
+  it("loads the App Router runtime with the App Router entry only", () => {
+    expect(bundle.loadedWith(appEntry())).toEqual(expect.arrayContaining(APP_ROUTER_RUNTIME));
+    for (const name of ["_app", "legacy", "hooks", "failed"]) {
+      const loaded = bundle.loadedWith(pagesEntry(), page(name));
+      expect(
+        loaded.filter((module) => APP_ROUTER_RUNTIME.includes(module)),
+        `pages/${name}`,
+      ).toEqual([]);
+    }
   });
 
   it("loads no Pages Router shims with the App Router entry and next/link", () => {
