@@ -65,6 +65,7 @@ const APP_ROUTER_RUNTIME_SHIMS = new Set([
   "app-router-navigation",
   "app-router-scroll-state",
   "internal/app-prefetch-rsc-request",
+  "internal/link-app-runtime",
 ]);
 
 // Modules the App Router navigation runtime shares with next/link, next/router
