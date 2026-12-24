@@ -79,6 +79,8 @@ its cache Workers. Tracing is off when CPU is measured, and a second run with tr
 `results/` has the local measurements, and of the hosted runs only the two that compare builds of vinext (`relay-live.json`,
 `static-live.json`). `layers.json` compares each pull request with the one below it. The raw files of the hosted runs are not committed.
 
+[experiments/](experiments/README.md) has the changes to vinext and workerd that the measurements suggested.
+
 ## What to know before quoting a number
 
 - The lowest and the highest of three to five rounds of the same request differ by 22% in the median, and by more than 30% in a third of

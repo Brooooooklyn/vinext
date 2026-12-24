@@ -1,0 +1,1373 @@
+Subject: [PATCH] Don't allocate a buffer up front for byte stream reads
+
+A read() without a buffer on a stream with `type: 'bytes'` allocates
+and zeroes a whole buffer, and then copies a chunk into it that is often
+much smaller. The buffer has 4 KiB by default, autoAllocateChunkSize if
+that is set, and 16 KiB with streams_no_default_auto_allocate_chunk_size
+or when the runtime waits for the next part of a body.
+
+Allocate when the data arrives, and only as much as is returned. If a
+single chunk fits into the read, fills its buffer and nothing else uses
+that memory, return its buffer, which enqueue() has already detached
+from the producer. The size of the former buffer stays the limit of one
+read, so chunks have the same boundaries as before.
+controller.byobRequest allocates the full buffer when it is first used.
+
+A chunk with an ArrayBuffer of its own can still share its memory:
+byobRequest.view is a second ArrayBuffer over the buffer of the read. If
+one branch of a tee() is cancelled, its reader keeps the first one, and
+respond() enqueues the second one for the other branch. The new
+JsArrayBuffer::ownsBackingStore() finds this from V8's reference count,
+and the chunk is copied.
+
+Compatibility: scripts can see that `value.buffer` has the size of the
+data and not 4096 bytes. `value` has the same bytes, is still a
+Uint8Array at offset 0, and a buffer that byobRequest was used for keeps
+its size. This accepts the risk without a compatibility flag or
+autogate: a full chunk has always had a buffer without spare room, so
+code that needs the room already fails on it, and the standard doesn't
+promise any. If a flag is wanted, it belongs in ByteReadable::read(): a
+read that gets its buffer there works as before. If an allocation fails,
+the read now rejects when the data arrives, and the stream errors as its
+bytes are lost; before, read() failed at once.
+
+Take the bytes out of the queue before allocating: an allocation can run
+a GC that frees the stream, and with it the queue.
+
+Evidence: in profiles of server-rendered pages, these reads spend
+18-211 us per request in allocating. With the released workerd,
+enqueue() and read() of 100 bytes take 11.4 us, and 7.4 us if
+autoAllocateChunkSize is 100, which is about what this saves. For 4 KiB
+chunks it saves only the copy; that gain isn't measured.
+
+Risk: this is the queue below all byte streams. The new states are a
+read that has no buffer yet, and a buffer that passes from the producer
+to the reader. The latter relies on V8 holding one reference to the
+memory per ArrayBuffer; queue-test.c++ fails if that changes.
+
+Tests:
+
+* streams-byte-default-read-test.js checks chunk boundaries and types,
+  tee(), byobRequest, close and response bodies, with and without the
+  compatibility flag, and that no reader sees bytes change when another
+  one writes to its buffer, also after tee(), cancel() and respond(). It
+  doesn't check the size of `value.buffer`, so it passes before and
+  after.
+* queue-test.c++ checks when the producer's buffer is used, the limit of
+  a read, two consumers, the BYOB request and shared memory.
+* Three tests in src/tests/streams/readable-byte checked the old buffer
+  sizes, as did rows 20, 31 and 32 of the ledger there. An emulation of
+  the new sizes in 238 stream tests found no others.
+* wpt/streams-test.ts expects five more tests to pass, as they check the
+  size of `value.buffer`. This list is a prediction: the released
+  workerd ran them with an emulation of the new buffers. Two more would
+  fail if a buffer given to a BYOB request were trimmed; it isn't.
+* The queue from before and after gave the same results for 320,000
+  random streams, compiled on its own with stand-ins for V8. Without the
+  check for shared memory, the results differ.
+
+To accept this, as workerd wasn't built with it:
+
+* bazel test //src/workerd/api:all //src/workerd/api/tests:all
+  //src/workerd/jsg:all //src/tests/streams/... //src/wpt:streams@,
+  with their variants, and --config=asan
+* the time of enqueue() and read() for 100 bytes to 16 KiB, and requests
+  per second of a page that is rendered into a byte stream
+---
+ src/tests/streams/readable-byte/AGENTS.md          |  15 +-
+ src/tests/streams/readable-byte/byob-reader.js     |  13 +-
+ src/tests/streams/readable-byte/release-relock.js  |  12 +-
+ src/workerd/api/streams/README.md                  |   2 +
+ src/workerd/api/streams/queue-test.c++             | 209 +++++++++++++-
+ src/workerd/api/streams/queue.c++                  | 214 +++++++++-----
+ src/workerd/api/streams/queue.h                    |  17 +-
+ src/workerd/api/streams/standard.c++               |  49 ++--
+ src/workerd/api/tests/BUILD.bazel                  |   8 +
+ .../api/tests/streams-byte-default-read-test.js    | 307 +++++++++++++++++++++
+ .../tests/streams-byte-default-read-test.wd-test   |  29 ++
+ src/workerd/jsg/jsvalue.c++                        |   6 +
+ src/workerd/jsg/jsvalue.h                          |   6 +
+ src/wpt/streams-test.ts                            |   7 -
+ 14 files changed, 765 insertions(+), 129 deletions(-)
+
+diff --git a/src/tests/streams/readable-byte/AGENTS.md b/src/tests/streams/readable-byte/AGENTS.md
+index a2542ce..bb137d3 100644
+--- a/src/tests/streams/readable-byte/AGENTS.md
++++ b/src/tests/streams/readable-byte/AGENTS.md
+@@ -34,7 +34,7 @@ behavior-parity (messages aside).
+ | 17 | default-read delivery of a multi-chunk queue | COALESCES all queued chunks into one read | chunk-by-chunk (spec) | `byteDesiredSizeAccounting` |
+ | 18 | buffer-hazard messages (read detached view, respond after view detach, respondWithNewView foreign buffer, WASM Memory; enqueue() while the pending read's buffer is detached, which changes nothing in both: the byobRequest stays and the chunk counts toward no `expectedLength`, spec) | own texts | own texts (behavior parity everywhere) | `buffer-lifecycle.js` |
+ | 19 | close() with a pending UNFILLED BYOB read | read resolves done with an empty view | same — the parked read settles one microtask after close(), handing its buffer back; its descriptor remains available for a later closed-state response (#12's settlement without any min) | `closeWithPendingUnfilledByobRead` |
+-| 20 | remainder after a partial BYOB read, delivered to a DEFAULT read | copied into a fresh auto-allocated buffer (4096, or 16384 under the ledger #5 autogate), byteOffset 0 | view into the original enqueued buffer with its offset preserved (spec) | `partialViewThenDefaultRead` |
++| 20 | remainder after a partial BYOB read, delivered to a DEFAULT read | copied into a new buffer of its own size, byteOffset 0 | view into the original enqueued buffer with its offset preserved (spec) | `partialViewThenDefaultRead` |
+ | 21 | byobRequest after a PARTIAL enqueue into a pending BYOB read | original request invalidated; no replacement exposed (null) | original request invalidated; a fresh request exposes a view shrunk to the remaining byte count (spec) | `cancelWithPartiallyFilledPull` |
+ | 22 | cancel() with a pending read (default, with or without autoAllocateChunkSize, read(view), readAtLeast; unfilled, or after a partial enqueue into a BYOB read; close() with a pending default read is #43) | read resolves done with an empty view; on a native body it rejects instead, with 'Stream was cancelled.' for a bare cancel() (the identity suite's ledger #20) | read resolves done with value undefined (spec), on a native body too — invisible to WPT, whose assert_object_equals equates an empty view with undefined | `cancelWithPartiallyFilledPull`, `cancelPendingReadsByteReaders`, `pendingByobReadSettlesOnCancelAfterGc` |
+ | 23 | error() while a close() is still pending (bytes queued) — readable #18 mirror | ignored: desiredSize already 0, the bytes drain to a clean close for default and BYOB readers | desiredSize is hwm minus the queued bytes (-2) until the error, then the stream errors: bytes discarded, default/BYOB reads and closed reject | `errorAfterCloseWithQueuedBytes` |
+@@ -45,8 +45,8 @@ behavior-parity (messages aside).
+ | 28 | read(view) with a multi-byte view (e.g. Uint16Array) on an internal stream (a native body, a tee() branch of one, an identity or compression readable) | resolves Uint8Array views of whatever bytes arrive, partial elements included; without `streams_byob_reader_detaches_buffer`, a caller that shrinks the buffer while the read is pending gets every byte that still fits | views of the read's own type holding whole elements; a partial element is carried into the next read, and one left at EOF errors the stream with TypeError 'Insufficient bytes to fill elements in the given view' (as a JS byte source's close() mid-element does, spec); a shrunk buffer gets only the whole elements that still fit | `nativeByobMultiByteViews` (native) |
+ | 29 | a native body's reader released while its read is in flight, then tee() or clone(), or a failure of the body | releaseLock() throws TypeError (outstanding read promises); the read rejects with the body's error | the read rejects; both branches receive the whole body, including the in-flight read's bytes; the body's failure errors the stream at once: a second reader's closed rejects with the body's error, with or without a read waiting, and so does that read | `teeNativeBodyAfterReleaseMidRead`, `nativeBodyFailureAfterReleaseMidRead` |
+ | 30 | resizable ArrayBuffers handed in by read(view), enqueue() or respondWithNewView() | kept resizable except after enqueue(): the source can shrink byobRequest.view.buffer, and respond() then throws TypeError 'Cannot respond with a zero-length or detached view' (read left pending); respondWithNewView() and closed-stream read(view) results are resizable | transferred to fixed length (spec TransferArrayBuffer): byobRequest.view.buffer.resize() throws TypeError, and every result buffer is fixed-length | `resizableByobRequestCannotShrink`, `resizableBuffersDeliveredFixedLength`, `readResizableView` |
+-| 31 | default read with autoAllocateChunkSize set while bytes are queued (the ledger #17 shape with auto-allocation) | copies every queued chunk into one fresh autoAllocateChunkSize buffer (5 bytes in a 64-byte buffer) | hands over the head chunk, uncopied (spec PullSteps): chunk by chunk, each result over its enqueued buffer; only an empty queue allocates, for the source's byobRequest | `autoAllocateDefaultReadTakesQueuedChunk` |
+-| 32 | enqueue() meeting a released partial read's bytes (the next reader waiting; one reader or a tee branch) | a pending read(view) is filled with the released bytes alone ([1,2], then [3,4]); an auto-allocated default read gets them copied into its buffer | spec: the chunk is queued before BYOB reads are filled, so a pending read(view) takes both ([1,2,3,4]); a default read gets the released bytes alone as their own chunk (2-byte buffer); an element completed across the two is parity | `relockPartialHeadThenEnqueue`, `relockPartialHeadThenEnqueueShapes`, `teeReleasedPartialReadByob`, `teeHeldByobRequestEnqueueFillsByobRead` |
++| 31 | default read with autoAllocateChunkSize set while bytes are queued (the ledger #17 shape with auto-allocation) | copies the queued chunks, up to autoAllocateChunkSize bytes, into one new buffer of their total size | hands over the head chunk, uncopied (spec PullSteps): chunk by chunk, each result over its enqueued buffer; only an empty queue allocates, for the source's byobRequest (parity) | `autoAllocateDefaultReadTakesQueuedChunk` |
++| 32 | enqueue() meeting a released partial read's bytes (the next reader waiting; one reader or a tee branch) | a pending read(view) is filled with the released bytes alone ([1,2], then [3,4]) | spec: the chunk is queued before BYOB reads are filled, so a pending read(view) takes both ([1,2,3,4]); a default read gets the released bytes alone as their own chunk (2-byte buffer), which is parity, as is an element completed across the two | `relockPartialHeadThenEnqueue`, `relockPartialHeadThenEnqueueShapes`, `teeReleasedPartialReadByob`, `teeHeldByobRequestEnqueueFillsByobRead` |
+ | 33 | when a promise returned by start() starts the stream (the readable suite's #23 for a byte source) | adopts it: the first pull runs before the first marker chained on it | spec (Node agrees): a new promise is resolved with it, so the pull runs after the second marker | `startPromiseSettledInNewPromise` |
+ | 34 | where a read(view)'s `then` lookup runs relative to the pull it triggers | answered by an enqueue(): after the enqueue()'s pull (the promise settles a microtask later); answered from the queue: no pull | spec: answered from the queue, the pull runs first (HandleQueueDrain before the chunk steps); answered by an enqueue(), the read is fulfilled before the enqueue() pulls | `byobReadThenLookupFollowsItsPull` |
+ | 35 | (no divergence) `expectedLength` conversion, as any `uint64_t` converts: a bigint must fit; anything else goes through ToNumber (`valueOf` runs once), must be finite and non-negative, and is truncated (`1.5`→1, `'5'`→5, `null`→0, `true`→1); above the uint64 maximum (`2n ** 64n`, `2 ** 65`) rejected; every failure a `TypeError`. The number `2 ** 64` is asserted under TypeScript only (a `TypeError`): C++'s range check lets it through to a cast whose result is undefined | same | same | `byteSourceExpectedLengthRejected`, `byteSourceExpectedLengthCoercion`, `byteSourceExpectedLengthRange` (parity) |
+@@ -80,7 +80,7 @@ of later data, on one reader or a tee branch (pending BYOB/default read,
+ buffered, piped) and through a later tee() — how an enqueue() splits
+ them for the next reader is #32; staged min-fulfillment and min-met
+ reads; {min}-shaped arg ignored by default readers; readAtLeast exists
+-on BOTH implementations; tee CLONES chunks per branch (fresh buffers,
++on BOTH implementations; tee CLONES chunks per branch (separate buffers,
+ original detached, no cross-branch mutation) and propagates the same
+ error object to both branches; resizable ArrayBuffers usable on both
+ ends (enqueue detaches → resize throws; results' resizability is ledger
+@@ -98,7 +98,7 @@ C++ implementation; `draining-reader.js` asserts both sides.
+ 
+ ## WPT map: readable-byte-streams/general.any.js expectedFailures
+ 
+-The 33 C++ expectedFailures in that WPT file (see
++The 30 C++ expectedFailures in that WPT file (see
+ src/wpt/streams-test.ts), each mapped to the suite pin that owns the
+ divergence root. "Family" means the WPT test fails for the same root a
+ named suite test pins directly, differing only in incidental asserts.
+@@ -108,17 +108,16 @@ named suite test pins directly, differing only in incidental asserts.
+ | start() throws an exception | ctor captures sync start throws (ledger #4) | `syncStartThrow` |
+ | Automatic pull() after start() / after read() / after read(view) | proactive pull (ledger #3) | `pullCountShape` |
+ | autoAllocateChunkSize | auto-allocated byobRequest on default reads (ledger #5) | `byobRequestOnDefaultRead` |
+-| Respond to pull() by enqueue() asynchronously / multiple pull() by separate enqueue() / read() twice then enqueue() twice / Push source without pull signal / enqueue()+getReader()+read() | pull-count and coalescing family (ledger #3, #17) | `pullCountShape`, `byteDesiredSizeAccounting` |
++| Respond to pull() by enqueue() asynchronously / multiple pull() by separate enqueue() / read() twice then enqueue() twice / enqueue()+getReader()+read() | pull-count and coalescing family (ledger #3, #17) | `pullCountShape`, `byteDesiredSizeAccounting` |
+ | constructor rejects size with type "bytes" | ledger #1 | `sizeStrategyForBytes` |
+ | cancel() with partially filled pending pull() | partial-enqueue replacement request (ledger #21) and cancel-result shape (ledger #22) | `cancelWithPartiallyFilledPull` (direct) |
+ | getReader(), read(view), then cancel() | pull runs before cancel under C++ | `readViewThenCancelOrdering` (direct) |
+-| enqueue() with Uint16Array then read() | mismatched view/enqueue granularity | `readableStreamBytesMismatchedSizes`, `byobUint16Array` |
+ | read(view) Uint32Array filled by multiple enqueue() | partial fills across enqueues | `byobUint32Array`, `byobPartialRespondMisalignsFillOffset` |
+ | enqueue(), read(view) partially, then read() | remainder copied vs viewed (ledger #20) | `partialViewThenDefaultRead` (direct) |
+ | read(view) Uint16 on close()-d with 1 byte / errored if close()-d before fulfilling read(view) | close-with-partial (ledger #7) | `closeWithPartiallyFilledView` |
+ | Throwing in pull ignored if errored / pull throw errors stream | pull-throw shapes | `pullThrowIgnoredIfErrored`, `pullThrowErrorsStream` |
+ | enqueue() discards auto-allocated BYOB request | request invalidation | `enqueueDiscardsByobRequest` |
+-| releaseLock()+second-reader ×9 (respond / respond(1) Uint16 / respond(3) / respondWithNewView / autoAllocate ×3 / Uint16 respond(1) chains ×2) | the release-relock cluster (ledger #9, #10) | `release-relock.js` (whole module) |
++| releaseLock()+second-reader ×8 (respond / respond(1) Uint16 / respond(3) / respondWithNewView / autoAllocate ×2 / Uint16 respond(1) chains ×2) | the release-relock cluster (ledger #9, #10) | `release-relock.js` (whole module) |
+ | Multiple read(view): close() and respond() / big enqueue() / multiple enqueue() | multi-pending-read delivery | `readableStreamMultiplePendingReads` |
+ 
+ ## Compatibility flags
+diff --git a/src/tests/streams/readable-byte/byob-reader.js b/src/tests/streams/readable-byte/byob-reader.js
+index b29c661..2c9ab87 100644
+--- a/src/tests/streams/readable-byte/byob-reader.js
++++ b/src/tests/streams/readable-byte/byob-reader.js
+@@ -274,7 +274,7 @@ export const byobAutoAllocateSizes = {
+ // head chunk, uncopied (spec PullSteps); only an empty queue allocates a
+ // buffer for the source's byobRequest. The read settles before closed
+ // when it drains the queue (parity). DIVERGENCE (ledger #31): C++ copies
+-// every queued chunk into one autoAllocateChunkSize buffer.
++// the queued chunks into one buffer of their total size.
+ export const autoAllocateDefaultReadTakesQueuedChunk = {
+   async test() {
+     let controller;
+@@ -297,7 +297,7 @@ export const autoAllocateDefaultReadTakesQueuedChunk = {
+       strictEqual(r2.buffer.byteLength, 2);
+     } else {
+       deepStrictEqual([...r1], [1, 2, 3, 4, 5]);
+-      strictEqual(r1.buffer.byteLength, 64);
++      strictEqual(r1.buffer.byteLength, 5);
+     }
+ 
+     const waiting = reader.read();
+@@ -558,8 +558,8 @@ export const byobreaderRegression = {
+ // A BYOB read consumes part of an enqueued chunk; a later DEFAULT read
+ // picks up the remainder (WPT 'enqueue(), read(view) partially, then
+ // read()'). DIVERGENCE (ledger #20): C++ copies the remainder into a
+-// fresh auto-allocated buffer; TypeScript returns a view into the
+-// original enqueued buffer (spec).
++// new buffer of its size; TypeScript returns a view into the original
++// enqueued buffer (spec).
+ export const partialViewThenDefaultRead = {
+   async test() {
+     const rs = new ReadableStream({
+@@ -586,10 +586,7 @@ export const partialViewThenDefaultRead = {
+       strictEqual(second.value.buffer.byteLength, 3);
+       strictEqual(second.value.byteOffset, 2);
+     } else {
+-      ok(
+-        second.value.buffer.byteLength === 4096 ||
+-          second.value.buffer.byteLength === 16384
+-      );
++      strictEqual(second.value.buffer.byteLength, 1);
+       strictEqual(second.value.byteOffset, 0);
+     }
+   },
+diff --git a/src/tests/streams/readable-byte/release-relock.js b/src/tests/streams/readable-byte/release-relock.js
+index 5af7bf3..304687f 100644
+--- a/src/tests/streams/readable-byte/release-relock.js
++++ b/src/tests/streams/readable-byte/release-relock.js
+@@ -245,10 +245,10 @@ export const relockPartialHeadThenEnqueue = {
+   },
+ };
+ 
+-// Ledger #32 with two pending read(view)s, and with auto-allocated
+-// default reads: TS hands a default read the released bytes as their own
+-// chunk (spec), C++ copies them into the auto-allocated buffer. An element
+-// completed across the released byte and the chunk is parity.
++// Ledger #32 with two pending read(view)s. Parity: a default read with
++// autoAllocateChunkSize gets the released bytes as their own chunk, in a
++// buffer of their size (spec), and an element is completed across the
++// released byte and the chunk.
+ export const relockPartialHeadThenEnqueueShapes = {
+   async test() {
+     {
+@@ -281,11 +281,11 @@ export const relockPartialHeadThenEnqueueShapes = {
+       controller().enqueue(new Uint8Array([3, 4]));
+       const first = (await pending[0]).value;
+       deepStrictEqual([...first], [1, 2]);
+-      strictEqual(first.buffer.byteLength, usingTsImpl ? 2 : 16);
++      strictEqual(first.buffer.byteLength, 2);
+       if (reads === 2) {
+         const second = (await pending[1]).value;
+         deepStrictEqual([...second], [3, 4]);
+-        strictEqual(second.buffer.byteLength, usingTsImpl ? 2 : 16);
++        strictEqual(second.buffer.byteLength, 2);
+       }
+       await r2.cancel();
+     }
+diff --git a/src/workerd/api/streams/README.md b/src/workerd/api/streams/README.md
+index b1a8edf..283fcc1 100644
+--- a/src/workerd/api/streams/README.md
++++ b/src/workerd/api/streams/README.md
+@@ -117,6 +117,8 @@ independent of pull algorithm.
+ 
+ Non-standard optimization: branches hold `kj::Rc<Entry>` shared references instead
+ of copying data. Backpressure to trunk based on branch with most unconsumed data.
++A byte stream read without a buffer returns the producer's buffer instead of a copy if
++nothing else uses that buffer, such as another branch, and the read returns all of it.
+ 
+ ```
+    +----------------+
+diff --git a/src/workerd/api/streams/queue-test.c++ b/src/workerd/api/streams/queue-test.c++
+index f0607c3..d2d6257 100644
+--- a/src/workerd/api/streams/queue-test.c++
++++ b/src/workerd/api/streams/queue-test.c++
+@@ -509,7 +509,7 @@ KJ_TEST("ByteQueue with single byob consumer") {
+     KJ_ASSERT(!pendingByob->isInvalidated());
+ 
+     auto& req = pendingByob->getRequest();
+-    auto ptr = req.pullInto.view.getHandle(js).asArrayPtr();
++    auto ptr = KJ_ASSERT_NONNULL(req.pullInto.view).getHandle(js).asArrayPtr();
+     ptr.first(3).fill('b');
+     pendingByob->respond(js, 3);
+     KJ_ASSERT(pendingByob->isInvalidated());
+@@ -523,6 +523,203 @@ KJ_TEST("ByteQueue with single byob consumer") {
+   });
+ }
+ 
++// Starts a read without a buffer and passes its bytes to `check` when it settles.
++void readBytes(jsg::Lock& js, ByteQueue::Consumer& consumer, size_t maxSize, auto check) {
++  auto prp = js.newPromiseAndResolver<ReadResult>();
++  consumer.read(js,
++      kj::heap<ByteQueue::ReadRequest>(kj::mv(prp.resolver),
++          ByteQueue::ReadRequest::PullInto{
++            .maxSize = maxSize,
++            .elementSize = 1,
++            .originalOffset = 0,
++          }));
++  prp.promise.then(js, [check = kj::mv(check)](jsg::Lock& js, ReadResult result) mutable {
++    KJ_ASSERT(!result.done);
++    auto view = jsg::JsBufferSource(KJ_ASSERT_NONNULL(result.value).getHandle(js));
++    KJ_ASSERT(view.getOffset() == 0);
++    check(view.asArrayPtr());
++  });
++}
++
++jsg::JsBufferSource createBytes(jsg::Lock& js, size_t size, kj::byte value) {
++  auto store = jsg::JsBufferSource(jsg::JsUint8Array::create(js, size));
++  store.asArrayPtr().fill(value);
++  return store;
++}
++
++KJ_TEST("ByteQueue read without a buffer returns what is queued, up to its limit") {
++  preamble([](jsg::Lock& js) {
++    ByteQueue queue(2);
++    ByteQueue::Consumer consumer(queue);
++    for (auto size: {3, 2, 9}) {
++      queue.push(js,
++          jsg::isolateRc<ByteQueue::Entry>(
++              js, js, createBytes(js, size, static_cast<kj::byte>('0' + size))));
++    }
++
++    kj::Vector<kj::String> results;
++    for (auto _ KJ_UNUSED: kj::zeroTo(3)) {
++      readBytes(js, consumer, 6,
++          [&](kj::ArrayPtr<kj::byte> bytes) { results.add(kj::str(bytes.asChars())); });
++    }
++    js.runMicrotasks();
++    KJ_ASSERT(kj::strArray(results, " ") == "333229 999999 99");
++    KJ_ASSERT(consumer.size() == 0);
++    KJ_ASSERT(queue.desiredSize() == 2);
++  });
++}
++
++KJ_TEST("ByteQueue read without a buffer takes over the producer's buffer") {
++  preamble([](jsg::Lock& js) {
++    ByteQueue queue(2);
++    ByteQueue::Consumer consumer(queue);
++    uint reads = 0;
++
++    // The chunk is a whole buffer and fits into one read, so it isn't copied.
++    auto fits = createBytes(js, 6, 'a');
++    readBytes(js, consumer, 6, [&, expected = fits.asArrayPtr()](kj::ArrayPtr<kj::byte> bytes) {
++      KJ_ASSERT(bytes.begin() == expected.begin());
++      KJ_ASSERT(bytes == expected);
++      ++reads;
++    });
++    queue.push(js, jsg::isolateRc<ByteQueue::Entry>(js, js, fits));
++
++    // The next one doesn't, so no part of it is shared with the reader.
++    auto large = createBytes(js, 7, 'b');
++    for (auto size: {6, 1}) {
++      readBytes(
++          js, consumer, 6, [&, size, source = large.asArrayPtr()](kj::ArrayPtr<kj::byte> bytes) {
++        KJ_ASSERT(bytes.size() == size);
++        KJ_ASSERT(bytes[0] == 'b');
++        KJ_ASSERT(bytes.end() <= source.begin() || bytes.begin() >= source.end());
++        ++reads;
++      });
++    }
++    queue.push(js, jsg::isolateRc<ByteQueue::Entry>(js, js, large));
++
++    // Nor is one that is only a part of its buffer, as the reader would see the rest.
++    jsg::JsUint8Array part = createBytes(js, 6, 'c');
++    part = part.slice(js, 0, 4);
++    readBytes(js, consumer, 6, [&, source = part.asArrayPtr()](kj::ArrayPtr<kj::byte> bytes) {
++      KJ_ASSERT(bytes.begin() != source.begin());
++      KJ_ASSERT(bytes == "cccc"_kjb);
++      ++reads;
++    });
++    queue.push(js, jsg::isolateRc<ByteQueue::Entry>(js, js, jsg::JsBufferSource(part)));
++
++    js.runMicrotasks();
++    KJ_ASSERT(reads == 4);
++  });
++}
++
++KJ_TEST("ByteQueue read without a buffer copies a chunk that another consumer needs") {
++  preamble([](jsg::Lock& js) {
++    ByteQueue queue(2);
++    ByteQueue::Consumer first(queue);
++    ByteQueue::Consumer second(queue);
++    uint reads = 0;
++
++    auto store = createBytes(js, 6, 'a');
++    readBytes(js, first, 6, [&, source = store.asArrayPtr()](kj::ArrayPtr<kj::byte> bytes) {
++      KJ_ASSERT(bytes.begin() != source.begin());
++      // What the first reader does with its bytes must not show in the second one's.
++      bytes.fill('x');
++      ++reads;
++    });
++    queue.push(js, jsg::isolateRc<ByteQueue::Entry>(js, js, store));
++    js.runMicrotasks();
++
++    // Nothing else needs the chunk any more.
++    readBytes(js, second, 6, [&, source = store.asArrayPtr()](kj::ArrayPtr<kj::byte> bytes) {
++      KJ_ASSERT(bytes.begin() == source.begin());
++      KJ_ASSERT(bytes == "aaaaaa"_kjb);
++      ++reads;
++    });
++    js.runMicrotasks();
++    KJ_ASSERT(reads == 2);
++  });
++}
++
++KJ_TEST("ByteQueue read without a buffer copies a chunk whose memory another reader has") {
++  preamble([](jsg::Lock& js) {
++    ByteQueue queue(2);
++    ByteQueue::Consumer cancelled(queue);
++    ByteQueue::Consumer consumer(queue);
++    uint reads = 0;
++
++    // This read gets a buffer because of the BYOB request, and ends without any bytes.
++    auto prp = js.newPromiseAndResolver<ReadResult>();
++    cancelled.read(js,
++        kj::heap<ByteQueue::ReadRequest>(kj::mv(prp.resolver),
++            ByteQueue::ReadRequest::PullInto{
++              .maxSize = 6,
++              .elementSize = 1,
++              .originalOffset = 0,
++              .type = ByteQueue::ReadRequest::Type::BYOB,
++            }));
++    auto pending = KJ_ASSERT_NONNULL(queue.nextPendingByobReadRequest(js));
++    auto view = KJ_ASSERT_NONNULL(pending->getView(js));
++    cancelled.cancel(js, kj::none);
++    KJ_ASSERT(pending->isInvalidated());
++
++    // ReadableStreamBYOBRequest::respond() now enqueues the view for the other consumers.
++    view.asArrayPtr().fill('a');
++    queue.push(
++        js, jsg::isolateRc<ByteQueue::Entry>(js, js, jsg::JsBufferSource(view.detachAndTake(js))));
++
++    // What one reader does with its buffer must not show in the other one's bytes.
++    kj::Maybe<jsg::JsRef<jsg::JsValue>> empty;
++    prp.promise.then(js, [&](jsg::Lock& js, ReadResult result) {
++      empty = kj::mv(result.value);
++      ++reads;
++    });
++    readBytes(js, consumer, 6, [&](kj::ArrayPtr<kj::byte> bytes) {
++      jsg::JsUint8Array view = jsg::JsBufferSource(KJ_ASSERT_NONNULL(empty).getHandle(js));
++      KJ_ASSERT(view.size() == 0);
++      auto other = view.getBuffer();
++      KJ_ASSERT(other.size() == 6);
++      other.asArrayPtr().fill('x');
++      KJ_ASSERT(bytes == "aaaaaa"_kjb);
++      ++reads;
++    });
++    js.runMicrotasks();
++    KJ_ASSERT(reads == 2);
++  });
++}
++
++KJ_TEST("ByteQueue read without a buffer gets one for the BYOB request") {
++  preamble([](jsg::Lock& js) {
++    ByteQueue queue(2);
++    ByteQueue::Consumer consumer(queue);
++    auto prp = js.newPromiseAndResolver<ReadResult>();
++    consumer.read(js,
++        kj::heap<ByteQueue::ReadRequest>(kj::mv(prp.resolver),
++            ByteQueue::ReadRequest::PullInto{
++              .maxSize = 6,
++              .elementSize = 1,
++              .originalOffset = 0,
++              .type = ByteQueue::ReadRequest::Type::BYOB,
++            }));
++
++    auto pending = KJ_ASSERT_NONNULL(queue.nextPendingByobReadRequest(js));
++    KJ_ASSERT(pending->getOriginalBufferByteLength(js) == 6);
++    auto view = KJ_ASSERT_NONNULL(pending->getView(js));
++    KJ_ASSERT(view.size() == 6);
++    view.asArrayPtr().first(2).fill('a');
++    KJ_ASSERT(pending->respond(js, 2));
++
++    uint reads = 0;
++    prp.promise.then(js, [&](jsg::Lock& js, ReadResult result) {
++      auto view = jsg::JsBufferSource(KJ_ASSERT_NONNULL(result.value).getHandle(js));
++      KJ_ASSERT(view.asArrayPtr() == "aa"_kjb);
++      KJ_ASSERT(view.underlyingArrayBufferSize(js) == 6);
++      ++reads;
++    });
++    js.runMicrotasks();
++    KJ_ASSERT(reads == 1);
++  });
++}
++
+ KJ_TEST("ByteQueue with byob consumer and default consumer") {
+   preamble([](jsg::Lock& js) {
+     ByteQueue queue(2);
+@@ -567,7 +764,7 @@ KJ_TEST("ByteQueue with byob consumer and default consumer") {
+     KJ_ASSERT(!pendingByob->isInvalidated());
+ 
+     auto& req = pendingByob->getRequest();
+-    auto ptr = req.pullInto.view.getHandle(js).asArrayPtr();
++    auto ptr = KJ_ASSERT_NONNULL(req.pullInto.view).getHandle(js).asArrayPtr();
+     ptr.first(3).fill('b');
+     pendingByob->respond(js, 3);
+     KJ_ASSERT(pendingByob->isInvalidated());
+@@ -653,7 +850,7 @@ KJ_TEST("ByteQueue with multiple byob consumers") {
+     KJ_ASSERT(!pendingByob->isInvalidated());
+ 
+     auto& req = pendingByob->getRequest();
+-    auto ptr = req.pullInto.view.getHandle(js).asArrayPtr();
++    auto ptr = KJ_ASSERT_NONNULL(req.pullInto.view).getHandle(js).asArrayPtr();
+     ptr.first(3).fill('b');
+     pendingByob->respond(js, 3);
+     KJ_ASSERT(pendingByob->isInvalidated());
+@@ -710,7 +907,7 @@ KJ_TEST("ByteQueue with multiple byob consumers") {
+     KJ_ASSERT(!pendingByob->isInvalidated());
+ 
+     auto& req = pendingByob->getRequest();
+-    auto ptr = req.pullInto.view.getHandle(js).asArrayPtr();
++    auto ptr = KJ_ASSERT_NONNULL(req.pullInto.view).getHandle(js).asArrayPtr();
+     ptr.first(3).fill('b');
+     pendingByob->respond(js, 3);
+     KJ_ASSERT(pendingByob->isInvalidated());
+@@ -793,7 +990,7 @@ KJ_TEST("ByteQueue with multiple byob consumers (multi-reads)") {
+     MustCall<void(ByteQueue::ByobRequest&)> respond([&](jsg::Lock&, auto& pending) {
+       static uint counter = 0;
+       auto& req = pending.getRequest();
+-      auto ptr = req.pullInto.view.getHandle(js).asArrayPtr();
++      auto ptr = KJ_ASSERT_NONNULL(req.pullInto.view).getHandle(js).asArrayPtr();
+       auto num = 3 - counter;
+       ptr.first(num).fill('a' + counter++);
+       pending.respond(js, num);
+@@ -876,7 +1073,7 @@ KJ_TEST("ByteQueue with multiple byob consumers (multi-reads, 2)") {
+     MustCall<void(ByteQueue::ByobRequest&)> respond([&](jsg::Lock&, auto& pending) {
+       static uint counter = 0;
+       auto& req = pending.getRequest();
+-      auto ptr = req.pullInto.view.getHandle(js).asArrayPtr();
++      auto ptr = KJ_ASSERT_NONNULL(req.pullInto.view).getHandle(js).asArrayPtr();
+       auto num = 3 - counter;
+       ptr.first(num).fill('a' + counter++);
+       pending.respond(js, num);
+diff --git a/src/workerd/api/streams/queue.c++ b/src/workerd/api/streams/queue.c++
+index 78befb7..5a328a2 100644
+--- a/src/workerd/api/streams/queue.c++
++++ b/src/workerd/api/streams/queue.c++
+@@ -522,7 +522,12 @@ ByteQueue::ReadRequest::~ReadRequest() noexcept(false) {
+ }
+ 
+ void ByteQueue::ReadRequest::resolveAsDone(jsg::Lock& js) {
+-  auto handle = pullInto.view.getHandle(js);
++  jsg::JsArrayBufferView handle = [&]() {
++    KJ_IF_SOME(view, pullInto.view) {
++      return view.getHandle(js);
++    }
++    return jsg::JsArrayBufferView(jsg::JsUint8Array::create(js, 0));
++  }();
+   // If there's been at least some data written, we need to respond
+   // but not set done to true since that's what the streams spec
+   // requires.
+@@ -536,7 +541,7 @@ void ByteQueue::ReadRequest::resolveAsDone(jsg::Lock& js) {
+ }
+ 
+ void ByteQueue::ReadRequest::resolve(jsg::Lock& js) {
+-  auto handle = pullInto.view.getHandle(js);
++  auto handle = KJ_ASSERT_NONNULL(pullInto.view).getHandle(js);
+   auto view = handle.slice(js, 0, pullInto.filled);
+   maybeInvalidateByobRequest(byobReadRequest);
+   resolver.resolve(js,
+@@ -581,6 +586,21 @@ kj::ArrayPtr<kj::byte> ByteQueue::Entry::toArrayPtr(jsg::Lock& js) {
+   return handle.asArrayPtr();
+ }
+ 
++kj::Maybe<jsg::JsUint8Array> ByteQueue::Entry::tryTake(jsg::Lock& js) {
++  auto handle = store.getHandle(js);
++  if (isShared() || handle.isResizable() || handle.underlyingArrayBufferSize(js) != size) {
++    return kj::none;
++  }
++  jsg::JsUint8Array view = handle;
++  // The memory can still be in use elsewhere, although the entry has an ArrayBuffer of its own.
++  // ByobRequest::getView() gives the source a second one for the buffer of a read. If the read
++  // ends without its bytes, as in cancel(), the reader keeps the first one, and the source can
++  // pass the second one on: respond() then enqueues it for the other branches of a tee, and after
++  // a transfer the source can enqueue it itself, in any stream.
++  if (!view.getBuffer().ownsBackingStore()) return kj::none;
++  return view;
++}
++
+ size_t ByteQueue::Entry::getSize() const {
+   return size;
+ }
+@@ -797,68 +817,60 @@ jsg::Promise<DrainingReadResult> ByteQueue::Consumer::drainingRead(jsg::Lock& js
+   }
+ 
+   // No data available - need to wait. Create a default read request.
+-  // We allocate a buffer for the read - the data will be copied into it.
+   // The flag remains set (was set at the start) and will be cleared by the promise callbacks.
+-  constexpr size_t kDefaultReadSize = 16384;  // 16KB default buffer
+-  KJ_IF_SOME(store, jsg::JsUint8Array::tryCreate(js, kDefaultReadSize)) {
+-    auto prp = js.newPromiseAndResolver<ReadResult>();
+-
+-    ReadRequest::PullInto pullInto{
+-      .view = jsg::JsArrayBufferView(store).addRef(js),
+-      .elementSize = 1,
+-      .originalOffset = 0,
+-      .filled = 0,
+-      .atLeast = 1,
+-      .type = ReadRequest::Type::DEFAULT,
+-    };
+-    auto request = kj::heap<ReadRequest>(kj::mv(prp.resolver), kj::mv(pullInto));
+-    ready.readRequests.push_back(kj::mv(request));
++  constexpr size_t kDefaultReadSize = 16384;  // 16KB per read at most
++  auto prp = js.newPromiseAndResolver<ReadResult>();
+ 
+-    KJ_IF_SOME(listener, impl.stateListener) {
+-      consume(kj::mv(listener))->onConsumerWantsData(js);
+-    }
++  ReadRequest::PullInto pullInto{
++    .maxSize = kDefaultReadSize,
++    .elementSize = 1,
++    .originalOffset = 0,
++    .filled = 0,
++    .atLeast = 1,
++    .type = ReadRequest::Type::DEFAULT,
++  };
++  auto request = kj::heap<ReadRequest>(kj::mv(prp.resolver), kj::mv(pullInto));
++  ready.readRequests.push_back(kj::mv(request));
+ 
+-    // Transform the ReadResult promise to DrainingReadResult.
+-    return prp.promise.then(js,
+-        [weakThis = addWeakToThis()](
+-            jsg::Lock& js, ReadResult result) mutable -> DrainingReadResult {
+-      auto& self =
+-          KJ_REQUIRE_NONNULL(weakThis.tryGet(), "consumer destroyed before read completed");
+-      KJ_IF_SOME(ready, self.impl.state.tryGetActiveUnsafe()) {
+-        ready.hasPendingDrainingRead = false;
+-      }
++  KJ_IF_SOME(listener, impl.stateListener) {
++    consume(kj::mv(listener))->onConsumerWantsData(js);
++  }
+ 
+-      if (result.done) {
+-        return DrainingReadResult{.chunks = nullptr, .done = true};
+-      }
++  // Transform the ReadResult promise to DrainingReadResult.
++  return prp.promise.then(js,
++      [weakThis = addWeakToThis()](jsg::Lock& js, ReadResult result) mutable -> DrainingReadResult {
++    auto& self = KJ_REQUIRE_NONNULL(weakThis.tryGet(), "consumer destroyed before read completed");
++    KJ_IF_SOME(ready, self.impl.state.tryGetActiveUnsafe()) {
++      ready.hasPendingDrainingRead = false;
++    }
+ 
+-      kj::Vector<kj::Array<kj::byte>> chunks;
+-      KJ_IF_SOME(val, result.value) {
+-        auto jsval = jsg::JsValue(val.getHandle(js));
+-        KJ_IF_SOME(ab, jsval.tryCast<jsg::JsArrayBuffer>()) {
+-          chunks.add(kj::heapArray(ab.asArrayPtr()));
+-        } else KJ_IF_SOME(abView, jsval.tryCast<jsg::JsArrayBufferView>()) {
+-          chunks.add(kj::heapArray(abView.asArrayPtr()));
+-        }
+-      }
++    if (result.done) {
++      return DrainingReadResult{.chunks = nullptr, .done = true};
++    }
+ 
+-      return DrainingReadResult{
+-        .chunks = chunks.releaseAsArray(),
+-        .done = false,
+-      };
+-    },
+-        [weakThis = addWeakToThis()](
+-            jsg::Lock& js, jsg::Value exception) mutable -> DrainingReadResult {
+-      auto& self = KJ_REQUIRE_NONNULL(weakThis.tryGet(), "consumer destroyed before read failed");
+-      KJ_IF_SOME(ready, self.impl.state.tryGetActiveUnsafe()) {
+-        ready.hasPendingDrainingRead = false;
++    kj::Vector<kj::Array<kj::byte>> chunks;
++    KJ_IF_SOME(val, result.value) {
++      auto jsval = jsg::JsValue(val.getHandle(js));
++      KJ_IF_SOME(ab, jsval.tryCast<jsg::JsArrayBuffer>()) {
++        chunks.add(kj::heapArray(ab.asArrayPtr()));
++      } else KJ_IF_SOME(abView, jsval.tryCast<jsg::JsArrayBufferView>()) {
++        chunks.add(kj::heapArray(abView.asArrayPtr()));
+       }
+-      js.throwException(kj::mv(exception));
+-    });
+-  } else {
+-    return js.rejectedPromise<DrainingReadResult>(
+-        js.error("Failed to allocate buffer for draining read"_kj));
+-  }
++    }
++
++    return DrainingReadResult{
++      .chunks = chunks.releaseAsArray(),
++      .done = false,
++    };
++  },
++      [weakThis = addWeakToThis()](
++          jsg::Lock& js, jsg::Value exception) mutable -> DrainingReadResult {
++    auto& self = KJ_REQUIRE_NONNULL(weakThis.tryGet(), "consumer destroyed before read failed");
++    KJ_IF_SOME(ready, self.impl.state.tryGetActiveUnsafe()) {
++      ready.hasPendingDrainingRead = false;
++    }
++    js.throwException(kj::mv(exception));
++  });
+ }
+ 
+ void ByteQueue::Consumer::cancelPendingReads(jsg::Lock& js, jsg::JsValue reason) {
+@@ -903,7 +915,7 @@ bool ByteQueue::ByobRequest::respond(jsg::Lock& js, size_t amount) {
+       self.assertLive().responding = false;
+     }
+   });
+-  auto view = pending.assertLive().pullInto.view.getHandle(js);
++  auto view = KJ_ASSERT_NONNULL(pending.assertLive().pullInto.view).getHandle(js);
+   const auto filled = pending.assertLive().pullInto.filled;
+   JSG_REQUIRE(filled <= view.size() && amount <= view.size() - filled, RangeError,
+       kj::str("Too many bytes [", amount, "] in response to a BYOB read request."));
+@@ -977,7 +989,7 @@ bool ByteQueue::ByobRequest::respondWithNewView(jsg::Lock& js, jsg::JsBufferSour
+   auto pending = request;
+   auto& req = pending.assertLive();
+   auto amount = view.size();
+-  auto destView = req.pullInto.view.getHandle(js);
++  auto destView = KJ_ASSERT_NONNULL(req.pullInto.view).getHandle(js);
+ 
+   JSG_REQUIRE(view.isDetachable(), TypeError, "Unable to use non-detachable ArrayBuffer.");
+   JSG_REQUIRE(destView.getOffset() + req.pullInto.filled == view.getOffset(), RangeError,
+@@ -1054,6 +1066,18 @@ bool ByteQueue::ByobRequest::prepareView(jsg::Lock& js) {
+   return false;
+ }
+ 
++bool ByteQueue::ByobRequest::allocateView(jsg::Lock& js) {
++  if (getRequest().pullInto.view != kj::none) return true;
++  auto maxSize = getRequest().pullInto.maxSize;
++  KJ_IF_SOME(view, jsg::JsUint8Array::tryCreate(js, maxSize)) {
++    KJ_IF_SOME(req, request) {
++      req->pullInto.view = jsg::JsArrayBufferView(view).addRef(js);
++    }
++    return !isInvalidated();
++  }
++  js.throwException(js.error("Failed to allocate buffer for read."_kj));
++}
++
+ kj::Maybe<jsg::JsUint8Array> ByteQueue::ByobRequest::getView(jsg::Lock& js) {
+   if (!prepareView(js)) return kj::none;
+   KJ_IF_SOME(req, request) {
+@@ -1068,7 +1092,7 @@ kj::Maybe<jsg::JsUint8Array> ByteQueue::ByobRequest::getView(jsg::Lock& js) {
+     // Normalizing to a Uint8Array first matters: `filled` is a byte count and need not be
+     // a multiple of the view's element size, so slicing at that offset while preserving
+     // the original element type would build a misaligned typed array.
+-    jsg::JsUint8Array view = req->pullInto.view.getHandle(js);
++    jsg::JsUint8Array view = KJ_ASSERT_NONNULL(req->pullInto.view).getHandle(js);
+     auto cloned = view.clone(js);
+     return cloned.slice(js, req->pullInto.filled, cloned.size() - req->pullInto.filled);
+   }
+@@ -1077,7 +1101,7 @@ kj::Maybe<jsg::JsUint8Array> ByteQueue::ByobRequest::getView(jsg::Lock& js) {
+ 
+ size_t ByteQueue::ByobRequest::getOriginalBufferByteLength(jsg::Lock& js) const {
+   KJ_IF_SOME(req, request) {
+-    auto view = req->pullInto.view.getHandle(js);
++    auto view = KJ_ASSERT_NONNULL(req->pullInto.view).getHandle(js);
+     return view.getBuffer().size();
+   }
+   return 0;
+@@ -1169,6 +1193,30 @@ void ByteQueue::handlePush(jsg::Lock&,
+   state.buffer.emplace_back(QueueEntry{.entry = kj::mv(newEntry), .offset = 0});
+ }
+ 
++namespace {
++// Returns the first `size` bytes of `sources` as the result of a read that has no buffer, in an
++// ArrayBuffer of that size: the producer's if it holds just these bytes, or else a new one.
++kj::Maybe<jsg::JsUint8Array> takeBytes(
++    jsg::Lock& js, kj::ArrayPtr<ByteQueue::QueueEntry> sources, size_t size) {
++  if (sources.size() == 1 && sources[0].entry->getSize() == size) {
++    KJ_IF_SOME(view, sources[0].entry->tryTake(js)) {
++      return view;
++    }
++  }
++
++  KJ_IF_SOME(view, jsg::JsUint8Array::tryCreate(js, size)) {
++    auto rest = view.asArrayPtr();
++    for (auto& source: sources) {
++      auto bytes = source.entry->toArrayPtr(js).slice(source.offset);
++      rest.write(bytes.first(kj::min(bytes.size(), rest.size())));
++    }
++    KJ_ASSERT(rest.size() == 0);
++    return view;
++  }
++  return kj::none;
++}
++}  // namespace
++
+ void ByteQueue::drain(jsg::Lock& js,
+     kj::Weak<ConsumerImpl> consumer,
+     kj::Weak<ReadRequest> partialRead,
+@@ -1184,11 +1232,48 @@ void ByteQueue::drain(jsg::Lock& js,
+     if (pending.responseInProgress) return;
+ 
+     auto& into = pending.pullInto;
++    if (into.view == kj::none && state.queueTotalSize > 0) {
++      // Take the request and its bytes out of the consumer before settling: that allocates, and
++      // the GC this can cause may free the consumer.
++      const auto size = kj::min(state.queueTotalSize, into.maxSize);
++      kj::Vector<QueueEntry> sources;
++      for (auto remaining = size; remaining > 0;) {
++        auto& entry = state.buffer.front().get<QueueEntry>();
++        const auto amount = kj::min(entry.entry->getSize() - entry.offset, remaining);
++        remaining -= amount;
++        if (entry.offset + amount == entry.entry->getSize()) {
++          sources.add(kj::mv(entry));
++          state.buffer.pop_front();
++        } else {
++          sources.add(entry.clone(js));
++          entry.offset += amount;
++        }
++      }
++      state.queueTotalSize -= size;
++      auto request = kj::mv(state.readRequests.front());
++      state.readRequests.pop_front();
++      KJ_IF_SOME(view, takeBytes(js, sources, size)) {
++        request->pullInto.view = jsg::JsArrayBufferView(view).addRef(js);
++        request->pullInto.filled = size;
++        request->resolve(js);
++      } else {
++        // These bytes are lost, so the reads after this one must fail, too.
++        auto error = js.error("Failed to allocate buffer for read."_kj);
++        request->reject(js, error);
++        KJ_IF_SOME(c, consumer) {
++          consume(kj::mv(c))->error(js, error);
++        }
++      }
++      continue;
++    }
+     if (into.atLeast > 0) {
+       // Empty EOF reads are settled after the consumer publishes Closed.
+       if (closing && state.queueTotalSize == 0 && into.filled == 0) return;
+-      auto handle = into.view.getHandle(js);
+-      auto available = kj::min(state.queueTotalSize, handle.size() - into.filled);
++      auto capacity = into.maxSize;
++      KJ_IF_SOME(view, into.view) {
++        capacity = view.getHandle(js).size();
++      }
++      auto available = kj::min(state.queueTotalSize, capacity - into.filled);
+       bool complete = available >= into.atLeast;
+       if (complete) {
+         // Leave fractional elements in the queue, including across entry boundaries.
+@@ -1219,6 +1304,7 @@ void ByteQueue::drain(jsg::Lock& js,
+         auto& entry = state.buffer.front().get<QueueEntry>();
+         auto source = entry.entry->toArrayPtr(js).slice(entry.offset);
+         auto amount = kj::min(source.size(), remaining);
++        auto handle = KJ_ASSERT_NONNULL(into.view).getHandle(js);
+         handle.asArrayPtr().slice(into.filled).write(source.first(amount));
+         into.filled += amount;
+         entry.offset += amount;
+@@ -1287,7 +1373,7 @@ kj::Maybe<kj::Own<ByteQueue::ByobRequest>> ByteQueue::nextPendingByobReadRequest
+       if (state.pendingByobReadRequests.empty()) return kj::none;
+       auto request = kj::mv(state.pendingByobReadRequests.front());
+       state.pendingByobReadRequests.pop_front();
+-      if (request->prepareView(js)) {
++      if (request->prepareView(js) && request->allocateView(js)) {
+         return kj::mv(request);
+       }
+     } else {
+diff --git a/src/workerd/api/streams/queue.h b/src/workerd/api/streams/queue.h
+index d46e000..acc326d 100644
+--- a/src/workerd/api/streams/queue.h
++++ b/src/workerd/api/streams/queue.h
+@@ -239,6 +239,8 @@ class QueueImpl final: public kj::PtrTarget {
+       consumer.push(js, entry.addRef(js));
+     });
+     if constexpr (kj::isSameType<Self, ByteQueue>()) {
++      // Leave the entry to the consumers, so that a read can take over a buffer nobody else needs.
++      entry = nullptr;
+       // Publish to every branch before settlement can enqueue a later chunk.
+       allConsumers.forEach([&](auto& consumer) { Self::drain(js, consumer.getWeak()); });
+     }
+@@ -928,7 +930,11 @@ class ByteQueue final {
+     bool responseInProgress = false;
+ 
+     struct PullInto {
+-      jsg::JsRef<jsg::JsArrayBufferView> view;
++      // The buffer to fill. A read that came without one gets it when there are bytes to return,
++      // or when the source asks for it through controller.byobRequest.
++      kj::Maybe<jsg::JsRef<jsg::JsArrayBufferView>> view;
++      // The most bytes that a read without a buffer returns.
++      size_t maxSize = 0;
+       size_t elementSize;
+       size_t originalOffset;
+       size_t filled = 0;
+@@ -1006,6 +1012,10 @@ class ByteQueue final {
+ 
+     bool prepareView(jsg::Lock& js);
+ 
++    // Gives a read that came without a buffer one for the source to fill. Returns false if the
++    // request is gone, because the allocation can cause a GC that frees the stream.
++    bool allocateView(jsg::Lock& js);
++
+     size_t getAtLeast() const;
+ 
+     kj::Maybe<jsg::JsUint8Array> getView(jsg::Lock& js);
+@@ -1049,6 +1059,11 @@ class ByteQueue final {
+ 
+     kj::ArrayPtr<kj::byte> toArrayPtr(jsg::Lock& js);
+ 
++    // Returns the entry's own buffer, to use as the result of a read instead of a copy. Returns
++    // none if something else still uses the entry or its memory, or if JavaScript could tell the
++    // result from a copy in a new ArrayBuffer of the entry's size.
++    kj::Maybe<jsg::JsUint8Array> tryTake(jsg::Lock& js);
++
+     size_t getSize() const;
+ 
+     void visitForGc(jsg::GcVisitor& visitor);
+diff --git a/src/workerd/api/streams/standard.c++ b/src/workerd/api/streams/standard.c++
+index 68efba5..d4cae84 100644
+--- a/src/workerd/api/streams/standard.c++
++++ b/src/workerd/api/streams/standard.c++
+@@ -2220,39 +2220,30 @@ struct ByteReadable final: public kj::PtrTarget,
+                   .type = ByteQueue::ReadRequest::Type::BYOB,
+                 }));
+       } else KJ_IF_SOME(chunkSize, autoAllocateChunkSize) {
+-        // autoAllocateChunkSize is set, so we allocate a buffer and do a BYOB read.
+-        // This makes the buffer available to the underlying source via controller.byobRequest.
+-        KJ_IF_SOME(store, jsg::JsUint8Array::tryCreate(js, chunkSize)) {
+-          // Ensure that the handle is created here so that the size of the buffer
+-          // is accounted for in the isolate memory tracking.
+-          s.consumer->read(js,
+-              kj::heap<ByteQueue::ReadRequest>(kj::mv(prp.resolver),
+-                  ByteQueue::ReadRequest::PullInto{
+-                    .view = jsg::JsArrayBufferView(store).addRef(js),
+-                    .elementSize = 1,
+-                    .originalOffset = 0,
+-                    .type = ByteQueue::ReadRequest::Type::BYOB,
+-                  }));
+-        } else {
+-          prp.resolver.reject(js, js.error("Failed to allocate buffer for read."));
+-        }
++        // autoAllocateChunkSize is set, so we do a BYOB read. This makes a buffer of that size
++        // available to the underlying source via controller.byobRequest. It is allocated when
++        // the source asks for it, since many sources only call controller.enqueue().
++        s.consumer->read(js,
++            kj::heap<ByteQueue::ReadRequest>(kj::mv(prp.resolver),
++                ByteQueue::ReadRequest::PullInto{
++                  .maxSize = static_cast<size_t>(chunkSize),
++                  .elementSize = 1,
++                  .originalOffset = 0,
++                  .type = ByteQueue::ReadRequest::Type::BYOB,
++                }));
+       } else {
+         // autoAllocateChunkSize is not set. Per spec, we do a DEFAULT read which means
+         // the underlying source's pull method won't get a byobRequest. It must use
+         // controller.enqueue() to provide data instead.
+-        constexpr size_t kDefaultReadSize = 16384;  // 16KB default buffer
+-        KJ_IF_SOME(store, jsg::JsUint8Array::tryCreate(js, kDefaultReadSize)) {
+-          s.consumer->read(js,
+-              kj::heap<ByteQueue::ReadRequest>(kj::mv(prp.resolver),
+-                  ByteQueue::ReadRequest::PullInto{
+-                    .view = jsg::JsArrayBufferView(store).addRef(js),
+-                    .elementSize = 1,
+-                    .originalOffset = 0,
+-                    .type = ByteQueue::ReadRequest::Type::DEFAULT,
+-                  }));
+-        } else {
+-          prp.resolver.reject(js, js.error("Failed to allocate buffer for read."));
+-        }
++        constexpr size_t kDefaultReadSize = 16384;  // 16KB per read at most
++        s.consumer->read(js,
++            kj::heap<ByteQueue::ReadRequest>(kj::mv(prp.resolver),
++                ByteQueue::ReadRequest::PullInto{
++                  .maxSize = kDefaultReadSize,
++                  .elementSize = 1,
++                  .originalOffset = 0,
++                  .type = ByteQueue::ReadRequest::Type::DEFAULT,
++                }));
+       }
+       // reading is reset by KJ_DEFER above.
+       if (pendingCancel) {
+diff --git a/src/workerd/api/tests/BUILD.bazel b/src/workerd/api/tests/BUILD.bazel
+index 885f075..907cba1 100644
+--- a/src/workerd/api/tests/BUILD.bazel
++++ b/src/workerd/api/tests/BUILD.bazel
+@@ -192,6 +192,14 @@ wd_test(
+     data = ["streams-byte-cancel-uaf-test.js"],
+ )
+ 
++wd_test(
++    src = "streams-byte-default-read-test.wd-test",
++    # Runs the C++ streams, which the ts-web-streams autogate would replace.
++    all_autogates_variant_excludes = ["ts-web-streams"],
++    args = ["--experimental"],
++    data = ["streams-byte-default-read-test.js"],
++)
++
+ wd_test(
+     src = "streams-byte-handlePush-uaf-test.wd-test",
+     # Runs the C++ streams, which the ts-web-streams autogate would replace.
+diff --git a/src/workerd/api/tests/streams-byte-default-read-test.js b/src/workerd/api/tests/streams-byte-default-read-test.js
+new file mode 100644
+index 0000000..418b238
+--- /dev/null
++++ b/src/workerd/api/tests/streams-byte-default-read-test.js
+@@ -0,0 +1,307 @@
++// Copyright (c) 2026 Cloudflare, Inc.
++// Licensed under the Apache 2.0 license found in the LICENSE file or at:
++//     https://opensource.org/licenses/Apache-2.0
++import { deepStrictEqual, ok, rejects, strictEqual } from 'node:assert';
++import { Buffer } from 'node:buffer';
++
++// read() without a buffer, on byte streams. Each read returns what is queued, up to this limit. The
++// second service of the .wd-test turns off the default autoAllocateChunkSize, which raises it.
++const LIMIT = Cloudflare.compatibilityFlags
++  .streams_no_default_auto_allocate_chunk_size
++  ? 16384
++  : 4096;
++
++function byteStream(source = {}, highWaterMark = 0) {
++  let controller;
++  const stream = new ReadableStream(
++    {
++      type: 'bytes',
++      start(c) {
++        controller = c;
++      },
++      ...source,
++    },
++    { highWaterMark }
++  );
++  return { stream, controller, reader: stream.getReader() };
++}
++
++// Different bytes in each chunk, so that a mix-up shows.
++function chunk(length, seed) {
++  return Uint8Array.from({ length }, (_, i) => (i * 7 + seed) % 251);
++}
++
++async function readAll(reader) {
++  const values = [];
++  for (;;) {
++    const { done, value } = await reader.read();
++    if (done) return values;
++    ok(value instanceof Uint8Array);
++    // Code that uses value.buffer without an offset relies on these.
++    strictEqual(value.byteOffset, 0);
++    ok(value.buffer.byteLength <= LIMIT);
++    values.push(value);
++  }
++}
++
++const sizes = (values) => values.map((value) => value.byteLength);
++
++export const chunkBoundaries = {
++  async test() {
++    // Queued chunks are returned together up to the limit, and larger ones are split.
++    for (const [lengths, expected] of [
++      [[1], [1]],
++      [[100, 10], [110]],
++      [[LIMIT], [LIMIT]],
++      [[LIMIT + 1], [LIMIT, 1]],
++      [
++        [LIMIT, 5],
++        [LIMIT, 5],
++      ],
++      [
++        [5, LIMIT],
++        [LIMIT, 5],
++      ],
++      [
++        [LIMIT * 2 + 3, 10],
++        [LIMIT, LIMIT, 13],
++      ],
++    ]) {
++      const { controller, reader } = byteStream();
++      const chunks = lengths.map(chunk);
++      const all = Buffer.concat(chunks);
++      for (const c of chunks) controller.enqueue(c);
++      controller.close();
++      const values = await readAll(reader);
++      deepStrictEqual(sizes(values), expected);
++      strictEqual(Buffer.concat(values).compare(all), 0);
++    }
++
++    // A read that waits returns the next chunk alone.
++    const { controller, reader } = byteStream();
++    const reads = [reader.read(), reader.read(), reader.read()];
++    for (const length of [10, LIMIT + 10]) {
++      controller.enqueue(chunk(length, length));
++    }
++    deepStrictEqual(sizes((await Promise.all(reads)).map((r) => r.value)), [
++      10,
++      LIMIT,
++      10,
++    ]);
++  },
++};
++
++export const chunkTypes = {
++  async test() {
++    // The result is a Uint8Array at offset 0, whatever the source enqueued.
++    const bytes = chunk(64, 1);
++    for (const make of [
++      () => bytes.slice(),
++      () => bytes.slice().buffer,
++      () => new Uint16Array(bytes.slice().buffer),
++      () => new DataView(bytes.slice().buffer),
++      () => {
++        const larger = new Uint8Array(200);
++        larger.set(bytes, 8);
++        return larger.subarray(8, 72);
++      },
++      () => {
++        const larger = new Uint8Array(LIMIT * 2);
++        larger.set(bytes);
++        return larger.subarray(0, 64);
++      },
++      () => {
++        const buffer = new ArrayBuffer(64, { maxByteLength: 128 });
++        new Uint8Array(buffer).set(bytes);
++        return new Uint8Array(buffer);
++      },
++    ]) {
++      const { controller, reader } = byteStream();
++      const pending = reader.read();
++      controller.enqueue(make());
++      controller.enqueue(make());
++      controller.close();
++      const { value } = await pending;
++      strictEqual(value.byteOffset, 0);
++      strictEqual(value.buffer.resizable, false);
++      ok(value.buffer.byteLength <= LIMIT);
++      deepStrictEqual(value, bytes);
++      deepStrictEqual(await readAll(reader), [bytes]);
++    }
++  },
++};
++
++export const readerOwnsItsBytes = {
++  async test() {
++    // Neither the source nor another branch of a tee shares a buffer with the reader.
++    const source = chunk(64, 1);
++    const expected = source.slice();
++    const { controller, stream, reader } = byteStream();
++    reader.releaseLock();
++    const branches = stream.tee().map((branch) => branch.getReader());
++    const pending = branches[0].read();
++    controller.enqueue(source);
++    strictEqual(source.byteLength, 0);
++    controller.enqueue(expected.slice());
++    controller.close();
++
++    const first = (await pending).value;
++    deepStrictEqual(first, expected);
++    new Uint8Array(first.buffer).fill(0);
++    structuredClone(first.buffer, { transfer: [first.buffer] });
++
++    // The slower branch gets both chunks in one read.
++    const [both] = await readAll(branches[1]);
++    deepStrictEqual(both, Uint8Array.from([...expected, ...expected]));
++    new Uint8Array(both.buffer).fill(0);
++    deepStrictEqual(await readAll(branches[0]), [expected]);
++  },
++};
++
++export const autoAllocatedByobRequest = {
++  async test() {
++    const views = [];
++    const steps = [
++      // Fill part of the buffer.
++      (c) => {
++        const { view } = c.byobRequest;
++        views.push([view.byteOffset, view.byteLength, view.buffer.byteLength]);
++        view.set([1, 2, 3]);
++        c.byobRequest.respond(3);
++      },
++      // Fill a new view on it.
++      (c) => {
++        const { view } = c.byobRequest;
++        views.push([view.byteOffset, view.byteLength, view.buffer.byteLength]);
++        view.set([4, 5]);
++        c.byobRequest.respondWithNewView(view.subarray(0, 2));
++      },
++      // Look at it, but enqueue a chunk.
++      (c) => {
++        ok(c.byobRequest.view.every((byte) => byte === 0));
++        c.enqueue(Uint8Array.of(6));
++      },
++      // Leave it alone.
++      (c) => c.enqueue(Uint8Array.of(7, 8)),
++      (c) => {
++        c.close();
++        c.byobRequest?.respond(0);
++      },
++    ];
++    const { reader } = byteStream({
++      autoAllocateChunkSize: 1000,
++      pull: (c) => steps.shift()(c),
++    });
++    deepStrictEqual(await readAll(reader), [
++      Uint8Array.of(1, 2, 3),
++      Uint8Array.of(4, 5),
++      Uint8Array.of(6),
++      Uint8Array.of(7, 8),
++    ]);
++    deepStrictEqual(views, [
++      [0, 1000, 1000],
++      [0, 1000, 1000],
++    ]);
++  },
++};
++
++export const byobRequestOfEndedRead = {
++  async test() {
++    // A read that ends without bytes returns an empty view on the buffer behind byobRequest.view.
++    // Whoever gets the bytes that the source writes there must not share that buffer.
++    const SIZE = 64;
++    async function checkSeparate(empty, reader, expected) {
++      const { value } = await reader.read();
++      strictEqual(empty.byteLength, 0);
++      deepStrictEqual(value, expected);
++      new Uint8Array(empty.buffer).fill(0xff);
++      deepStrictEqual(value, expected);
++      new Uint8Array(value.buffer).fill(0);
++      ok(new Uint8Array(empty.buffer).every((byte) => byte === 0xff));
++    }
++
++    for (const length of [3, SIZE]) {
++      const expected = chunk(length, 1);
++
++      // After cancel() on one branch of a tee, the response goes to the other one.
++      for (const respond of [
++        (request) => request.respond(length),
++        (request) =>
++          request.respondWithNewView(request.view.subarray(0, length)),
++        (request) =>
++          request.respondWithNewView(
++            new Uint8Array(request.view.buffer.transfer(), 0, length)
++          ),
++      ]) {
++        const { controller, stream, reader } = byteStream({
++          autoAllocateChunkSize: SIZE,
++        });
++        reader.releaseLock();
++        const [cancelled, other] = stream
++          .tee()
++          .map((branch) => branch.getReader());
++        const pending = cancelled.read();
++        const { byobRequest } = controller;
++        cancelled.cancel();
++        byobRequest.view.set(expected);
++        respond(byobRequest);
++        await checkSeparate((await pending).value, other, expected);
++      }
++
++      // The source moves the buffer out of the request, and enqueues it in another stream.
++      const ended = byteStream({ autoAllocateChunkSize: SIZE });
++      const pending = ended.reader.read();
++      const buffer = ended.controller.byobRequest.view.buffer.transfer();
++      ended.controller.close();
++      const bytes = new Uint8Array(buffer, 0, length);
++      bytes.set(expected);
++      const { controller, reader } = byteStream();
++      controller.enqueue(bytes);
++      await checkSeparate((await pending).value, reader, expected);
++    }
++  },
++};
++
++export const endOfStream = {
++  async test() {
++    // A read that waits when the stream ends gets an empty view, a later one gets undefined.
++    for (const end of ['close', 'cancel']) {
++      const { controller, reader } = byteStream();
++      const pending = reader.read();
++      if (end === 'close') controller.close();
++      else await reader.cancel();
++      const { done, value } = await pending;
++      strictEqual(done, true);
++      ok(value instanceof Uint8Array);
++      strictEqual(value.byteLength, 0);
++      strictEqual((await reader.read()).value, undefined);
++    }
++
++    const { controller, reader } = byteStream();
++    const pending = reader.read();
++    controller.error(new Error('boom'));
++    await rejects(pending, { message: 'boom' });
++  },
++};
++
++export const responseBody = {
++  async test() {
++    // The runtime reads a body itself, waiting for each of these chunks.
++    const lengths = [10, LIMIT, 3, 40000, 1];
++    const expected = Buffer.concat(lengths.map(chunk));
++    let i = 0;
++    const stream = new ReadableStream(
++      {
++        type: 'bytes',
++        async pull(c) {
++          await scheduler.wait(1);
++          c.enqueue(chunk(lengths[i], i));
++          if (++i === lengths.length) c.close();
++        },
++      },
++      { highWaterMark: 0 }
++    );
++    const body = Buffer.from(await new Response(stream).arrayBuffer());
++    strictEqual(body.compare(expected), 0);
++  },
++};
+diff --git a/src/workerd/api/tests/streams-byte-default-read-test.wd-test b/src/workerd/api/tests/streams-byte-default-read-test.wd-test
+new file mode 100644
+index 0000000..f21eefe
+--- /dev/null
++++ b/src/workerd/api/tests/streams-byte-default-read-test.wd-test
+@@ -0,0 +1,29 @@
++using Workerd = import "/workerd/workerd.capnp";
++
++const unitTests :Workerd.Config = (
++  services = [
++    ( name = "streams-byte-default-read-test",
++      worker = (
++        modules = [
++          (name = "worker", esModule = embed "streams-byte-default-read-test.js")
++        ],
++        compatibilityFlags = [
++          "nodejs_compat",
++          "streams_enable_constructors",
++        ]
++      )
++    ),
++    ( name = "streams-byte-default-read-no-auto-allocate-test",
++      worker = (
++        modules = [
++          (name = "worker", esModule = embed "streams-byte-default-read-test.js")
++        ],
++        compatibilityFlags = [
++          "nodejs_compat",
++          "streams_enable_constructors",
++          "streams_no_default_auto_allocate_chunk_size",
++        ]
++      )
++    ),
++  ],
++);
+diff --git a/src/workerd/jsg/jsvalue.c++ b/src/workerd/jsg/jsvalue.c++
+index 18099b4..62cced4 100644
+--- a/src/workerd/jsg/jsvalue.c++
++++ b/src/workerd/jsg/jsvalue.c++
+@@ -764,6 +764,12 @@ size_t JsArrayBuffer::backingStoreSize() const {
+   return inner->GetBackingStore()->ByteLength();
+ }
+ 
++bool JsArrayBuffer::ownsBackingStore() const {
++  v8::Local<v8::ArrayBuffer> inner = *this;
++  // V8 keeps one reference for each ArrayBuffer. The other one is the pointer returned here.
++  return inner->GetBackingStore().use_count() <= 2;
++}
++
+ kj::Array<kj::byte> JsArrayBuffer::copy() {
+   auto ptr = asArrayPtr();
+   return kj::heapArray(ptr);
+diff --git a/src/workerd/jsg/jsvalue.h b/src/workerd/jsg/jsvalue.h
+index d9164c1..16f4a02 100644
+--- a/src/workerd/jsg/jsvalue.h
++++ b/src/workerd/jsg/jsvalue.h
+@@ -258,6 +258,12 @@ class JsArrayBuffer final: public JsBase<v8::ArrayBuffer, JsArrayBuffer> {
+   // Used for safety checks
+   size_t backingStoreSize() const;
+ 
++  // Returns true if nothing else refers to the memory of this ArrayBuffer. Something else does if
++  // C++ holds a reference to the backing store, or if another ArrayBuffer has it, which happens
++  // when a view was cloned with clone(). Can also return false until the GC has freed the other
++  // ArrayBuffer.
++  bool ownsBackingStore() const;
++
+   // Return a copy of this buffer's data as a kj::Array.
+   kj::Array<kj::byte> copy();
+ 
+diff --git a/src/wpt/streams-test.ts b/src/wpt/streams-test.ts
+index 171d9c2..93a08ca 100644
+--- a/src/wpt/streams-test.ts
++++ b/src/wpt/streams-test.ts
+@@ -180,8 +180,6 @@ export default {
+       // Generally speaking, in our implementation, using enqueue() and byobRequest
+       // together is not something that should be done.
+       'ReadableStream with byte source: cancel() with partially filled pending pull() request',
+-      "ReadableStream with byte source: Push source that doesn't understand pull signal",
+-      'ReadableStream with byte source: enqueue() with Uint16Array, getReader(), then read()',
+       // TODO(conform): Our implementation ends up immediately calling pull
+       // when the read() is called, before the cancel() is able to run. The
+       // spec expects the cancel to happen first.
+@@ -218,9 +216,6 @@ export default {
+       // TODO(conform): Calling releaseLock() should cancel the pending reads. It currently does not.
+       'ReadableStream with byte source: autoAllocateChunkSize, releaseLock() with pending read(), read() on second reader, respond()',
+ 
+-      // TODO(conform): Calling releaseLock() should cancel the pending reads. It currently does not.
+-      'ReadableStream with byte source: autoAllocateChunkSize, releaseLock() with pending read(), read() on second reader, enqueue()',
+-
+       // TODO(conform): Calling releaseLock() should cancel the pending reads. It currently does not.
+       'ReadableStream with byte source: autoAllocateChunkSize, releaseLock() with pending read(), read(view) on second reader, respond()',
+       // TODO(conform): The spec allows a byob read to be fulfilled incrementally over multiple
+@@ -259,9 +254,7 @@ export default {
+     comment: 'To be investigated',
+     expectedFailures: [
+       'ReadableStream teeing with byte source: pull with default reader, then pull with BYOB reader',
+-      'ReadableStream teeing with byte source: chunks should be cloned for each branch',
+       'ReadableStream teeing with byte source: reading an array with a byte offset should clone correctly',
+-      'ReadableStream teeing with byte source: chunks for BYOB requests from branch 1 should be cloned to branch 2',
+       'ReadableStream teeing with byte source: canceling both branches should aggregate the cancel reasons into an array',
+       'ReadableStream teeing with byte source: canceling both branches in reverse order should aggregate the cancel reasons into an array',
+       'ReadableStream teeing with byte source: pull with BYOB reader, then pull with default reader',

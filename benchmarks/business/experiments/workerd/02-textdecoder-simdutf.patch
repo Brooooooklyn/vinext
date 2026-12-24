@@ -1,0 +1,239 @@
+Subject: [PATCH] Decode valid UTF-8 with simdutf in TextDecoder
+
+TextDecoder decodes ASCII in one step, but a chunk with a single other
+character goes through ICU, code unit by code unit: 40 us for 4 KiB
+against 0.4 us for ASCII. Most HTML and JSON that isn't in English is
+like this.
+
+Try simdutf::convert_utf8_to_utf16() first. It returns 0 for anything
+that isn't complete and valid UTF-8, and that goes to ICU as before. So
+ICU still handles errors, fatal, replacement characters and characters
+that a streamed chunk splits. The new step runs only while ICU holds no
+partial character, like the one for ASCII. It keeps bomSeen, so a byte
+order mark is dropped once, unless ignoreBOM is set.
+
+It converts a copy of the input, made on the stack up to 256 bytes. The
+input can be in the V8 sandbox, where another thread may change it, and
+simdutf only stays within its output buffer if its input doesn't change:
+without the copy, a racing thread got its AVX2 and SSE kernels to write
+before the start of that buffer.
+
+Time of decode() before and after, compiled on its own with stand-ins
+for jsg, without a profile:
+
+            one "é"            CJK                invalid at the end
+  512 B       513 -> 104 ns   1,238 -> 195 ns       536 -> 603 ns
+  4 KiB     3,933 -> 305 ns   9,481 -> 1,106 ns   3,920 -> 4,111 ns
+  64 KiB   65.8 -> 9.5 us    153.2 -> 18.5 us      66.0 -> 72.3 us
+
+The copy is included. It takes 7-24% of the new time for the first two.
+
+Risk: invalid input, and chunks that end within a character, now cost a
+copy and a conversion that are thrown away, 5-15% here from 32 bytes to
+64 KiB. Such a chunk and the one after it still go to ICU.
+
+This is for the C++ TextDecoder, which the autogate TS_TEXT_DECODER
+replaces. With it, 4 KiB with one such character take 3.0 us. The same
+step would help in src/rust/encoding/text_decoder.rs; this patch doesn't
+change it. If that gate is about to be on by default, skip this patch.
+
+Tests: encoding-test.js decodes characters of two to four bytes, byte
+order marks with and without ignoreBOM, streams split at every byte, and
+input that is invalid at different places, also with fatal. Both
+decoders run it. All four tests pass without the patch too, as it must
+not change any result. decode() from before and after gave the same
+results and errors for 78 million calls with random input, chunks and
+options.
+
+To accept this, as workerd wasn't built with it:
+
+* bazel test //src/workerd/api/tests:encoding-test@
+  //src/workerd/api/tests:encoding-ts-text-decoder-test@
+  //src/wpt:encoding@, with their variants, and --config=asan
+* TextDecoder.decode() in a release build for ASCII, non-ASCII and
+  invalid input from 16 bytes to 64 KiB
+---
+ src/workerd/api/encoding.c++           |  27 +++++++
+ src/workerd/api/tests/encoding-test.js | 131 +++++++++++++++++++++++++++++++++
+ 2 files changed, 158 insertions(+)
+
+diff --git a/src/workerd/api/encoding.c++ b/src/workerd/api/encoding.c++
+index c7f6c6f..94106e3 100644
+--- a/src/workerd/api/encoding.c++
++++ b/src/workerd/api/encoding.c++
+@@ -345,6 +345,33 @@ kj::Maybe<jsg::JsString> IcuDecoder::decode(
+       return js.str(buffer);
+     }
+ 
++    if (encoding == Encoding::Utf8) {
++      // This is a fast-path option for all other valid UTF-8, under the same condition that there
++      // are no buffered inputs. simdutf returns zero if the input is invalid, which includes a
++      // chunk that ends inside a multi-byte encoding. Those go to ICU below, so that errors and
++      // incomplete characters are handled in one place. ICU does not need to see the valid
++      // chunks, because they leave nothing behind in the converter.
++
++      // Convert a copy of the input. `buffer` can be in the V8 sandbox, where another thread may
++      // change it. simdutf only stays within `decoded`, which is not in the sandbox, if its input
++      // doesn't change during the conversion.
++      kj::SmallArray<char, 256> input(buffer.size());
++      input.asPtr().copyFrom(buffer.asChars());
++
++      // UTF-16 never needs more code units than UTF-8 needs bytes.
++      kj::SmallArray<char16_t, 256> decoded(buffer.size());
++      auto length = simdutf::convert_utf8_to_utf16(input.begin(), input.size(), decoded.begin());
++
++      if (length > 0) {
++        bool omitInitialBom = false;
++        if (!ignoreBom && !bomSeen) {
++          omitInitialBom = decoded[0] == 0xfeff;
++          bomSeen = true;
++        }
++        return js.str(decoded.slice(omitInitialBom ? 1 : 0, length));
++      }
++    }
++
+     if (encoding == Encoding::Utf16le && buffer.size() % sizeof(char16_t) == 0) {
+       // This is a fast-path option for UTF-16le that can be taken when:
+       // there are no buffered inputs, the non-empty input buffer length is an
+diff --git a/src/workerd/api/tests/encoding-test.js b/src/workerd/api/tests/encoding-test.js
+index e14f379..d4c6300 100644
+--- a/src/workerd/api/tests/encoding-test.js
++++ b/src/workerd/api/tests/encoding-test.js
+@@ -1460,6 +1460,137 @@ export const utf8StreamBomAfterAscii = {
+   },
+ };
+ 
++// Valid UTF-8, input that ends inside a character and invalid input are not decoded by the same
++// code. These tests check that this can't be seen from the outside, also when a stream mixes them.
++export const utf8NonAscii = {
++  test() {
++    const enc = new TextEncoder();
++    // Characters of two, three and four bytes, after and before ASCII and repeated, with lengths on
++    // both sides of the 64-byte blocks of the decoder and of 256, up to which it needs no heap
++    // allocation.
++    for (const char of ['\u00e9', '\u20ac', '\u{1f63a}', '\ufeff', '\ufffd']) {
++      for (const length of [0, 1, 63, 64, 250, 255, 256, 257, 4096]) {
++        for (const text of [
++          'a'.repeat(length) + char,
++          'a'.repeat(length) + char + 'b'.repeat(70),
++          char.repeat(length + 1),
++        ]) {
++          for (const fatal of [false, true]) {
++            const decoder = new TextDecoder('utf-8', {
++              fatal,
++              ignoreBOM: true,
++            });
++            const bytes = enc.encode(text);
++            strictEqual(decoder.decode(bytes), text);
++            // At an odd offset in the buffer.
++            const shifted = new Uint8Array(bytes.length + 1);
++            shifted.set(bytes, 1);
++            strictEqual(decoder.decode(shifted.subarray(1)), text);
++          }
++        }
++      }
++    }
++  },
++};
++
++export const utf8NonAsciiBom = {
++  test() {
++    const bom = [0xef, 0xbb, 0xbf];
++    const cafe = [0x63, 0x61, 0x66, 0xc3, 0xa9];
++    const stream = { stream: true };
++
++    for (const fatal of [false, true]) {
++      const strip = new TextDecoder('utf-8', { fatal });
++      const keep = new TextDecoder('utf-8', { fatal, ignoreBOM: true });
++
++      // Only the first of two byte order marks is one.
++      const twice = new Uint8Array([...bom, ...bom, ...cafe]);
++      strictEqual(strip.decode(twice), '\ufeffcaf\u00e9');
++      strictEqual(keep.decode(twice), '\ufeff\ufeffcaf\u00e9');
++      strictEqual(strip.decode(new Uint8Array(bom)), '');
++      strictEqual(keep.decode(new Uint8Array(bom)), '\ufeff');
++
++      // Later in the stream it is an ordinary character.
++      let out = strip.decode(new Uint8Array(cafe), stream);
++      out += strip.decode(new Uint8Array([...bom, ...cafe]), stream);
++      out += strip.decode(new Uint8Array(bom));
++      strictEqual(out, 'caf\u00e9\ufeffcaf\u00e9\ufeff');
++
++      // A stream that starts with a chunk that is only a byte order mark.
++      out = strip.decode(new Uint8Array(bom), stream);
++      out += strip.decode(new Uint8Array([...bom, ...cafe]));
++      strictEqual(out, '\ufeffcaf\u00e9');
++
++      // The end of a stream resets the decoder.
++      strictEqual(strip.decode(new Uint8Array([...bom, ...cafe])), 'caf\u00e9');
++    }
++  },
++};
++
++export const utf8NonAsciiStream = {
++  test() {
++    const enc = new TextEncoder();
++    const text =
++      '\ufeffna\u00efve \u20ac5 \u{1f63a} \u65e5\u672c\u8a9e '.repeat(3);
++    const bytes = enc.encode(text);
++
++    // Three chunks, cut at every pair of positions, so chunks are valid on their own, end inside a
++    // character, or start inside one. The first byte order mark is stripped, the others stay.
++    for (const fatal of [false, true]) {
++      const decoder = new TextDecoder('utf-8', { fatal });
++      for (let i = 0; i <= bytes.length; i++) {
++        for (let j = i; j <= bytes.length; j++) {
++          let out = decoder.decode(bytes.subarray(0, i), { stream: true });
++          out += decoder.decode(bytes.subarray(i, j), { stream: true });
++          out += decoder.decode(bytes.subarray(j));
++          strictEqual(out, text.slice(1), `fatal=${fatal}: cut at ${i}, ${j}`);
++        }
++      }
++    }
++  },
++};
++
++export const utf8NonAsciiErrors = {
++  test() {
++    const valid = [0xc3, 0xa9, 0x61];
++    const stream = { stream: true };
++    const decoder = new TextDecoder();
++    const fatal = new TextDecoder('utf-8', { fatal: true });
++
++    for (const [invalid, replaced] of [
++      [[0xff], '\ufffd'],
++      [[0x80], '\ufffd'], // Continuation byte without a lead byte.
++      [[0xc3, 0x41], '\ufffdA'], // Lead byte without a continuation byte.
++      [[0xc0, 0xaf], '\ufffd\ufffd'], // Overlong encoding.
++      [[0xed, 0xa0, 0x80], '\ufffd\ufffd\ufffd'], // Surrogate.
++      [[0xf4, 0x90, 0x80, 0x80], '\ufffd\ufffd\ufffd\ufffd'], // Above U+10FFFF.
++      [[0xf0, 0x9f, 0x98], '\ufffd'], // Ends inside a character.
++    ]) {
++      const input = new Uint8Array([...valid, ...invalid]);
++      strictEqual(decoder.decode(input), '\u00e9a' + replaced);
++      throws(() => fatal.decode(input), TypeError);
++
++      // The same in the second chunk of a stream.
++      let out = decoder.decode(new Uint8Array(valid), stream);
++      out += decoder.decode(new Uint8Array(invalid));
++      strictEqual(out, '\u00e9a' + replaced);
++      strictEqual(fatal.decode(new Uint8Array(valid), stream), '\u00e9a');
++      throws(() => fatal.decode(new Uint8Array(invalid)), TypeError);
++
++      // Neither decoder remembers the error after the end of the stream.
++      strictEqual(decoder.decode(new Uint8Array(valid)), '\u00e9a');
++      strictEqual(fatal.decode(new Uint8Array(valid)), '\u00e9a');
++    }
++
++    // An incomplete character is completed or replaced by the next chunk, valid or not.
++    let out = decoder.decode(new Uint8Array([0xe2, 0x82]), stream);
++    out += decoder.decode(new Uint8Array([0xac, ...valid]), stream);
++    out += decoder.decode(new Uint8Array([0xe2, 0x82]), stream);
++    out += decoder.decode(new Uint8Array(valid));
++    strictEqual(out, '\u20ac\u00e9a\ufffd\u00e9a');
++  },
++};
++
+ export const textDecoderInterfaceTest = {
+   test() {
+     const decoder = new TextDecoder();
