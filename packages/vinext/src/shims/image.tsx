@@ -25,6 +25,7 @@ import type {
   StaticImageData,
   StaticRequire,
 } from "@vinext/types/next/upstream/dist/shared/lib/get-img-props";
+import { isImageCdnUrl } from "./image-cdn-url.js";
 import {
   __dangerouslyAllowSVG,
   __globallyUnoptimized,
@@ -506,7 +507,9 @@ const ImageImpl = forwardRef<HTMLImageElement, InternalImageProps>(function Imag
         style: getImageStyle(false, style, undefined, undefined, showAltText),
       };
       preloadImageResource({
-        shouldPreload,
+        // On a CDN the browser loads one of the srcSet, never `src`. React
+        // preloads that itself.
+        shouldPreload: shouldPreload && !isImageCdnUrl(src),
         src,
         sizes,
         fetchPriority: priorityFetchPriority,
@@ -522,8 +525,9 @@ const ImageImpl = forwardRef<HTMLImageElement, InternalImageProps>(function Imag
           width={imgWidth}
           height={imgHeight}
           layout="constrained"
-          // Same translation as above — never pass `priority` to the DOM.
-          loading={imageLoading}
+          // Same translation as above — never pass `priority` to the DOM. unpic
+          // makes an image lazy by default, and React preloads no lazy image.
+          loading={imageLoading ?? "eager"}
           // A caller's `fetchPriority` wins, as it does in the other branches
           // (where `rest` is spread after it) and in Next.js.
           fetchPriority={rest.fetchPriority ?? priorityFetchPriority}
