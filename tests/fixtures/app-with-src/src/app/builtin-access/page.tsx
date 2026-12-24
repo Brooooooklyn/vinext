@@ -1,7 +1,7 @@
 import Link from "next/link";
 
-// No forbidden.tsx or unauthorized.tsx exists in this app, so these routes
-// render Next.js's built-in 403 and 401 pages.
+// No forbidden.tsx, unauthorized.tsx or not-found.tsx exists in this app, so
+// these routes render Next.js's built-in pages.
 export default function BuiltinAccessPage() {
   return (
     <>
@@ -23,6 +23,21 @@ export default function BuiltinAccessPage() {
       </Link>
       <Link id="navigate-group-unauthorized" href="/group-dynamic/401">
         unauthorized group page
+      </Link>
+      <Link id="navigate-slots-403" href="/builtin-access/slots/ready/403">
+        forbidden page beside a slot
+      </Link>
+      <Link id="navigate-slots-404" href="/builtin-access/slots/ready/404">
+        missing page beside a slot
+      </Link>
+      <Link id="navigate-slots-401" href="/builtin-access/slots/ready/401">
+        unauthorized page beside a slot
+      </Link>
+      <Link id="navigate-slots-held" href="/builtin-access/slots/held/403" prefetch={false}>
+        forbidden page with late metadata
+      </Link>
+      <Link id="navigate-slots-metadata" href="/builtin-access/slots/signals/404" prefetch={false}>
+        page whose metadata is missing
       </Link>
     </>
   );
