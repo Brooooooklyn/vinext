@@ -1,0 +1,203 @@
+/**
+ * What the browser downloads on a first visit to an app with both routers.
+ *
+ * The client bundle imports modules the server uses too, so one new import can
+ * add server code to every page. Nothing breaks when that happens, so these tests
+ * read the chunk graph.
+ */
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { createBuilder, type Rolldown } from "vite";
+import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
+import vinext from "../packages/vinext/src/index.js";
+
+const ROOT_NODE_MODULES = path.resolve(import.meta.dirname, "../node_modules");
+const VINEXT_SRC = `${path.resolve(import.meta.dirname, "../packages/vinext/src")}${path.sep}`;
+
+const FIXTURE_FILES = {
+  "package.json": '{"private":true,"type":"module"}',
+  "app/layout.tsx": `import Link from "next/link";
+export default function Layout({ children }: { children: React.ReactNode }) {
+  return <html><body><nav><Link href="/about">About</Link><Link href="/legacy">Legacy</Link></nav>{children}</body></html>;
+}`,
+  "app/page.tsx": `import Image from "next/image";
+import { Counter } from "./counter";
+export default function Page() {
+  return <main><Image src="/logo.png" alt="" width={10} height={10} /><Counter /></main>;
+}`,
+  "app/counter.tsx": `"use client";
+import { useState } from "react";
+import { usePathname, useRouter } from "next/navigation";
+export function Counter() {
+  const [count, setCount] = useState(0);
+  const pathname = usePathname();
+  const router = useRouter();
+  return <button onClick={() => { setCount(count + 1); router.refresh(); }}>{pathname}{count}</button>;
+}`,
+  "app/about/page.tsx": `export default function About() { return <p>about</p>; }`,
+  "app/about/error.tsx": `"use client";
+export default function AboutError() { return <p>error</p>; }`,
+  "app/not-found.tsx": `export default function NotFound() { return <p>not found</p>; }`,
+  "pages/_app.tsx": `export default function App({ Component, pageProps }: any) { return <Component {...pageProps} />; }`,
+  "pages/legacy.tsx": `import Head from "next/head";
+import Image from "next/image";
+import Link from "next/link";
+import { useRouter } from "next/router";
+export default function Legacy() {
+  const router = useRouter();
+  return <main><Head><title>Legacy</title></Head><Image src="/logo.png" alt="" width={10} height={10} />
+    <Link href="/about">About</Link><button onClick={() => router.push("/hooks")}>{router.pathname}</button></main>;
+}`,
+  "pages/hooks.tsx": `import { usePathname } from "next/navigation";
+export default function Hooks() { return <p>{usePathname()}</p>; }`,
+};
+
+/** The rendered part of one vinext module, keyed by its path in packages/vinext/src. */
+type VinextModule = { module: string; exports: string[] };
+
+class ClientBundle {
+  readonly #chunks: Map<string, Rolldown.OutputChunk>;
+
+  constructor(chunks: Rolldown.OutputChunk[]) {
+    this.#chunks = new Map(chunks.map((chunk) => [chunk.fileName, chunk]));
+  }
+
+  #vinextModules(chunk: Rolldown.OutputChunk): VinextModule[] {
+    return Object.entries(chunk.modules).flatMap(([id, { renderedLength, renderedExports }]) =>
+      id.startsWith(VINEXT_SRC) && renderedLength > 0
+        ? [
+            {
+              module: id
+                .slice(VINEXT_SRC.length)
+                .split(path.sep)
+                .join("/")
+                .replace(/\?.*$/, "")
+                .replace(/\.tsx?$/, ""),
+              exports: renderedExports,
+            },
+          ]
+        : [],
+    );
+  }
+
+  /** Every vinext module the build puts in a client chunk, loaded or not. */
+  all(): VinextModule[] {
+    return [...this.#chunks.values()].flatMap((chunk) => this.#vinextModules(chunk));
+  }
+
+  /** The chunk a vinext module ends up in. */
+  chunkOf(module: string): Rolldown.OutputChunk {
+    const chunks = [...this.#chunks.values()].filter((chunk) =>
+      this.#vinextModules(chunk).some((entry) => entry.module === module),
+    );
+    expect(chunks, `client chunks with ${module}`).toHaveLength(1);
+    return chunks[0]!;
+  }
+
+  #withStaticImports(entries: Rolldown.OutputChunk[]): Rolldown.OutputChunk[] {
+    const reached = new Set<Rolldown.OutputChunk>();
+    const visit = (chunk: Rolldown.OutputChunk | undefined) => {
+      if (!chunk || reached.has(chunk)) return;
+      reached.add(chunk);
+      for (const file of chunk.imports) visit(this.#chunks.get(file));
+    };
+    for (const entry of entries) visit(entry);
+    return [...reached];
+  }
+
+  /** The vinext modules that load with these chunks, through static imports. */
+  loadedWith(...entries: Rolldown.OutputChunk[]): string[] {
+    return this.#withStaticImports(entries).flatMap((chunk) =>
+      this.#vinextModules(chunk).map(({ module }) => module),
+    );
+  }
+}
+
+async function createFixture(files: Record<string, string>): Promise<string> {
+  const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "vinext-client-bundle-")));
+  await fs.symlink(ROOT_NODE_MODULES, path.join(root, "node_modules"), "junction");
+  for (const [file, source] of Object.entries(files)) {
+    await fs.mkdir(path.dirname(path.join(root, file)), { recursive: true });
+    await fs.writeFile(path.join(root, file), source, "utf8");
+  }
+  return root;
+}
+
+async function buildClient(root: string): Promise<ClientBundle> {
+  let chunks: Rolldown.OutputChunk[] = [];
+  const builder = await createBuilder({
+    root,
+    configFile: false,
+    logLevel: "silent",
+    plugins: [
+      vinext({ appDir: root }),
+      {
+        name: "test:collect-client-chunks",
+        applyToEnvironment: (environment) => environment.name === "client",
+        generateBundle(_options, bundle) {
+          chunks = Object.values(bundle).filter((output) => output.type === "chunk");
+        },
+      },
+    ],
+  });
+  await builder.buildApp();
+  return new ClientBundle(chunks);
+}
+
+/** Request code that shares a file with code next/link runs. */
+const SERVER_ONLY_EXPORTS: Record<string, string[]> = {
+  "server/app-rsc-cache-busting": [
+    "applyRscCompatibilityIdHeader",
+    "applyRscDeploymentIdHeader",
+    "createCanonicalRscRequestUrl",
+    "createRscRedirectLocation",
+    "keepOnlyValidatedRscCacheBustingSearchParam",
+    "resolveInvalidRscCacheBustingRequest",
+  ],
+  "server/headers": [
+    "VINEXT_CACHE_HEADER",
+    "VINEXT_PRERENDER_SECRET_HEADER",
+    "VINEXT_REVALIDATE_HEADER",
+    "VINEXT_TIMING_HEADER",
+  ],
+};
+
+describe("client bundle of an App and Pages Router app", () => {
+  let root = "";
+  let bundle: ClientBundle;
+
+  beforeAll(async () => {
+    root = await createFixture(FIXTURE_FILES);
+    bundle = await buildClient(root);
+  }, 120_000);
+
+  afterAll(async () => {
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 3 });
+  });
+
+  const appEntry = () => bundle.chunkOf("server/app-browser-entry");
+
+  it("leaves the server half of next/link's App Router modules out of every client chunk", () => {
+    const modules = bundle.all();
+    // The browser does use these files, so an empty result isn't a renamed one.
+    for (const [module, serverOnly] of Object.entries(SERVER_ONLY_EXPORTS)) {
+      const rendered = modules.filter((entry) => entry.module === module);
+      expect(rendered, module).toHaveLength(1);
+      expect(
+        rendered[0]!.exports.filter((name) => serverOnly.includes(name)),
+        module,
+      ).toEqual([]);
+    }
+  });
+
+  it("gives next/link the App Router runtime the entry has already loaded", () => {
+    // A click right after hydration must not wait for another request.
+    const loaded = bundle.loadedWith(appEntry());
+    expect(loaded).toContain("shims/internal/link-app-runtime");
+    const link = bundle.chunkOf("shims/link");
+    expect(link.dynamicImports).toContain(
+      bundle.chunkOf("shims/internal/link-app-runtime").fileName,
+    );
+  });
+});

@@ -101,18 +101,21 @@ const HAS_PAGES_ROUTER = process.env.__VINEXT_HAS_PAGES_ROUTER !== "false";
 const isServer = typeof window === "undefined";
 const HAS_CLIENT_REWRITES = process.env.__VINEXT_HAS_CLIENT_REWRITES !== "false";
 
-type NavigationModule = typeof import("./app-router-navigation.js");
+type AppRuntimeModule = typeof import("./internal/link-app-runtime.js");
 type PrefetchCacheEntry = import("./app-router-navigation.js").PrefetchCacheEntry;
 type HybridClientRouteOwnerModule = typeof import("./internal/hybrid-client-route-owner.js");
 
-let loadedNavigationModule: NavigationModule | null = null;
-let navigationModulePromise: Promise<NavigationModule> | null = null;
+let loadedAppRuntime: AppRuntimeModule | null = null;
+let appRuntimePromise: Promise<AppRuntimeModule> | null = null;
 let loadedHybridClientRouteOwnerModule: HybridClientRouteOwnerModule | null = null;
 let hybridClientRouteOwnerModulePromise: Promise<HybridClientRouteOwnerModule> | null = null;
 
-function loadNavigationModule(): Promise<NavigationModule> {
-  return (navigationModulePromise ??= import("./app-router-navigation.js").then((module) => {
-    loadedNavigationModule = module;
+// Production builds wrap each dynamic import() in Vite's preload helper, which
+// queries the document for a CSP nonce on every call. Cache the promises so
+// each Link prefetch reuses them instead of paying that DOM scan again.
+function loadAppRuntime(): Promise<AppRuntimeModule> {
+  return (appRuntimePromise ??= import("./internal/link-app-runtime.js").then((module) => {
+    loadedAppRuntime = module;
     return module;
   }));
 }
@@ -123,41 +126,6 @@ function loadHybridClientRouteOwnerModule(): Promise<HybridClientRouteOwnerModul
       loadedHybridClientRouteOwnerModule = module;
       return module;
     }));
-}
-
-type AppElementsModule = typeof import("../server/app-elements.js");
-type AppRscCacheBustingModule = typeof import("../server/app-rsc-cache-busting.js");
-type AppPrefetchModules = [
-  AppElementsModule,
-  AppRscCacheBustingModule,
-  typeof import("./internal/app-prefetch-rsc-request.js"),
-  typeof import("../server/app-rsc-render-mode.js"),
-  typeof import("../server/headers.js"),
-];
-
-let appElementsModulePromise: Promise<AppElementsModule> | null = null;
-let appRscCacheBustingModulePromise: Promise<AppRscCacheBustingModule> | null = null;
-let appPrefetchModulesPromise: Promise<AppPrefetchModules> | null = null;
-
-// Production builds wrap each dynamic import() in Vite's preload helper, which
-// queries the document for a CSP nonce on every call. Cache the promises so
-// each Link prefetch reuses them instead of paying that DOM scan again.
-function loadAppElementsModule(): Promise<AppElementsModule> {
-  return (appElementsModulePromise ??= import("../server/app-elements.js"));
-}
-
-function loadAppRscCacheBustingModule(): Promise<AppRscCacheBustingModule> {
-  return (appRscCacheBustingModulePromise ??= import("../server/app-rsc-cache-busting.js"));
-}
-
-function loadAppPrefetchModules(): Promise<AppPrefetchModules> {
-  return (appPrefetchModulesPromise ??= Promise.all([
-    loadAppElementsModule(),
-    loadAppRscCacheBustingModule(),
-    import("./internal/app-prefetch-rsc-request.js"),
-    import("../server/app-rsc-render-mode.js"),
-    import("../server/headers.js"),
-  ]));
 }
 
 export type LinkProps<_RouteInferType = unknown> = {
@@ -450,23 +418,8 @@ function prefetchUrl(
         const setup = beginPrefetchSetup(destination);
         appPrefetchSetup = setup;
 
-        const [
-          navigation,
-          [
-            { AppElementsWire },
-            rscCacheBusting,
-            { resolveAppPrefetchRscRequest },
-            {
-              APP_RSC_RENDER_MODE_PREFETCH_DYNAMIC_SHELL,
-              APP_RSC_RENDER_MODE_PREFETCH_LOADING_SHELL,
-            },
-            headersModule,
-          ],
-          hybridRouteOwner,
-          routeManifestLoaded,
-        ] = await Promise.all([
-          loadNavigationModule(),
-          loadAppPrefetchModules(),
+        const [appRuntime, hybridRouteOwner, routeManifestLoaded] = await Promise.all([
+          loadAppRuntime(),
           HAS_PAGES_ROUTER || HAS_CLIENT_REWRITES ? loadHybridClientRouteOwnerModule() : null,
           // getPrefetchInterceptionContext below reads the RouteManifest.
           // Without it the prefetch would miss its interception context.
@@ -480,30 +433,32 @@ function prefetchUrl(
         // cancels it too, so it cannot repopulate the pre-refresh generation.
         if (setup.cancelled) return;
         const {
-          getPrefetchInterceptionContext,
+          APP_RSC_RENDER_MODE_PREFETCH_DYNAMIC_SHELL,
+          APP_RSC_RENDER_MODE_PREFETCH_LOADING_SHELL,
+          AppElementsWire,
+          createAppPrefetchRequestHeaders,
+          createRscRequestUrl,
+          discardLearningOnlyPrefetchCacheEntry,
+          DYNAMIC_NAVIGATION_CACHE_TTL,
+          fetchRouteTreeGatedPrefetch,
+          getMountedSlotsHeader,
           getPrefetchCache,
           getPrefetchedUrls,
-          getMountedSlotsHeader,
-          createAppPrefetchRequestHeaders,
-          discardLearningOnlyPrefetchCacheEntry,
-          fetchRouteTreeGatedPrefetch,
+          getPrefetchInterceptionContext,
           hasFreshLearningOnlyPrefetchCacheEntry,
-          hasSearchAgnosticPrefetchShellForRoute,
+          hasNavigationFreshVisitedResponse,
           hasPrefetchCacheEntryForNavigation,
+          hasSearchAgnosticPrefetchShellForRoute,
+          NEXT_ROUTER_PREFETCH_HEADER,
+          NEXT_ROUTER_SEGMENT_PREFETCH_HEADER,
+          PREFETCH_CACHE_TTL,
           prefetchRscResponse,
           prepareNavigationPrefetchSnapshot,
           promotePrefetchCacheEntryForNavigation,
+          resolveAppPrefetchRscRequest,
           seedFullPrefetchFromVisitedResponse,
-          hasNavigationFreshVisitedResponse,
-          DYNAMIC_NAVIGATION_CACHE_TTL,
-          PREFETCH_CACHE_TTL,
-        } = navigation;
-        const { createRscRequestUrl } = rscCacheBusting;
-        const {
-          NEXT_ROUTER_PREFETCH_HEADER,
-          NEXT_ROUTER_SEGMENT_PREFETCH_HEADER,
           VINEXT_MOUNTED_SLOTS_HEADER,
-        } = headersModule;
+        } = appRuntime;
         // Hybrid ownership: skip the App RSC prefetch when Pages owns the
         // URL. The App's `__VINEXT_LINK_PREFETCH_ROUTES__` may include an
         // App catch-all that also matches the same path, so a naive
@@ -883,20 +838,15 @@ function prefetchUrl(
 async function promotePrefetchEntriesForNavigation(href: string): Promise<void> {
   if (typeof window === "undefined") return;
   if (!hasLinkAppNavigationRuntime()) return;
-  const [
-    {
-      getMountedSlotsHeader,
-      getPrefetchCache,
-      getPrefetchInterceptionContext,
-      promotePrefetchCacheEntryForNavigation,
-    },
-    { parseRscRequestPath, stripRscCacheBustingSearchParam },
-    { AppElementsWire },
-  ] = await Promise.all([
-    loadNavigationModule(),
-    loadAppRscCacheBustingModule(),
-    loadAppElementsModule(),
-  ]);
+  const {
+    AppElementsWire,
+    getMountedSlotsHeader,
+    getPrefetchCache,
+    getPrefetchInterceptionContext,
+    parseRscRequestPath,
+    promotePrefetchCacheEntryForNavigation,
+    stripRscCacheBustingSearchParam,
+  } = await loadAppRuntime();
 
   let target: URL;
   const fullHref = toCanonicalBrowserNavigationHref(
@@ -1734,7 +1684,7 @@ const Link = forwardRef<HTMLAnchorElement, LinkProps>(function Link(
     // App Router: delegate to navigateClientSide which handles scroll save,
     // hash-only changes, RSC fetch, and two-phase URL commit.
     if (hasAppNavigationRuntime) {
-      const { navigateClientSide } = loadedNavigationModule ?? (await loadNavigationModule());
+      const { navigateClientSide } = loadedAppRuntime ?? (await loadAppRuntime());
       const setter = setPendingRef.current;
       // Register this link as the one driving the current navigation. This
       // resets any previously-pending link (e.g. a different link clicked

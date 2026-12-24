@@ -206,6 +206,7 @@ describe("clientManualChunks", () => {
       "app-router-navigation.ts",
       "app-router-scroll-state.ts",
       "internal/app-prefetch-rsc-request.ts",
+      "internal/link-app-runtime.ts",
     ]) {
       expect(clientManualChunks(`/vinext/shims/${shim}`)).toBe("vinext-app-router");
       expect(appClientManualChunks(`/vinext/shims/${shim}`)).toBe("vinext-app-router");
