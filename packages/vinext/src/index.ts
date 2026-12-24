@@ -10446,6 +10446,7 @@ export const loadServerActionClient = ${
               bundle as Record<string, BundleBackfillChunk | { type: string }>,
               buildRoot,
               buildBase,
+              resolveShimModulePath(_shimsDir, "error"),
             );
             fs.writeFileSync(ssrManifestPath, JSON.stringify(augmentedManifest, null, 2));
           } catch (err) {

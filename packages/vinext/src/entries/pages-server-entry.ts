@@ -17,6 +17,7 @@ import { isProxyFile } from "../server/middleware.js";
 import { findRouteFileWithExts } from "./pages-entry-helpers.js";
 import { BUILD_ID_REFERENCE, PRERENDER_SECRET_REFERENCE } from "../build/build-values-module.js";
 import { hasExportedName } from "../build/report.js";
+import { SSR_MANIFEST_ERROR_PAGE_KEY } from "../utils/manifest-paths.js";
 import {
   DEV_PAGES_FONT_OWNERS_ID,
   PAGES_FONT_OWNER_MANIFEST_ID,
@@ -401,7 +402,7 @@ export async function generateServerEntry(
         : `import { default as DocumentComponent } from ${JSON.stringify(docFilePath)};`
       : `const DocumentComponent = null;`;
 
-  const errorAssetPathJson = errorFilePath !== null ? JSON.stringify(errorFilePath) : "null";
+  const errorAssetPathJson = JSON.stringify(errorFilePath ?? SSR_MANIFEST_ERROR_PAGE_KEY);
   const errorImportCode =
     errorFilePath !== null
       ? instrumentationPath

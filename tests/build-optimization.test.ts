@@ -45,6 +45,7 @@ import { setPagesClientAssets } from "../packages/vinext/src/server/pages-client
 import { computeClientRuntimeMetadata } from "../packages/vinext/src/utils/client-runtime-metadata.js";
 import {
   manifestFileWithBase,
+  SSR_MANIFEST_ERROR_PAGE_KEY,
   SSR_MANIFEST_SHARED_CHUNKS_KEY,
 } from "../packages/vinext/src/utils/manifest-paths.js";
 import { asyncHooksStubPlugin as _asyncHooksStubPlugin } from "../packages/vinext/src/plugins/async-hooks-stub.js";
@@ -3907,6 +3908,40 @@ describe("augmentSsrManifestFromBundle", () => {
     const augmented = _augmentSsrManifestFromBundle({}, bundle, "/app");
 
     expect(augmented).not.toHaveProperty([SSR_MANIFEST_SHARED_CHUNKS_KEY]);
+  });
+
+  it("records the chunks of the built-in error page of an installed vinext", () => {
+    const errorPage = "/app/node_modules/vinext/dist/shims/error.js";
+    const bundle = {
+      "assets/error.js": {
+        type: "chunk" as const,
+        fileName: "assets/error.js",
+        imports: ["assets/head.js"],
+        modules: { [errorPage]: {} },
+      },
+      "assets/head.js": {
+        type: "chunk" as const,
+        fileName: "assets/head.js",
+        imports: ["assets/framework.js"],
+        modules: { "/app/node_modules/vinext/dist/shims/head.js": {} },
+      },
+      // An App Router error boundary with the same file name.
+      "assets/boundary.js": {
+        type: "chunk" as const,
+        fileName: "assets/boundary.js",
+        modules: { "/app/app/shims/error.js": {} },
+      },
+    };
+
+    const augmented = _augmentSsrManifestFromBundle({}, bundle, "/app", "/docs/", errorPage);
+
+    expect(augmented[SSR_MANIFEST_ERROR_PAGE_KEY]).toEqual([
+      "docs/assets/error.js",
+      "docs/assets/head.js",
+      "docs/assets/framework.js",
+    ]);
+    // A build whose client never loads the page.
+    expect(_augmentSsrManifestFromBundle({}, {}, "/app", "/", errorPage)).toEqual({});
   });
 
   it("adds CSS and asset metadata from the containing chunk", () => {
