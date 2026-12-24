@@ -99,11 +99,11 @@ const APP_ROUTER_RUNTIME_SHARED_MODULES = new Set([
   "utils/html-limited-bots",
 ]);
 
-// The next/navigation hooks and the client navigation state they read. A
-// Pages-only build gives them a chunk of their own, which loads only with the
-// pages that import next/navigation or next/error. They can't join the App
-// Router runtime's chunk, which imports them: those pages would load the
-// runtime too.
+// The next/navigation hooks and the client navigation state they read. Builds
+// with Pages Router pages give them a chunk of their own, which on that router
+// loads only with the pages that import next/navigation or next/error. They
+// can't join the App Router runtime's chunk, which imports them: those pages
+// would load the runtime too.
 const PAGES_NAVIGATION_SHIMS = new Set([
   "internal/navigation-untracked",
   "internal/pages-router-accessor",
@@ -191,7 +191,8 @@ export const RESOLVED_EAGER_CLIENT_REFERENCES_ID = "\0virtual:vinext-client-refe
  * Splits the client bundle into:
  * - "framework" — React, ReactDOM, and scheduler (loaded on every page)
  * - "vinext"    — shared vinext runtime shims
- * - "vinext-navigation" — the next/navigation hooks, in Pages Router builds
+ * - "vinext-navigation" — the next/navigation hooks, in builds with Pages
+ *   Router pages
  * - "vinext-app-router" — the App Router runtime, in builds with Pages Router
  *   pages
  *
@@ -247,7 +248,7 @@ export function createClientManualChunks(
       if (splitAppRouterRuntime && APP_ROUTER_RUNTIME_SHIMS.has(shimName)) {
         return "vinext-app-router";
       }
-      if (!preserveRouteBoundaries && PAGES_NAVIGATION_SHIMS.has(shimName)) {
+      if (splitAppRouterRuntime && PAGES_NAVIGATION_SHIMS.has(shimName)) {
         return "vinext-navigation";
       }
       return "vinext";

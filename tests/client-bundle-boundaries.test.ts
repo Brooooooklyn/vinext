@@ -270,6 +270,12 @@ describe.each([
     }
   });
 
+  it("loads the next/navigation hooks only on the Pages Router pages that use them", () => {
+    expect(bundle.loadedWith(appEntry())).toContain("shims/navigation");
+    expect(bundle.loadedWith(pagesEntry(), page("legacy"))).not.toContain("shims/navigation");
+    expect(bundle.loadedWith(pagesEntry(), page("hooks"))).toContain("shims/navigation");
+  });
+
   it("loads no Pages Router shims with the App Router entry and next/link", () => {
     const loaded = bundle.loadedWith(appEntry(), bundle.chunkOf("shims/link"));
     expect(
