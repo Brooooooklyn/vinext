@@ -39,7 +39,7 @@ function traceResponseStartStream(
       onSettled();
     },
     onFlush: onSettled,
-    canRelayNatively: () => !isRecording,
+    canRelayNatively: () => (isRecording ? "after-first-chunk" : true),
   });
 }
 

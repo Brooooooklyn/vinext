@@ -293,11 +293,32 @@ describe("relaying another server's body on the Cloudflare Workers runtime", () 
     }, 180_000);
     afterAll(() => worker?.teardown());
 
-    it("reads the body, whose first chunk starts a span", async () => {
+    it("reads only the first chunk in JavaScript", async () => {
       const { events, url } = request(baseUrl, "ok", "late-after");
       expect(await (await fetch(url)).text()).toBe("abc");
       await vi.waitFor(async () => {
-        expect(await events()).toEqual(["sent", expect.stringMatching(/^after\(\) after [2-9]/)]);
+        expect(await events()).toEqual(["sent", "after() after 1 reads"]);
+      });
+    });
+
+    it("breaks the body when the other server's connection breaks", async () => {
+      const { url } = request(baseUrl, "broken");
+      await expect((await fetch(url)).text()).rejects.toThrow();
+    });
+
+    it("closes the other server's connection when the client leaves", async () => {
+      const { events, id, url } = request(baseUrl, "silent");
+      await leaveAfterFirstChunk(url);
+      await vi.waitFor(() => expect(upstreamClosed.has(id)).toBe(true));
+      expect(await events()).toEqual(["sent", "abort after 1 reads"]);
+    });
+
+    it("runs the after() callbacks when the client leaves a busy stream", async () => {
+      const { events, id, url } = request(baseUrl, "busy", "late-after");
+      await leaveAfterFirstChunk(url);
+      await vi.waitFor(() => expect(upstreamClosed.has(id)).toBe(true));
+      await vi.waitFor(async () => {
+        expect(await events()).toEqual(["sent", "abort after 1 reads", "after() after 1 reads"]);
       });
     });
   });
