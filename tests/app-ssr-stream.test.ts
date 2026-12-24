@@ -13,6 +13,7 @@ import {
   createRscEmbedTransform,
   createTickBufferedTransform,
   navigationRuntimeRscBootstrapExpression,
+  STYLESHEET_PRECEDENCE_ANCHOR,
   waitAtLeastOneReactRenderTask,
 } from "../packages/vinext/src/server/app-ssr-stream.js";
 import { scriptSafeJsonStringify } from "../packages/vinext/src/server/html.js";
@@ -1077,7 +1078,148 @@ async function runTickedTransformMatchingTextPath(
   return new TextDecoder().decode(bytes);
 }
 
+const PRECEDENCE_ANCHOR_HTML = `<link rel="stylesheet" href="${STYLESHEET_PRECEDENCE_ANCHOR.href}" data-precedence="${STYLESHEET_PRECEDENCE_ANCHOR.precedence}"/>`;
+
+/**
+ * What `runTickedTransform` has to give, worked out the plain way: decode each
+ * tick, edit its text and encode it again. The transform works on bytes, because
+ * decoding is slow on workerd.
+ */
+function transformTicksAsText(
+  ticks: Uint8Array[][],
+  injectHTML: string | (() => string),
+  injectAfterHeadOpenHTML: string,
+): Uint8Array {
+  const decoder = new TextDecoder();
+  const readInsertion = () => (typeof injectHTML === "function" ? injectHTML() : injectHTML);
+  let out = "";
+  let anchorDropped = false;
+  let headOpened = false;
+  let headClosed = false;
+  let suffixDropped = false;
+  const writeBatch = (html: string): void => {
+    if (!html) return;
+    if (headClosed && typeof injectHTML === "function") out += injectHTML();
+    if (!anchorDropped) {
+      anchorDropped = html.includes(PRECEDENCE_ANCHOR_HTML);
+      html = html.replace(PRECEDENCE_ANCHOR_HTML, "");
+    }
+    if (!headOpened) {
+      headOpened = /<head\b[^>]*>/.test(html);
+      html = html.replace(/<head\b[^>]*>/, (tag) => tag + injectAfterHeadOpenHTML);
+    }
+    const headEnd = headClosed ? -1 : html.indexOf("</head>");
+    if (headEnd !== -1) {
+      headClosed = true;
+      out += html.slice(0, headEnd) + readInsertion();
+      html = html.slice(headEnd);
+    }
+    if (!suffixDropped) {
+      suffixDropped = html.includes("</body></html>");
+      html = html.replace("</body></html>", "");
+    }
+    out += html;
+  };
+  for (const [index, tick] of ticks.entries()) {
+    writeBatch(tick.map((chunk) => decoder.decode(chunk, { stream: true })).join(""));
+    out += `<script>rsc(${index + 1})</script>`;
+  }
+  writeBatch(decoder.decode());
+  if (!headClosed || typeof injectHTML === "function") out += readInsertion();
+  return utf8(out + "<script>done()</script></body></html>");
+}
+
+/** A repeatable source of random numbers in [0, 1) (mulberry32). */
+function createRandom(seed: number): () => number {
+  return () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let value = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    value = (value + Math.imul(value ^ (value >>> 7), 61 | value)) ^ value;
+    return ((value ^ (value >>> 14)) >>> 0) / 2 ** 32;
+  };
+}
+
 describe("createTickBufferedTransform byte pass-through", () => {
+  it.each([
+    { invalidUtf8: false, title: "valid UTF-8" },
+    { invalidUtf8: true, title: "invalid UTF-8" },
+  ])("gives random documents the bytes a text transform would: $title", async ({ invalidUtf8 }) => {
+    const byteOrderMark = "\uFEFF";
+    const markup = [
+      "<head>",
+      '<head class="é">',
+      "<header>",
+      "</he",
+      "ad>",
+      "</head>",
+      PRECEDENCE_ANCHOR_HTML,
+      '<link rel="stylesheet" href="/é.css" data-precedence="x"/>',
+      "<title>Café ✓ 😀</title>",
+      "<script>1<2</script>",
+      "<p>plain text</p>",
+      "</body></html>",
+      "é",
+      "✓",
+      "😀",
+      "日本語",
+      "\u00A0",
+      "\u2028",
+      "\uFFFD",
+      "\0",
+      byteOrderMark,
+    ].map(utf8);
+    // Stray, cut off, overlong and surrogate bytes.
+    const invalid = [
+      [0xff],
+      [0xa9],
+      [0xc3],
+      [0xf0, 0x9f],
+      [0xe2, 0x82],
+      [0xc0, 0x80],
+      [0xed, 0xa0],
+    ];
+    const pieces = invalidUtf8 ? [...markup, ...invalid.map((b) => Uint8Array.from(b))] : markup;
+
+    await Promise.all(
+      Array.from({ length: 300 }, async (_, seed) => {
+        const random = createRandom(seed);
+        const pick = <T>(values: readonly T[]): T => values[Math.floor(random() * values.length)];
+        const document = concatUint8Arrays([
+          utf8(pick(["", byteOrderMark]) + "<!DOCTYPE html><html>" + pick(["", "<head>ü"])),
+          ...Array.from({ length: Math.floor(random() * 25) }, () => pick(pieces)),
+          utf8(pick(["", "</head><body>ü ✓</body></html>"])),
+        ]);
+        const ticks: Uint8Array[][] = [[]];
+        const maxChunkLength = pick([4, 30, 300]);
+        const chunksPerTick = pick([1, 3, Infinity]);
+        for (let offset = 0; offset < document.length;) {
+          const length = Math.floor(random() * maxChunkLength);
+          if (ticks[ticks.length - 1].length === chunksPerTick) ticks.push([]);
+          ticks[ticks.length - 1].push(document.slice(offset, offset + length));
+          offset += length;
+        }
+        const insertion = pick(["", "<style>é 😀</style>", "\uD800</body></html>"]);
+        const insertPerFlush = random() < 0.5;
+        const createInjectHTML = () => {
+          let insertions = 0;
+          return insertPerFlush ? () => insertion + ++insertions : insertion;
+        };
+        const injectAfterHeadOpenHTML = pick(["", "<script>'é'</script>", "<!-- </head> -->"]);
+
+        const out = await runTickedTransform(ticks, {
+          injectHTML: createInjectHTML(),
+          injectAfterHeadOpenHTML,
+        });
+
+        expect(Buffer.from(concatUint8Arrays(out)).toString("latin1"), `seed ${seed}`).toBe(
+          Buffer.from(
+            transformTicksAsText(ticks, createInjectHTML(), injectAfterHeadOpenHTML),
+          ).toString("latin1"),
+        );
+      }),
+    );
+  });
+
   it("forwards Fizz's bytes after the head instead of re-encoding them", async () => {
     const body = new TextEncoder().encode("<p>body</p>");
     const out = await runTickedTransform([
