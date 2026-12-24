@@ -108,28 +108,44 @@ test.describe("Dynamic Metadata (generateMetadata)", () => {
       .toBe(0);
   });
 
-  test("generateMetadata keeps streamed metadata in body after hydration", async ({ page }) => {
+  // React hoists the tags into the head when they are ready with the shell, so
+  // where they land depends on timing, but hydration never adds a second copy.
+  test("generateMetadata renders each tag once after hydration", async ({ page }) => {
     await page.goto(`${BASE}/metadata-dynamic-test`);
     await waitForAppRouterHydration(page);
 
     await expect(page).toHaveTitle("Dynamic Metadata Page");
-    await expect(page.locator("head title")).toHaveCount(0);
-    await expect(page.locator("body title")).toHaveCount(1);
-    await expect(page.locator('body link[rel="canonical"]')).toHaveAttribute(
+    await expect(page.locator("title")).toHaveCount(1);
+    await expect(page.locator('link[rel="canonical"]')).toHaveCount(1);
+    await expect(page.locator('link[rel="canonical"]')).toHaveAttribute(
       "href",
       "https://example.com/metadata-dynamic-test",
     );
-    await expect(page.locator('body link[rel="alternate"][hreflang="en-US"]')).toHaveAttribute(
+    await expect(page.locator('link[rel="alternate"][hreflang="en-US"]')).toHaveCount(1);
+    await expect(page.locator('link[rel="alternate"][hreflang="en-US"]')).toHaveAttribute(
       "href",
       "https://example.com/en/metadata-dynamic-test",
     );
-    await expect(page.locator('body meta[name="robots"]')).toHaveAttribute(
+    await expect(page.locator('meta[name="robots"]')).toHaveCount(1);
+    await expect(page.locator('meta[name="robots"]')).toHaveAttribute(
       "content",
       "noindex, nofollow",
     );
-    await expect(page.locator('head link[rel="canonical"]')).toHaveCount(0);
-    await expect(page.locator('head link[rel="alternate"][hreflang="en-US"]')).toHaveCount(0);
-    await expect(page.locator('head meta[name="robots"]')).toHaveCount(0);
+  });
+
+  // Next.js reference: test/e2e/app-dir/metadata-streaming/metadata-streaming.test.ts
+  // https://github.com/vercel/next.js/blob/v16.2.7/test/e2e/app-dir/metadata-streaming/metadata-streaming.test.ts
+  test("slow generateMetadata keeps streamed metadata in body after hydration", async ({
+    page,
+  }) => {
+    await page.goto(`${BASE}/metadata-streaming-timing`);
+    await waitForAppRouterHydration(page);
+
+    await expect(page).toHaveTitle("Delayed streaming metadata");
+    await expect(page.locator("head title")).toHaveCount(0);
+    await expect(page.locator("body title")).toHaveCount(1);
+    await expect(page.locator('head meta[name="description"]')).toHaveCount(0);
+    await expect(page.locator('body meta[name="description"]')).toHaveCount(1);
   });
 });
 

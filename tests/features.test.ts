@@ -3937,6 +3937,41 @@ describe("createAppPageRouteBodyMetadata (body-placement canonical)", () => {
 
     expect(html).toMatch(/<script nonce="test-nonce">[\s\S]*<\/script><\/div>$/);
   });
+
+  it("body placement: leaves hoisted tags to React, without a host or a script", () => {
+    const node = createAppPageRouteBodyMetadata(
+      { title: "Hoisted title", description: "Hoisted description" },
+      "/metadata",
+      "body",
+      undefined,
+      true,
+    );
+    const html = renderToStaticMarkup(node as React.ReactElement);
+
+    expect(html).toContain("<title>Hoisted title</title>");
+    expect(html).toContain('<meta name="description" content="Hoisted description"/>');
+    expect(html).not.toContain("<div");
+    expect(html).not.toContain("<script");
+  });
+
+  it("body placement: keeps only the icons of hoisted metadata in the host", () => {
+    const node = createAppPageRouteBodyMetadata(
+      { title: "Hoisted title", icons: { icon: "/favicon.ico" } },
+      "/icons",
+      "body",
+      "test-nonce",
+      true,
+    );
+    const html = renderToStaticMarkup(node as React.ReactElement);
+    const host = html.match(/<div hidden[\s\S]*<\/div>/)?.[0];
+
+    expect(host).toMatch(
+      /<link data-vinext-streamed-icon="[^"]+" rel="icon" href="\/favicon\.ico">/,
+    );
+    expect(host).toMatch(/<script nonce="test-nonce">[\s\S]*<\/script><\/div>$/);
+    expect(host).not.toContain("<title>");
+    expect(html).toContain("<title>Hoisted title</title>");
+  });
 });
 
 // ---------------------------------------------------------------------------

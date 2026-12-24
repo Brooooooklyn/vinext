@@ -27,6 +27,9 @@ export type CaughtNotFoundBoundaries = {
   rendered: Set<string>;
 };
 
+/** Joins the ids when the document had its metadata's title as the root hydrated. */
+const METADATA_TITLE_ID = "metadata-title";
+
 type CaughtNotFoundBoundariesGlobal = typeof globalThis & {
   [CAUGHT_NOT_FOUND_BOUNDARIES_CONTEXT_KEY]?: React.Context<CaughtNotFoundBoundaries | null>;
   [CAUGHT_NOT_FOUND_BOUNDARIES_GLOBAL]?: string[];
@@ -193,10 +196,75 @@ function isThenable(value: unknown): value is PromiseLike<unknown> {
   );
 }
 
+const subscribeToNothing = () => () => {};
+
+/** Where metadata renders its tags: in the head through React, or as inert markup in the body. */
+export type MetadataPlacement = {
+  /** Its title in the body, where any title in the head wins over it. */
+  titleInBody: boolean;
+  /** Its title in the head. */
+  titleInHead: boolean;
+  /** Its other tags in the head. */
+  othersInHead: boolean;
+};
+
+const INERT_METADATA: MetadataPlacement = {
+  titleInBody: true,
+  titleInHead: false,
+  othersInHead: false,
+};
+
+/**
+ * Where metadata that may be hoisted renders its tags. Those of the document
+ * are hoisted, for crawlers that read the head only and to spare the markup
+ * that reveals a Suspense boundary. A navigation needs neither, and there the
+ * order of the titles would depend on when the metadata arrives, so its tags
+ * are inert markup, and a title that the route renders always wins.
+ *
+ * A document that rendered a boundary caught keeps the title in the body too.
+ * Next.js sends no page here: the browser mounts the whole route, and React
+ * puts each <title> it mounts before the head's others. Metadata that has
+ * arrived by then mounts in the same commit as the caught boundary, whose
+ * title, below it, names the document; later metadata mounts after it, and
+ * wins. React orders a rendered document's titles the other way around: it
+ * writes the metadata's first, and hydrates it last, as its Suspense boundary
+ * hydrates after the root. So the title stays out of React's hands when it had
+ * arrived as the root hydrated, and mounts into the head when it had not.
+ */
+export function useMetadataPlacement(hoistsTags: boolean): MetadataPlacement {
+  const serverBoundaries = React.useContext(CaughtNotFoundBoundariesContext!);
+  // Only the document's own metadata hydrates. Another page's mounts.
+  const isHydrating = React.useSyncExternalStore(
+    subscribeToNothing,
+    () => false,
+    () => true,
+  );
+  const [placement] = React.useState((): MetadataPlacement => {
+    if (typeof window === "undefined") {
+      const titleInBody = serverBoundaries !== null;
+      return { titleInBody, titleInHead: !titleInBody, othersInHead: true };
+    }
+    if (!isHydrating) return INERT_METADATA;
+    const ids = (globalThis as CaughtNotFoundBoundariesGlobal)[CAUGHT_NOT_FOUND_BOUNDARIES_GLOBAL];
+    const titleInBody = ids !== undefined;
+    return {
+      titleInBody,
+      titleInHead: !titleInBody || !ids.includes(METADATA_TITLE_ID),
+      othersInHead: true,
+    };
+  });
+  return hoistsTags ? placement : INERT_METADATA;
+}
+
 /** A hydrated boundary consumes its id, so a later mount renders its children. */
 export function consumeCaughtNotFoundBoundary(id: string | undefined): void {
   if (id === undefined || typeof window === "undefined") return;
   const ids = (globalThis as CaughtNotFoundBoundariesGlobal)[CAUGHT_NOT_FOUND_BOUNDARIES_GLOBAL];
   const index = ids?.indexOf(id) ?? -1;
-  if (index !== -1) ids!.splice(index, 1);
+  if (index === -1) return;
+  ids!.splice(index, 1);
+  // The boundary hydrates with the root (see `useMetadataPlacement`).
+  if (!ids!.includes(METADATA_TITLE_ID) && document.querySelector("div[hidden] > title")) {
+    ids!.push(METADATA_TITLE_ID);
+  }
 }

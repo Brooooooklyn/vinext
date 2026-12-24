@@ -19,6 +19,11 @@ function waitForPrefetch(page: Page, search: string) {
   });
 }
 
+// Streamed titles may be in the head, whose elements `hasText` never matches.
+function asyncTitles(page: Page) {
+  return page.locator('//title[contains(., "Async Title")]');
+}
+
 // Link prefetching only runs in production. A loading-shell prefetch carries
 // the target's streamed metadata, so the click commits it with the loading
 // fallback. The page must then render as it streams, without waiting for the
@@ -35,12 +40,12 @@ test("renders the page before its metadata after a completed loading-shell prefe
   await expect(page.locator("#page-content")).toHaveText("Content", {
     timeout: BEFORE_METADATA_MS,
   });
-  expect(await page.locator("title", { hasText: "Async Title" }).count()).toBe(1);
+  expect(await asyncTitles(page).count()).toBe(1);
   await expect(page.locator("#loading")).toHaveCount(0);
 
   // The navigation's metadata replaces the prefetched copy, not adds to it.
   await page.waitForTimeout(4000);
-  await expect(page.locator("title", { hasText: "Async Title" })).toHaveCount(1);
+  await expect(asyncTitles(page)).toHaveCount(1);
 });
 
 // A search change keeps the route, so Next.js reconciles its metadata outlet
@@ -60,7 +65,7 @@ test("keeps the page until the metadata resolves on a search change within the r
   await expect(page.locator("#version")).toHaveText("1", { timeout: BEFORE_METADATA_MS });
   await waitForResponseEnd(page, await secondPrefetch);
   // Let the first navigation's metadata reveal in its boundary.
-  await expect(page.locator("title", { hasText: "Async Title" })).toHaveCount(1);
+  await expect(asyncTitles(page)).toHaveCount(1);
   await page.waitForTimeout(500);
 
   await page.click(`a[href="${SECOND_TARGET}"]`);
@@ -71,5 +76,5 @@ test("keeps the page until the metadata resolves on a search change within the r
 
   await expect(page.locator("#version")).toHaveText("2", { timeout: 4000 });
   await expect(page).toHaveURL(SECOND_TARGET);
-  await expect(page.locator("title", { hasText: "Async Title" })).toHaveCount(1);
+  await expect(asyncTitles(page)).toHaveCount(1);
 });

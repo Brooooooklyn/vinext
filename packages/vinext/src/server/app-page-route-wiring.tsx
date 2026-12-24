@@ -925,11 +925,17 @@ function getMetadataTags(head: ReactElement): ReactElement[] {
   return Array.isArray(children) ? children.filter((child) => isValidElement(child)) : [];
 }
 
+/**
+ * The tags of metadata placed in the body. With `hoistsTags`, React renders
+ * them, so it puts those ready with the shell in the document's head, as in
+ * Next.js, and only later ones stay in the body (see `StreamedMetadata`).
+ */
 export function createAppPageRouteBodyMetadata(
   metadata: Metadata | null,
   pathname: string,
   metadataPlacement: "body" | "head",
   scriptNonce?: string,
+  hoistsTags = false,
 ): ReactNode {
   if (!metadata || metadataPlacement !== "body") return null;
   const streamedIconKey = hasStreamedIcons(metadata) ? STREAMED_ICON_KEY_PLACEHOLDER : undefined;
@@ -952,9 +958,13 @@ export function createAppPageRouteBodyMetadata(
   // inline Flight payload doesn't repeat their markup.
   return (
     <StreamedMetadata
+      // Another page's metadata mounts anew, as Next.js keys its head, so how a
+      // document rendered its own title doesn't carry over a navigation.
+      key={hoistsTags ? pathname : undefined}
       tags={tags}
       metadataKey={metadataKey}
       {...(scriptNonce ? { scriptNonce } : {})}
+      {...(hoistsTags ? { hoistsTags } : {})}
     />
   );
 }
@@ -966,7 +976,16 @@ async function AppPageStreamingMetadata(props: {
 }): Promise<ReactNode> {
   try {
     const metadata = await resolveAppPageRouteHeadRef(props.head).metadata;
-    return createAppPageRouteBodyMetadata(metadata, props.pathname, "body", props.scriptNonce);
+    return createAppPageRouteBodyMetadata(
+      metadata,
+      props.pathname,
+      "body",
+      props.scriptNonce,
+      // With cacheComponents, Next.js sends the head with a static shell, so
+      // dynamic metadata lands in the body however soon it resolves.
+      // https://github.com/vercel/next.js/blob/canary/test/e2e/app-dir/metadata-streaming-cache-components/metadata-streaming-cache-components-default-bots.test.ts
+      String(process.env.__NEXT_CACHE_COMPONENTS) !== "true",
+    );
   } catch {
     // The matching outlet below rethrows inside the route's error boundaries.
     // Keeping the tag outlet successful lets already-flushed HTML remain valid.
@@ -2696,8 +2715,10 @@ export function buildAppPageElements<
     <>
       <Slot id={routeHeadId} />
       {options.routeFonts ? <RouteFontsInsertion {...options.routeFonts} /> : null}
-      {routeChildren}
+      {/* Ahead of the layouts, as in Next.js, so a document's generated title
+          comes before one that its page renders itself, and names the tab. */}
       {createAppPageStreamingMetadataBody(streamingMetadataBodyId)}
+      {routeChildren}
     </>
   );
   elements[routeId] = pageRenderDependency
