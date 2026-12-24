@@ -65,6 +65,10 @@ import {
   resolveAutoAppRoutePrefetch,
   resolveFullAppRoutePrefetch,
 } from "./internal/app-route-prefetch-policy.js";
+import {
+  resolveDirectHybridClientRouteOwner,
+  type HybridClientOwner,
+} from "./internal/hybrid-client-route-owner-direct.js";
 import { RouterContext } from "./internal/router-context.js";
 import { getCurrentBrowserLocale } from "./client-locale.js";
 import {
@@ -126,6 +130,20 @@ function loadHybridClientRouteOwnerModule(): Promise<HybridClientRouteOwnerModul
       loadedHybridClientRouteOwnerModule = module;
       return module;
     }));
+}
+
+/**
+ * The router that owns `href`. `rewriteOwner` is null in an app without config
+ * rewrites, where the route manifests alone decide: the rewrite-aware module
+ * would load the config matchers for nothing.
+ */
+function resolveLinkRouteOwner(
+  href: string,
+  rewriteOwner: HybridClientRouteOwnerModule | null,
+): HybridClientOwner | null {
+  return rewriteOwner === null
+    ? resolveDirectHybridClientRouteOwner(canonicalizeHrefPathname(href), __basePath)
+    : rewriteOwner.resolveHybridClientRouteOwner(href, __basePath);
 }
 
 export type LinkProps<_RouteInferType = unknown> = {
@@ -418,9 +436,9 @@ function prefetchUrl(
         const setup = beginPrefetchSetup(destination);
         appPrefetchSetup = setup;
 
-        const [appRuntime, hybridRouteOwner, routeManifestLoaded] = await Promise.all([
+        const [appRuntime, rewriteOwner, routeManifestLoaded] = await Promise.all([
           loadAppRuntime(),
-          HAS_PAGES_ROUTER || HAS_CLIENT_REWRITES ? loadHybridClientRouteOwnerModule() : null,
+          HAS_CLIENT_REWRITES ? loadHybridClientRouteOwnerModule() : null,
           // getPrefetchInterceptionContext below reads the RouteManifest.
           // Without it the prefetch would miss its interception context.
           loadNavigationRuntimeRouteManifest(),
@@ -467,14 +485,13 @@ function prefetchUrl(
         // Pages) and would also race the request the browser will issue on
         // the actual navigation.
         const hybridOwner = HAS_PAGES_ROUTER
-          ? hybridRouteOwner!.resolveHybridClientRouteOwner(prefetchHref, __basePath)
+          ? resolveLinkRouteOwner(prefetchHref, rewriteOwner)
           : null;
         if (hybridOwner === "pages" || hybridOwner === "document") {
           return;
         }
-        const rewrittenPrefetchHref = HAS_CLIENT_REWRITES
-          ? hybridRouteOwner!.resolveHybridClientRewriteHref(fullHref, __basePath)
-          : null;
+        const rewrittenPrefetchHref =
+          rewriteOwner?.resolveHybridClientRewriteHref(fullHref, __basePath) ?? null;
         const prefetchPolicyHref = rewrittenPrefetchHref ?? prefetchHref;
         const interceptionContext = getPrefetchInterceptionContext(fullHref);
         const mountedSlotsHeader = getMountedSlotsHeader();
@@ -1663,22 +1680,21 @@ const Link = forwardRef<HTMLAnchorElement, LinkProps>(function Link(
     // is no RSC stream to suspend on, so the soft-navigation bookkeeping
     // (`setPending`, `setLinkForCurrentNavigation`) would be a no-op at best
     // and a stale `useLinkStatus` indicator at worst.
-    const hybridOwnerModule =
-      HAS_PAGES_ROUTER && hasAppNavigationRuntime
-        ? (loadedHybridClientRouteOwnerModule ?? (await loadHybridClientRouteOwnerModule()))
-        : null;
-    const hybridOwner = hybridOwnerModule?.resolveHybridClientRouteOwner(navigateHref, __basePath);
-    if (
-      HAS_PAGES_ROUTER &&
-      hasAppNavigationRuntime &&
-      ["pages", "document"].includes(hybridOwner ?? "")
-    ) {
-      if (replace) {
-        window.location.replace(absoluteFullHref);
-      } else {
-        window.location.assign(absoluteFullHref);
+    if (HAS_PAGES_ROUTER && hasAppNavigationRuntime) {
+      const hybridOwner = resolveLinkRouteOwner(
+        navigateHref,
+        HAS_CLIENT_REWRITES
+          ? (loadedHybridClientRouteOwnerModule ?? (await loadHybridClientRouteOwnerModule()))
+          : null,
+      );
+      if (hybridOwner === "pages" || hybridOwner === "document") {
+        if (replace) {
+          window.location.replace(absoluteFullHref);
+        } else {
+          window.location.assign(absoluteFullHref);
+        }
+        return;
       }
-      return;
     }
 
     // App Router: delegate to navigateClientSide which handles scroll save,

@@ -87,12 +87,14 @@ class ClientBundle {
     return [...this.#chunks.values()].flatMap((chunk) => this.#vinextModules(chunk));
   }
 
-  /** The chunk a vinext module ends up in. */
-  chunkOf(module: string): Rolldown.OutputChunk {
+  /** The chunk a module ends up in. */
+  chunkOf(matches: string | RegExp): Rolldown.OutputChunk {
     const chunks = [...this.#chunks.values()].filter((chunk) =>
-      this.#vinextModules(chunk).some((entry) => entry.module === module),
+      typeof matches === "string"
+        ? this.#vinextModules(chunk).some(({ module }) => module === matches)
+        : chunk.moduleIds.some((id) => matches.test(id.split(path.sep).join("/"))),
     );
-    expect(chunks, `client chunks with ${module}`).toHaveLength(1);
+    expect(chunks, `client chunks with ${matches}`).toHaveLength(1);
     return chunks[0]!;
   }
 
@@ -112,6 +114,11 @@ class ClientBundle {
     return this.#withStaticImports(entries).flatMap((chunk) =>
       this.#vinextModules(chunk).map(({ module }) => module),
     );
+  }
+
+  /** The vinext modules that load when this chunk's own import() calls run. */
+  loadedOnDemandBy(chunk: Rolldown.OutputChunk): string[] {
+    return this.loadedWith(...chunk.dynamicImports.map((file) => this.#chunks.get(file)!));
   }
 }
 
@@ -180,6 +187,9 @@ const SERVER_ONLY_MODULES = [
   "utils/middleware-request-headers",
 ];
 
+/** Resolves which router owns a URL after config rewrites. */
+const REWRITE_AWARE_OWNER = "shims/internal/hybrid-client-route-owner";
+
 const CONFIG_RULES: NextConfig = {
   redirects: async () => [{ source: "/old", destination: "/about", permanent: false }],
   rewrites: async () => ({
@@ -190,9 +200,9 @@ const CONFIG_RULES: NextConfig = {
 };
 
 describe.each([
-  { name: "without config rewrites", nextConfig: {} },
-  { name: "with config rewrites and redirects", nextConfig: CONFIG_RULES },
-])("client bundle of an App and Pages Router app $name", ({ nextConfig }) => {
+  { name: "without config rewrites", nextConfig: {}, hasRewrites: false },
+  { name: "with config rewrites and redirects", nextConfig: CONFIG_RULES, hasRewrites: true },
+])("client bundle of an App and Pages Router app $name", ({ nextConfig, hasRewrites }) => {
   let root = "";
   let bundle: ClientBundle;
 
@@ -206,6 +216,8 @@ describe.each([
   });
 
   const appEntry = () => bundle.chunkOf("server/app-browser-entry");
+  const pagesEntry = () => bundle.chunkOf(/virtual:vinext-client-entry$/);
+  const page = (name: string) => bundle.chunkOf(new RegExp(`/pages/${name}\\.tsx$`));
 
   it("has no server-only code in any client chunk", () => {
     const modules = bundle.all();
@@ -229,5 +241,26 @@ describe.each([
     expect(link.dynamicImports).toContain(
       bundle.chunkOf("shims/internal/link-app-runtime").fileName,
     );
+  });
+
+  it("loads the config matchers only for config rewrites, and never with a page", () => {
+    const initial = [
+      ...bundle.loadedWith(appEntry(), bundle.chunkOf("shims/link")),
+      ...bundle.loadedWith(pagesEntry(), page("legacy")),
+    ];
+    expect(initial).not.toContain("config/config-matchers");
+    expect(initial).not.toContain(REWRITE_AWARE_OWNER);
+
+    // Link prefetches and App Router navigation, so nearly every first visit.
+    for (const module of ["shims/link", "shims/app-router-navigation"]) {
+      const onDemand = bundle.loadedOnDemandBy(bundle.chunkOf(module));
+      expect(onDemand.includes(REWRITE_AWARE_OWNER), module).toBe(hasRewrites);
+      expect(onDemand.includes("config/config-matchers"), module).toBe(hasRewrites);
+    }
+    if (hasRewrites) {
+      const owner = bundle.loadedWith(bundle.chunkOf(REWRITE_AWARE_OWNER));
+      expect(owner).toContain("config/config-matchers");
+      expect(owner).not.toContain("shims/router");
+    }
   });
 });
