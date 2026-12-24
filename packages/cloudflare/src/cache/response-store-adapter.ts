@@ -38,8 +38,8 @@ export type ResponseStoreAdapterOptions = {
 /**
  * The cold-start experiment, selected when the Vite config is evaluated:
  * `VINEXT_EXPERIMENT_EAGER=a` evaluates the request stage when the isolate
- * starts, `b` the response stage too. Unset, every stage stays behind
- * `import()`.
+ * starts, `b` the response stage too. Both also load what a render needs while
+ * its page lookup waits. Unset, every stage stays behind `import()`.
  */
 function readEagerStages(): "request" | "all" | undefined {
   const variant = process.env.VINEXT_EXPERIMENT_EAGER;

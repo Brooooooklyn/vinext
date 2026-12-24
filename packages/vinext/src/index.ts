@@ -94,7 +94,10 @@ import {
   rootBoundaryRouteFiles,
 } from "./entries/app-rsc-manifest.js";
 import { generateSsrEntry } from "./entries/app-ssr-entry.js";
-import { generateMultiStageWorkerEntry } from "./entries/multi-stage-worker-entry.js";
+import {
+  generateMultiStageWorkerEntry,
+  generateResponseStageEntry,
+} from "./entries/multi-stage-worker-entry.js";
 import { resolveRuntimeEntryModule } from "./entries/runtime-entry-module.js";
 import {
   VIRTUAL_USE_CACHE_MEMORY_SIZE,
@@ -6575,8 +6578,11 @@ export default function vinext(options: VinextOptions = {}): PluginOption[] {
             return `export { handleRequestStage } from ${JSON.stringify(entry)};\n`;
           }
           if (id === RESOLVED_RESPONSE_STAGE) {
-            const entry = hasAppDir ? APP_RESPONSE_STAGE_ENTRY : PAGES_RESPONSE_STAGE_ENTRY;
-            return `export * from ${JSON.stringify(entry)};\n`;
+            return generateResponseStageEntry({
+              eagerStages: selectedMultiStageOutput?.eagerStages,
+              entry: hasAppDir ? APP_RESPONSE_STAGE_ENTRY : PAGES_RESPONSE_STAGE_ENTRY,
+              hasAppDir,
+            });
           }
           // Pages Router virtual modules
           if (id === RESOLVED_SERVER_ENTRY) {
@@ -9801,6 +9807,13 @@ export const loadServerActionClient = ${
         // ordinary requests, so defer this one value to the request-scoped
         // server-global accessor instead of baking one phase into the bundle.
         serverDefines["process.env.NEXT_PHASE"] = "globalThis.__VINEXT_NEXT_PHASE";
+
+        // Lets the bundler drop an adapter's eager-stage code when it is off.
+        if (selectedMultiStageOutput) {
+          serverDefines["process.env.__VINEXT_EAGER_STAGES"] = JSON.stringify(
+            selectedMultiStageOutput.eagerStages ?? "",
+          );
+        }
 
         // Per-build values. Builds point each define at the fixed-name leaf
         // module `vinext:build-values-module` emits; dev inlines them.

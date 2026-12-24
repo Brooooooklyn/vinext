@@ -18,3 +18,24 @@ export function generateMultiStageWorkerEntry({
     "",
   ].join("\n");
 }
+
+/**
+ * Generate the response stage module. With eager stages it also exports a
+ * loader for the App Router's SSR bundle, which `import()` alone reaches: the
+ * bundle belongs to another Vite environment.
+ */
+export function generateResponseStageEntry({
+  eagerStages,
+  entry,
+  hasAppDir,
+}: Pick<VinextMultiStageOutput, "eagerStages" | "entry"> & { hasAppDir: boolean }): string {
+  return [
+    `export * from ${JSON.stringify(entry)};`,
+    ...(eagerStages && hasAppDir
+      ? [
+          'export function preloadRenderer() { return import.meta.viteRsc.loadModule("ssr", "index"); }',
+        ]
+      : []),
+    "",
+  ].join("\n");
+}

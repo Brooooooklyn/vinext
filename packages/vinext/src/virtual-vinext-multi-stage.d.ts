@@ -7,4 +7,7 @@ declare module "virtual:vinext-response-stage" {
   export const invokeCacheFunction:
     | import("./server/multi-stage.js").VinextResponseStageModule["invokeCacheFunction"]
     | undefined;
+  export const preloadRenderer:
+    | import("./server/multi-stage.js").VinextResponseStageModule["preloadRenderer"]
+    | undefined;
 }
