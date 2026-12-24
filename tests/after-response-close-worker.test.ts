@@ -1,11 +1,11 @@
 /**
  * Metadata file convention responses (robots(), sitemap(), manifest(),
- * static icons) serialize their body to a string or byte array, App pages
- * read from the cache are stored whole, and `NextResponse.json()` builds its
- * body whole. With no producer left, they are marked (`markFullyBufferedBody`)
- * and `closeAfterResponseWithBody()` skips the close-tracking wrap when no
- * `after()` work is pending — letting the runtime send an accurate
- * `Content-Length` instead of chunked transfer encoding.
+ * static icons) serialize their body to a string or byte array, App pages and
+ * Route Handlers read from the cache are stored whole, and `NextResponse.json()`
+ * builds its body whole. With no producer left, they are marked
+ * (`markFullyBufferedBody`) and `closeAfterResponseWithBody()` skips the
+ * close-tracking wrap when no `after()` work is pending — letting the runtime
+ * send an accurate `Content-Length` instead of chunked transfer encoding.
  * A Route Handler's plain `Response` is not marked, since it may be
  * `new Response(stream)` still producing, and keeps close tracking.
  *

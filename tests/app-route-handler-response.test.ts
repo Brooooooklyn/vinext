@@ -413,6 +413,28 @@ describe("app route handler response helpers", () => {
     await expect(buffered.text()).resolves.toBe("body");
   });
 
+  it("marks a stored route body as fully buffered, and builds each replay its own", async () => {
+    const options = { cacheState: "HIT", isHead: false, revalidateSeconds: 60 } as const;
+    const value = buildCachedRouteValue("stored");
+    const first = buildRouteHandlerCachedResponse(value, options);
+    const second = buildRouteHandlerCachedResponse(value, options);
+
+    expect(isFullyBufferedBody(first)).toBe(true);
+    expect(first.body).not.toBe(second.body);
+    await first.body?.cancel();
+    await expect(second.text()).resolves.toBe("stored");
+
+    // Neither starts a response.
+    for (const response of [
+      buildRouteHandlerCachedResponse(value, { ...options, isHead: true }),
+      buildRouteHandlerCachedResponse({ ...value, status: 204 }, options),
+      buildRouteHandlerCachedResponse({ ...value, status: 304 }, options),
+      buildRouteHandlerCachedResponse(buildCachedRouteValue(""), options),
+    ]) {
+      expect(isFullyBufferedBody(response)).toBe(false);
+    }
+  });
+
   it("cancels the GET body it drops for an auto-implemented HEAD", () => {
     // Auto-HEAD runs GET, so the handler's stream producer has already
     // started. Dropping the body without cancelling it leaves the producer

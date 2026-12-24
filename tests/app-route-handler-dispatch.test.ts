@@ -684,6 +684,31 @@ describe("app route handler dispatch", () => {
       }
     });
 
+    it("is stored by ISR and replayed fully buffered", async () => {
+      let stored: CachedRouteValue | undefined;
+      const GET = vi.fn(() => NextResponse.json({ ok: true }));
+      const isrGet = vi.fn(async () => (stored ? buildISRCacheEntry(stored) : null));
+      const overrides: Partial<Options> = {
+        isrGet,
+        isrSet: async (_key, value) => {
+          stored = value;
+        },
+      };
+
+      const miss = await dispatchBody({ revalidate: 60, GET }, overrides);
+      expect(miss.headers.get("x-vinext-cache")).toBe("MISS");
+      await expect(miss.text()).resolves.toBe('{"ok":true}');
+      await expect.poll(() => stored).toBeDefined();
+      expect(new TextDecoder().decode(stored?.body)).toBe('{"ok":true}');
+
+      const hit = await dispatchBody({ revalidate: 60, GET }, overrides);
+      expect(hit.headers.get("x-vinext-cache")).toBe("HIT");
+      expect(hit.headers.get("content-type")).toBe("application/json");
+      expect(isFullyBufferedBody(hit)).toBe(true);
+      await expect(hit.text()).resolves.toBe('{"ok":true}');
+      expect(GET).toHaveBeenCalledTimes(1);
+    });
+
     it("is not sent, and starts no response, for a HEAD request", async () => {
       const trace = vi.spyOn(frameworkTracer, "trace");
       try {
