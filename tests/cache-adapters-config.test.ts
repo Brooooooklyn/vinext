@@ -11,7 +11,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { describe, it, expect, expectTypeOf } from "vite-plus/test";
+import { afterEach, describe, it, expect, expectTypeOf, vi } from "vite-plus/test";
 import {
   findVinextCacheConfigInPlugins,
   generateCdnCacheAdapterModule,
@@ -508,6 +508,8 @@ describe("workersCacheCdnAdapter builder + factory", () => {
 });
 
 describe("responseStoreAdapter builder", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
   it("declares single-upload, after-render warmup capabilities", () => {
     const descriptor = responseStoreAdapter();
     expect(descriptor.cdn.capabilities).toEqual({
@@ -534,6 +536,17 @@ describe("responseStoreAdapter builder", () => {
     ).toBe(
       `export default {};\nexport { CacheMetadata, ResponseStoreBinding, ResponseStoreRevalidator } from ${JSON.stringify(descriptor.cdn.output.entry)};\n`,
     );
+  });
+
+  it("selects the eager stages of the cold-start experiment from the environment", () => {
+    vi.stubEnv("VINEXT_EXPERIMENT_EAGER", undefined);
+    expect(responseStoreAdapter().cdn.output).not.toHaveProperty("eagerStages");
+    vi.stubEnv("VINEXT_EXPERIMENT_EAGER", "a");
+    expect(responseStoreAdapter().cdn.output.eagerStages).toBe("request");
+    vi.stubEnv("VINEXT_EXPERIMENT_EAGER", "b");
+    expect(responseStoreAdapter().cdn.output.eagerStages).toBe("all");
+    vi.stubEnv("VINEXT_EXPERIMENT_EAGER", "c");
+    expect(() => responseStoreAdapter()).toThrow('VINEXT_EXPERIMENT_EAGER must be "a" or "b"');
   });
 
   it("opts into metadata sharding explicitly", () => {
