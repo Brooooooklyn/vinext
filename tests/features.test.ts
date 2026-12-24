@@ -3918,11 +3918,12 @@ describe("createAppPageRouteBodyMetadata (body-placement canonical)", () => {
     expect(html).not.toContain("/icons");
   });
 
-  it("body placement: includes icon cleanup reconciliation without streamed icons", () => {
+  it("body placement: leaves the icon script out without streamed icons", () => {
     const node = createAppPageRouteBodyMetadata({ title: "Streamed title" }, "/metadata", "body");
     const html = renderToStaticMarkup(node as React.ReactElement);
 
-    expect(html).toContain("document.querySelectorAll('body link");
+    expect(html).toContain("<title>Streamed title</title>");
+    expect(html).not.toContain("<script");
   });
 
   it("body placement: applies the request nonce to the parser-time icon script", () => {

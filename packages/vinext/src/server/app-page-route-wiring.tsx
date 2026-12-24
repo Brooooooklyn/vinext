@@ -950,7 +950,13 @@ export function createAppPageRouteBodyMetadata(
   }
   // The tags are sent as elements and serialized where they render, so the
   // inline Flight payload doesn't repeat their markup.
-  return <StreamedMetadata tags={tags} metadataKey={metadataKey} scriptNonce={scriptNonce} />;
+  return (
+    <StreamedMetadata
+      tags={tags}
+      metadataKey={metadataKey}
+      {...(scriptNonce ? { scriptNonce } : {})}
+    />
+  );
 }
 
 async function AppPageStreamingMetadata(props: {
