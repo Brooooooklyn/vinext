@@ -1,0 +1,62 @@
+[
+  {
+    "scenario": "rsc-nav",
+    "method": "GET",
+    "path": "/category/shoes?page=2&sort=price&_rsc=SJ0ABXzmYpTA5Ah1",
+    "headers": {
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate, br, zstd",
+      "referer": "http://127.0.0.1:8600/",
+      "sec-fetch-dest": "empty",
+      "sec-fetch-mode": "cors",
+      "sec-fetch-site": "same-origin",
+      "user-agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.8154.112 Safari/537.36",
+      "next-router-state-tree": "%5B%22%22%2C%7B%22children%22%3A%5B%22category%22%2C%7B%22children%22%3A%5B%5B%22slug%22%2C%22shoes%22%2C%22d%22%2Cnull%5D%2C%7B%22children%22%3A%5B%22__PAGE__%22%2C%7B%7D%2Cnull%2Cnull%2C0%5D%7D%2Cnull%2Cnull%2C0%5D%7D%2Cnull%2C%22refetch%22%2C0%5D%7D%2Cnull%2Cnull%2C16%5D",
+      "next-url": "/",
+      "rsc": "1",
+      "sec-ch-ua": "\"HeadlessChrome\";v=\"159\", \"Not/A)Brand\";v=\"8\", \"Chromium\";v=\"159\"",
+      "sec-ch-ua-mobile": "?0",
+      "sec-ch-ua-platform": "\"Linux\""
+    }
+  },
+  {
+    "scenario": "server-action",
+    "method": "POST",
+    "path": "/category/shoes?page=2&sort=price",
+    "headers": {
+      "accept": "text/x-component",
+      "accept-encoding": "gzip, deflate, br, zstd",
+      "content-type": "text/plain;charset=UTF-8",
+      "origin": "http://127.0.0.1:8600",
+      "referer": "http://127.0.0.1:8600/category/shoes?page=2&sort=price",
+      "sec-fetch-dest": "empty",
+      "sec-fetch-mode": "cors",
+      "sec-fetch-site": "same-origin",
+      "user-agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.8154.112 Safari/537.36",
+      "next-action": "4059b81f1011156a312f59de89016011a78e917997",
+      "next-router-state-tree": "%5B%22%22%2C%7B%22children%22%3A%5B%22category%22%2C%7B%22children%22%3A%5B%5B%22slug%22%2C%22shoes%22%2C%22d%22%2Cnull%5D%2C%7B%22children%22%3A%5B%22__PAGE__%22%2C%7B%7D%2Cnull%2Cnull%2C0%5D%7D%2Cnull%2Cnull%2C0%5D%7D%2Cnull%2Cnull%2C0%5D%7D%2Cnull%2Cnull%2C16%5D",
+      "sec-ch-ua": "\"HeadlessChrome\";v=\"159\", \"Not/A)Brand\";v=\"8\", \"Chromium\";v=\"159\"",
+      "sec-ch-ua-mobile": "?0",
+      "sec-ch-ua-platform": "\"Linux\""
+    },
+    "body": "W3sic2t1IjoiU0hPLTAwMjQ5IiwicXVhbnRpdHkiOjF9XQ=="
+  },
+  {
+    "scenario": "static-js",
+    "method": "GET",
+    "path": "/_next/static/chunks/34iadwiy_k_kf.js",
+    "headers": {
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate, br, zstd",
+      "referer": "http://127.0.0.1:8600/legacy/products/42",
+      "sec-fetch-dest": "script",
+      "sec-fetch-mode": "no-cors",
+      "sec-fetch-site": "same-origin",
+      "user-agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.8154.112 Safari/537.36",
+      "sec-ch-ua": "\"HeadlessChrome\";v=\"159\", \"Not/A)Brand\";v=\"8\", \"Chromium\";v=\"159\"",
+      "sec-ch-ua-mobile": "?0",
+      "sec-ch-ua-platform": "\"Linux\""
+    },
+    "bytes": 44718
+  }
+]
