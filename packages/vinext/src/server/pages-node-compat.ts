@@ -10,6 +10,7 @@ import {
   type PagesBodyDecoder,
 } from "./pages-media-type.js";
 import { fromFetchRequestMethod } from "./fetch-forbidden-method.js";
+import { markFullyBufferedBody } from "./fully-buffered-response.js";
 import { performOnDemandRevalidate, type RevalidateOptions } from "./pages-revalidate.js";
 import { getRequestExecutionContext } from "vinext/shims/request-context";
 import {
@@ -488,6 +489,33 @@ class PagesResponseStream extends Writable {
     return this as PagesReqResResponse;
   }
 
+  /**
+   * `res.json()`, `res.send()` and most handlers write the whole body with a
+   * single `end(data)`. Answer with that data itself, which the runtime sends
+   * whole, instead of a stream that JavaScript has to feed and read.
+   */
+  override end(callback?: () => void): this;
+  override end(chunk: unknown, callback?: () => void): this;
+  override end(chunk: unknown, encoding: BufferEncoding, callback?: () => void): this;
+  override end(
+    chunk?: unknown,
+    encoding?: BufferEncoding | (() => void),
+    callback?: () => void,
+  ): this {
+    const isUtf8 = typeof encoding !== "string" || /^utf-?8$/i.test(encoding);
+    const isUntouched =
+      !this.resolved && !this.writableEnded && !this.destroyed && this.writableLength === 0;
+    let wholeBody: string | Uint8Array<ArrayBuffer> | undefined;
+    if (isUntouched && typeof chunk === "string" && isUtf8) wholeBody = chunk;
+    // A copy, since the handler can reuse its Buffer, and Node's fetch doesn't
+    // read shared memory as bytes.
+    else if (isUntouched && chunk instanceof Uint8Array) wholeBody = new Uint8Array(chunk);
+    if (!wholeBody?.length) return super.end(chunk, encoding as BufferEncoding, callback);
+
+    this.resolveOnce(wholeBody);
+    return super.end(typeof encoding === "function" ? encoding : callback);
+  }
+
   override _write(
     chunk: Uint8Array | string,
     encoding: BufferEncoding,
@@ -594,7 +622,7 @@ class PagesResponseStream extends Writable {
     callback?.(error);
   }
 
-  private resolveOnce(): void {
+  private resolveOnce(wholeBody?: string | Uint8Array<ArrayBuffer>): void {
     if (this.resolved) {
       return;
     }
@@ -620,6 +648,16 @@ class PagesResponseStream extends Writable {
       headers.delete("content-type");
       headers.delete("transfer-encoding");
       this.resolveResponse(new Response(null, { status: this.resStatusCode, headers }));
+      return;
+    }
+
+    if (wholeBody !== undefined) {
+      headers.set("content-length", String(Buffer.byteLength(wholeBody)));
+      headers.delete("transfer-encoding");
+      const response = new Response(wholeBody, { status: this.resStatusCode, headers });
+      // Fetch gives a string a type that the handler didn't set.
+      if (!headers.has("content-type")) response.headers.delete("content-type");
+      this.resolveResponse(markFullyBufferedBody(response));
       return;
     }
 

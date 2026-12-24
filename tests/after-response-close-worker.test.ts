@@ -1,11 +1,12 @@
 /**
  * Metadata file convention responses (robots(), sitemap(), manifest(),
  * static icons) serialize their body to a string or byte array, App pages and
- * Route Handlers read from the cache are stored whole, and `NextResponse.json()`
- * builds its body whole. With no producer left, they are marked
- * (`markFullyBufferedBody`) and `closeAfterResponseWithBody()` skips the
- * close-tracking wrap when no `after()` work is pending — letting the runtime
- * send an accurate `Content-Length` instead of chunked transfer encoding.
+ * Route Handlers read from the cache are stored whole, and so are the bodies
+ * of `NextResponse.json()` and a Pages API route's `res.json()`. With no
+ * producer left, they are marked (`markFullyBufferedBody`) and
+ * `closeAfterResponseWithBody()` skips the close-tracking wrap when no
+ * `after()` work is pending — letting the runtime send an accurate
+ * `Content-Length` instead of chunked transfer encoding.
  * A Route Handler's plain `Response` is not marked, since it may be
  * `new Response(stream)` still producing, and keeps close tracking.
  *
@@ -235,6 +236,7 @@ export const config = { matcher: ["/robots.txt"] };
   it.each([
     ["a Route Handler's NextResponse.json()", "/nextjs-compat/api/json-response"],
     ["a Route Handler that sets cookies", "/api/set-cookie"],
+    ["a Pages API route's res.json()", "/api/pages-method"],
   ])("preserves Content-Length on %s", async (_name, pathname) => {
     const res = await fetch(`${baseUrl}${pathname}`, {
       headers: { "accept-encoding": "identity" },
