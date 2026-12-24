@@ -73,7 +73,7 @@ export function handleRequestStage(
     const url = new URL(request.url);
     return traceFrameworkRequest({
       callback: () =>
-        handleRequest(request, env, ctx, dispatchResponseStage, ctx?.assets).then((response) =>
+        handleRequest(request, env, ctx, dispatchResponseStage, ctx?.assets, url).then((response) =>
           applyCdnResponseIdentityHeaders(response, originalRequest),
         ),
       getStatus: (response) => response?.status,
@@ -92,6 +92,7 @@ async function handleRequest(
   platformCtx: ExecutionContextLike | undefined,
   dispatchResponseStage: DispatchAppWorkerResponseStage,
   assets: VinextAssetFetcher | undefined,
+  url = new URL(request.url),
 ): Promise<Response> {
   let ctx = platformCtx?.trustedRevalidateOrigin
     ? platformCtx
@@ -141,6 +142,7 @@ async function handleRequest(
       const probeUrl = new URL(request.url);
       probeUrl.searchParams.delete(VINEXT_CACHEABILITY_PROBE_QUERY_PARAM);
       request = cloneRequestWithUrl(request, probeUrl.href);
+      url = probeUrl;
     }
   }
 
@@ -149,7 +151,6 @@ async function handleRequest(
     if (cdnValidationResponse) return cdnValidationResponse;
   }
 
-  const url = new URL(request.url);
   const protocolRelativeGuard = guardProtocolRelativeUrl(url.pathname, url.search);
   if (protocolRelativeGuard) return protocolRelativeGuard;
   try {
