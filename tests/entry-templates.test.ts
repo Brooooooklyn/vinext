@@ -2444,6 +2444,122 @@ describe("App Router entry templates", () => {
     }
   });
 
+  it("marks the App pages vinext never stores for the request stage", async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "vinext-never-stored-"));
+    const write = (name: string, source: string) => {
+      const filePath = path.join(tmpDir, name);
+      fs.writeFileSync(filePath, source);
+      return filePath;
+    };
+    const pageSource = "export default function Page() { return null; }";
+    const page = write("page.tsx", pageSource);
+    const pageWith = (name: string, config: string) => write(name, `${config}\n${pageSource}`);
+    const layoutWith = (name: string, config: string) =>
+      write(name, `${config}\nexport default function Layout({ children }) { return children; }`);
+    const pageRoute = (pattern: string, overrides: Partial<AppRoute> = {}): AppRoute => ({
+      ...minimalAppRoutes[0],
+      pattern,
+      patternParts: pattern.split("/").filter(Boolean),
+      pagePath: page,
+      layouts: [],
+      ...overrides,
+    });
+    const slugRoute = (pattern: string, overrides: Partial<AppRoute> = {}): AppRoute =>
+      pageRoute(`${pattern}/:slug`, {
+        isDynamic: true,
+        params: ["slug"],
+        routeSegments: [pattern.slice(1), "[slug]"],
+        ...overrides,
+      });
+    const pageConfig = (pattern: string, config: string) =>
+      pageWith(`${pattern.slice(1)}-page.tsx`, config);
+    const routes: AppRoute[] = [
+      // Next.js renders these per request whatever their render reads.
+      slugRoute("/slug"),
+      slugRoute("/slug-client", { pagePath: pageConfig("/slug-client", '"use client";') }),
+      slugRoute("/slug-isr", {
+        pagePath: pageConfig("/slug-isr", "export const revalidate = 60;"),
+      }),
+      pageRoute("/zero", { pagePath: pageConfig("/zero", "export const revalidate = 0;") }),
+      pageRoute("/zero-layout", {
+        layouts: [layoutWith("zero-layout.tsx", "export const revalidate = 0;")],
+        layoutTreePositions: [0],
+      }),
+      pageRoute("/edge", { pagePath: pageConfig("/edge", 'export const runtime = "edge";') }),
+      // A static route may still turn dynamic, which only its render tells.
+      pageRoute("/static"),
+      slugRoute("/slug-listed", {
+        pagePath: pageConfig(
+          "/slug-listed",
+          "export function generateStaticParams() { return []; }",
+        ),
+      }),
+      slugRoute("/slug-force-static", {
+        pagePath: pageConfig("/slug-force-static", 'export const dynamic = "force-static";'),
+      }),
+      // Its generators can still give every row every param.
+      slugRoute("/slug-closed", {
+        pagePath: pageConfig("/slug-closed", "export const dynamicParams = false;"),
+      }),
+      // The built module may hold config these sources don't show.
+      slugRoute("/slug-export-all", {
+        pagePath: pageConfig("/slug-export-all", 'export * from "./config";'),
+      }),
+      slugRoute("/slug-imported", {
+        pagePath: pageConfig(
+          "/slug-imported",
+          'import { mode } from "./config"; export const dynamic = mode;',
+        ),
+      }),
+      slugRoute("/slug-destructured", {
+        pagePath: pageConfig(
+          "/slug-destructured",
+          'import { config } from "./config"; export const { generateStaticParams } = config;',
+        ),
+      }),
+      slugRoute("/slug-mdx", { pagePath: write("slug-mdx-page.mdx", "# Page\n") }),
+      slugRoute("/slug-missing", { pagePath: path.join(tmpDir, "missing-page.tsx") }),
+      // The config of a client module has no effect, as in Next.js.
+      pageRoute("/client-zero", {
+        pagePath: pageConfig("/client-zero", '"use client";\nexport const revalidate = 0;'),
+      }),
+      // A Route Handler's response can declare a policy that stores it.
+      slugRoute("/handler", {
+        pagePath: null,
+        routePath: write("handler-route.ts", "export function GET() { return new Response(); }"),
+      }),
+    ];
+    const neverStored = (config: Parameters<typeof generateAppRequestRscEntry>[7]) => {
+      const code = generateAppRequestRscEntry(tmpDir, routes, null, [], null, "", false, config);
+      const metadata = JSON.parse(code.match(/^const __routes = (.+);$/m)![1]) as Array<{
+        neverStored: boolean;
+        pattern: string;
+      }>;
+      return metadata.filter((route) => route.neverStored).map((route) => route.pattern);
+    };
+
+    try {
+      const pages = [
+        "/slug/:slug",
+        "/slug-client/:slug",
+        "/slug-isr/:slug",
+        "/zero",
+        "/zero-layout",
+        "/edge",
+      ];
+      expect(neverStored({})).toEqual(pages);
+      // The MDX reader shows the page has no config.
+      expect(neverStored({ readMdxEsm: await loadMdxEsmReader(process.cwd()) })).toEqual([
+        ...pages,
+        "/slug-mdx/:slug",
+      ]);
+      // A cacheComponents build can store any route's shell.
+      expect(neverStored({ cacheComponents: true })).toEqual([]);
+    } finally {
+      fs.rmSync(tmpDir, { force: true, recursive: true });
+    }
+  });
+
   it("serializes a slot's pattern params for the request stage's useParams()", () => {
     const code = generateAppRequestRscEntry("/tmp/test/app", [
       {

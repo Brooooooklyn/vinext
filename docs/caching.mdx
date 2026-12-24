@@ -36,6 +36,8 @@ export const dynamic = "force-dynamic";
 
 This matches Next.js behavior and lets vinext identify the route at build time, before a configured Response Store or Workers Cache lookup. Use it for an unconditional opt-out instead of relying on request APIs such as `cookies()` or `headers()` to make the route dynamic during rendering. A matching public cache policy from `next.config` still takes precedence when one is deliberately configured.
 
+vinext also skips the lookup for a page whose segment config already rules out static generation: `revalidate = 0`, or a dynamic segment without `generateStaticParams`.
+
 For Pages Router, use `getServerSideProps()` for per-request rendering. Its responses are not shared by default; avoid setting a public cache policy if the response must remain request-specific. Pages Router does not use the App Router's `dynamic` route segment export.
 
 ## Options

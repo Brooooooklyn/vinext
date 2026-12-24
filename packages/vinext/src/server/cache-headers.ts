@@ -47,6 +47,28 @@ export function withRequestStageBypassCacheState(response: Response): Response {
   return applyCdnResponseBuildIdentityHeaders(labelled);
 }
 
+/**
+ * Label the response of a dispatch that core sent past the shared cache because
+ * its route is never stored. No cache reports a status for it, and deploy
+ * warming takes a private response without one for a failed fill. A status the
+ * adapter reported stays.
+ */
+export function withDispatchBypassCacheState(response: Response): Response {
+  if (isWebSocketUpgradeResponse(response) || response.headers.has(VINEXT_CACHE_HEADER)) {
+    return response;
+  }
+  let labelled = response;
+  try {
+    labelled.headers.set(VINEXT_CACHE_HEADER, "BYPASS");
+  } catch {
+    // A transport can return immutable headers, as above.
+    labelled = new Response(response.body, response as ResponseInit);
+    labelled.headers.set(VINEXT_CACHE_HEADER, "BYPASS");
+  }
+  labelled.headers.set(NEXTJS_CACHE_HEADER, "BYPASS");
+  return labelled;
+}
+
 function labelRequestStageBypass(headers: Headers): void {
   headers.set(VINEXT_CACHE_HEADER, "BYPASS");
   headers.delete("CF-Cache-Status");

@@ -118,7 +118,7 @@ import {
   markStreamedActionRedirectResponse,
 } from "./app-rsc-response-finalizer.js";
 import type { RouteHandlerRuntime } from "./config-headers.js";
-import { withRequestStageBypassCacheState } from "./cache-headers.js";
+import { withDispatchBypassCacheState, withRequestStageBypassCacheState } from "./cache-headers.js";
 import { normalizeRscRequest } from "./app-rsc-request-normalization.js";
 import { isAppRouteHandlerRoute } from "./app-rsc-route-matching.js";
 import {
@@ -413,6 +413,8 @@ export type AppRscHandlerRoute = {
   isDynamic: boolean;
   layouts?: readonly unknown[];
   layoutTreePositions?: readonly number[];
+  /** The build found that vinext never stores this App page, whatever its render does. */
+  neverStored?: boolean;
   params?: readonly string[];
   page?: unknown;
   pattern: string;
@@ -426,6 +428,13 @@ export type AppRscHandlerRoute = {
     >
   > | null;
 };
+
+type TransportedAppWorkerResponseStage = (
+  request: Request,
+  props: AppWorkerResponseStageProps,
+  /** The matched route's `neverStored`, for the tree this request renders. */
+  neverStored?: boolean,
+) => Promise<Response>;
 
 type PagesRouteMatchResult =
   | { route: { isDynamic: boolean; pattern: string } }
@@ -1676,9 +1685,9 @@ async function handleAppRscRequest<TRoute extends AppRscHandlerRoute>(
   const isOnDemandRevalidate = isOnDemandRevalidateRequest(
     request.headers.get(PRERENDER_REVALIDATE_HEADER),
   );
-  const transportedResponseStage: RenderAppWorkerResponseStageLocally | undefined =
+  const transportedResponseStage: TransportedAppWorkerResponseStage | undefined =
     dispatchResponseStage
-      ? async (stageRequest, props) => {
+      ? async (stageRequest, props, neverStored) => {
           const responseStagePolicy = await loadResponseStagePolicy();
           const cache =
             responseStageProbeMode ||
@@ -1788,6 +1797,16 @@ async function handleAppRscRequest<TRoute extends AppRscHandlerRoute>(
               new URL(rscPath, dispatchRequest.url).toString(),
             );
           }
+          // A page that is never stored has no entry to look up, so the render
+          // a shared dispatch would do goes past the cache. A next.config
+          // public policy can store the page, and only a shared dispatch takes
+          // an outer provider policy off the response.
+          const hasNoStoredEntry =
+            cache === "shared" &&
+            responseStagePolicy === null &&
+            stageProps.kind === "app-page" &&
+            neverStored === true &&
+            !(await hasOuterProviderPolicy());
           // Shared dispatches are GET/HEAD only. Every host shares one entry,
           // as in Next.js. A next.config public policy is admitted whatever
           // the render read of the query, so a page keeps the query in its
@@ -1799,6 +1818,7 @@ async function handleAppRscRequest<TRoute extends AppRscHandlerRoute>(
           // A host-free identity keeps the query of every dispatch.
           const cacheIdentity =
             cache !== "shared" ||
+            hasNoStoredEntry ||
             stageProps.kind === "app-full-request" ||
             stageProps.kind === "hybrid-pages" ||
             !adapterUsesSharedCacheIdentity()
@@ -1816,11 +1836,11 @@ async function handleAppRscRequest<TRoute extends AppRscHandlerRoute>(
                         stageProps.matchKind !== "interception")
                     ? createSharedAppRouteCacheIdentity(dispatchRequest, stageProps)
                     : createSharedAppCacheIdentity(dispatchRequest, stageProps);
-          let response = await dispatchResponseStage(
-            dispatchRequest,
-            stageProps,
-            cacheIdentity ? { cache, cacheIdentity } : { cache },
-          );
+          let response = await dispatchResponseStage(dispatchRequest, stageProps, {
+            cache: hasNoStoredEntry ? "bypass" : cache,
+            ...(cacheIdentity ? { cacheIdentity } : {}),
+          });
+          if (hasNoStoredEntry) response = withDispatchBypassCacheState(response);
           if (stageRequest.method.toUpperCase() === "HEAD" && response.body) {
             await response.body.cancel();
             response = new Response(null, {
@@ -1921,6 +1941,12 @@ async function handleAppRscRequest<TRoute extends AppRscHandlerRoute>(
       mergeMiddlewareResponseHeaders(headers, middlewareContext.headers);
       return headers;
     })());
+  // `Cache-Tag` counts too: adapters take the tags off a shared response only.
+  const hasOuterProviderPolicy = async (): Promise<boolean> =>
+    [...(await loadPreHandlerResponseHeaders()).keys()].some(
+      (name) =>
+        name === "cache-tag" || (name !== "cache-control" && isCdnResponsePolicyHeader(name)),
+    );
   let outerResponsePolicyPromise: Promise<Headers> | undefined;
   const loadOuterResponsePolicy = () =>
     (outerResponsePolicyPromise ??= Promise.all([
@@ -3565,7 +3591,14 @@ async function handleAppRscRequest<TRoute extends AppRscHandlerRoute>(
       : cleanPathnameIsRequestPathname
         ? requestPathname || "/"
         : cleanPathname || "/";
-    const matchedResponseStage = transportedResponseStage ?? options.renderResponseStageLocally;
+    // An intercepted request renders the intercepting route's tree, whose own
+    // config decides whether it is stored.
+    const isMatchNeverStored =
+      route.neverStored === true && !isInterceptionMatch && interceptionSourceContext === null;
+    const matchedResponseStage: RenderAppWorkerResponseStageLocally | undefined =
+      transportedResponseStage
+        ? (stageRequest, props) => transportedResponseStage(stageRequest, props, isMatchNeverStored)
+        : options.renderResponseStageLocally;
     // The response stage rematches the route, skipping the routes that already
     // rejected the path, as matching here did.
     const responseStageExcludedRoutes =
