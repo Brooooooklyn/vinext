@@ -28,7 +28,11 @@ import {
   copyLinkHeaderProvenance,
   markEdgeRouteHandlerLinkHeaders,
 } from "./app-response-header-provenance.js";
-import { preserveFullyBufferedBodyMetadata } from "./fully-buffered-response.js";
+import {
+  isInMemoryBody,
+  markFullyBufferedBody,
+  preserveFullyBufferedBodyMetadata,
+} from "./fully-buffered-response.js";
 
 export type RouteHandlerMiddlewareContext = {
   headers: Headers | null;
@@ -204,10 +208,12 @@ export function buildRouteHandlerCachedResponse(
     cachedValue.status === 204 ||
     cachedValue.status === 205 ||
     cachedValue.status === 304;
-  return new Response(hasNoBody ? null : cachedValue.body, {
+  const body = hasNoBody ? null : cachedValue.body;
+  const response = new Response(body, {
     status: cachedValue.status,
     headers,
   });
+  return isInMemoryBody(body) ? markFullyBufferedBody(response) : response;
 }
 
 export function applyRouteHandlerRevalidateHeader(
