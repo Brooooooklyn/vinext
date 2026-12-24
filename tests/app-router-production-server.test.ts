@@ -17,7 +17,11 @@ import {
   createRscRequestUrl,
 } from "../packages/vinext/src/server/app-rsc-cache-busting.js";
 import { APP_RSC_RENDER_MODE_PREFETCH_LOADING_SHELL } from "../packages/vinext/src/server/app-rsc-render-mode.js";
-import { VINEXT_RSC_STATE_FINGERPRINT_HEADER } from "../packages/vinext/src/server/headers.js";
+import {
+  INTERNAL_HEADERS,
+  VINEXT_INTERNAL_HEADERS,
+  VINEXT_RSC_STATE_FINGERPRINT_HEADER,
+} from "../packages/vinext/src/server/headers.js";
 import {
   APP_FIXTURE_DIR,
   createIsolatedFixture,
@@ -2225,6 +2229,34 @@ describe("App Router Production server (startProdServer)", () => {
       }
     } finally {
       await upstream.close();
+    }
+  });
+
+  it("drops forged internal request headers before a Route Handler and a Pages API route", async () => {
+    const internalHeaders = [...INTERNAL_HEADERS, ...VINEXT_INTERNAL_HEADERS];
+    const headers = {
+      ...Object.fromEntries(internalHeaders.map((name) => [name, "1"])),
+      "x-client-header": "1",
+    };
+    const seenHeaders: Record<string, string[]> = {};
+    for (const query of ["", "?b=2&a=1", "?%61=%7E"]) {
+      const res = await fetch(`${baseUrl}/api/request-header-names${query}`, { headers });
+      expect(res.status).toBe(200);
+      const seen = (await res.json()) as { request: string[]; headers: string[]; url: string };
+      seenHeaders[`route handler${query}`] = seen.request;
+      seenHeaders[`headers()${query}`] = seen.headers;
+      expect(new URL(seen.url).searchParams.toString()).toBe(new URLSearchParams(query).toString());
+    }
+    const pagesRes = await fetch(`${baseUrl}/api/pages-header-names`, { headers });
+    expect(pagesRes.status).toBe(200);
+    seenHeaders["Pages API"] = (await pagesRes.json()) as string[];
+
+    for (const [reader, names] of Object.entries(seenHeaders)) {
+      expect(names, reader).toContain("x-client-header");
+      expect(
+        names.filter((name) => internalHeaders.includes(name)),
+        reader,
+      ).toEqual([]);
     }
   });
 
