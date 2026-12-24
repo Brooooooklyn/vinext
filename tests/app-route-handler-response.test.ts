@@ -17,6 +17,10 @@ import {
   encodeCloudflareCacheTag,
 } from "../packages/cloudflare/src/cache/cdn-adapter.runtime.js";
 import { hasPostConfigLinkHeaders } from "../packages/vinext/src/server/app-response-header-provenance.js";
+import {
+  isFullyBufferedBody,
+  markFullyBufferedBody,
+} from "../packages/vinext/src/server/fully-buffered-response.js";
 
 function buildCachedRouteValue(
   body: string,
@@ -367,6 +371,68 @@ describe("app route handler response helpers", () => {
     expect(result.statusText).toBe("Accepted");
     expect(result.headers.getSetCookie?.()).toEqual(["a=1; Path=/", "draft=1; Path=/"]);
     await expect(result.text()).resolves.toBe("");
+  });
+
+  it("keeps a body fully buffered through its rebuilds, with the same headers as a stream", async () => {
+    const rebuild = (response: Response) =>
+      applyRouteHandlerMiddlewareContext(
+        finalizeRouteHandlerResponse(response, {
+          pendingCookies: ["a=fallback; Path=/", "jar=1; Path=/"],
+          draftCookie: "draft=1; Path=/",
+          isHead: false,
+        }),
+        {
+          headers: new Headers([
+            ["x-middleware-added", "yes"],
+            ["set-cookie", "mw=1; Path=/"],
+          ]),
+          status: 203,
+        },
+      );
+    const init = {
+      headers: [
+        ["set-cookie", "b=2; Path=/"],
+        ["set-cookie", "a=1"],
+        ["content-type", "text/plain"],
+      ] as [string, string][],
+    };
+    const buffered = rebuild(markFullyBufferedBody(new Response("body", init)));
+    const streamed = rebuild(new Response(new Response("body").body, init));
+
+    expect(isFullyBufferedBody(buffered)).toBe(true);
+    expect(isFullyBufferedBody(streamed)).toBe(false);
+    expect(buffered.status).toBe(203);
+    expect(buffered.headers.getSetCookie()).toEqual([
+      "mw=1; Path=/",
+      "jar=1; Path=/",
+      "b=2; Path=/",
+      "a=1; Path=/",
+      "draft=1; Path=/",
+    ]);
+    expect([...buffered.headers]).toEqual([...streamed.headers]);
+    await expect(buffered.text()).resolves.toBe("body");
+  });
+
+  it("marks a stored route body as fully buffered, and builds each replay its own", async () => {
+    const options = { cacheState: "HIT", isHead: false, revalidateSeconds: 60 } as const;
+    const value = buildCachedRouteValue("stored");
+    const first = buildRouteHandlerCachedResponse(value, options);
+    const second = buildRouteHandlerCachedResponse(value, options);
+
+    expect(isFullyBufferedBody(first)).toBe(true);
+    expect(first.body).not.toBe(second.body);
+    await first.body?.cancel();
+    await expect(second.text()).resolves.toBe("stored");
+
+    // Neither starts a response.
+    for (const response of [
+      buildRouteHandlerCachedResponse(value, { ...options, isHead: true }),
+      buildRouteHandlerCachedResponse({ ...value, status: 204 }, options),
+      buildRouteHandlerCachedResponse({ ...value, status: 304 }, options),
+      buildRouteHandlerCachedResponse(buildCachedRouteValue(""), options),
+    ]) {
+      expect(isFullyBufferedBody(response)).toBe(false);
+    }
   });
 
   it("cancels the GET body it drops for an auto-implemented HEAD", () => {

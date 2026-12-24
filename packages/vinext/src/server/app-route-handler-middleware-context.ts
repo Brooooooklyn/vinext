@@ -1,3 +1,4 @@
+import { preserveFullyBufferedBodyMetadata } from "./fully-buffered-response.js";
 import {
   mergeMiddlewareResponseHeadersOntoResponse,
   resolveMiddlewareResponseStatus,
@@ -22,9 +23,12 @@ export function applyRouteHandlerMiddlewareContext(
   const responseHeaders = new Headers(response.headers);
   mergeMiddlewareResponseHeadersOntoResponse(responseHeaders, middlewareContext.headers, options);
 
-  return new Response(response.body, {
-    status: resolveMiddlewareResponseStatus(response, middlewareContext.status),
-    statusText: response.statusText,
-    headers: responseHeaders,
-  });
+  return preserveFullyBufferedBodyMetadata(
+    response,
+    new Response(response.body, {
+      status: resolveMiddlewareResponseStatus(response, middlewareContext.status),
+      statusText: response.statusText,
+      headers: responseHeaders,
+    }),
+  );
 }

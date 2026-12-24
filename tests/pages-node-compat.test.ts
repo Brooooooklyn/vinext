@@ -1,9 +1,11 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { once } from "node:events";
 import {
   createPagesApiReqRes,
   createPagesReqRes,
 } from "../packages/vinext/src/server/pages-node-compat.js";
+import { isFullyBufferedBody } from "../packages/vinext/src/server/fully-buffered-response.js";
+import type { PagesReqResResponse } from "../packages/vinext/src/server/pages-node-compat.js";
 import type { NextApiHandler, NextApiRequest, NextApiResponse, PreviewData } from "next";
 
 declare module "next" {
@@ -102,6 +104,199 @@ describe("Pages Node compat response", () => {
       expect((res as unknown as { bufferedChunks: Buffer[] }).bufferedChunks).toHaveLength(0);
     },
   );
+
+  describe("a body written with a single end()", () => {
+    async function answer(write: (res: PagesReqResResponse) => void): Promise<Response> {
+      const { res, responsePromise } = createPagesReqRes({
+        body: undefined,
+        query: {},
+        request: new Request("https://example.test/api/whole"),
+        url: "/api/whole",
+      });
+      write(res);
+      return responsePromise;
+    }
+
+    it.each<[string, (res: PagesReqResResponse) => void, string, string | null]>([
+      ["res.json()", (res) => res.json({ a: "é" }), '{"a":"é"}', "application/json; charset=utf-8"],
+      ["res.send() of a string", (res) => res.send("text"), "text", "text/plain"],
+      [
+        "res.send() of an object",
+        (res) => res.send({ a: 1 }),
+        '{"a":1}',
+        "application/json; charset=utf-8",
+      ],
+      [
+        "res.send() of a Buffer",
+        (res) => res.send(Buffer.from("bytes")),
+        "bytes",
+        "application/octet-stream",
+      ],
+      // Fetch would type a string body as text/plain. Node sets no type.
+      ["res.end() of a string", (res) => res.end("raw"), "raw", null],
+      ["res.end() of bytes", (res) => res.end(new Uint8Array([104, 105])), "hi", null],
+      ["res.end() with an encoding", (res) => res.end("é", "utf8"), "é", null],
+      ["res.end() of a lone surrogate", (res) => res.end("\ud800"), "\ufffd", null],
+    ])("answers %s with the data itself", async (_name, write, body, contentType) => {
+      const response = await answer((res) => {
+        res.setHeader("Set-Cookie", ["b=2; Path=/", "a=1; Path=/"]);
+        res.appendHeader("Set-Cookie", "c=3; Path=/");
+        res.setHeader("Transfer-Encoding", "chunked");
+        write(res);
+      });
+
+      expect(isFullyBufferedBody(response)).toBe(true);
+      expect(response.headers.get("content-type")).toBe(contentType);
+      expect(response.headers.get("content-length")).toBe(
+        String(new TextEncoder().encode(body).byteLength),
+      );
+      expect(response.headers.has("transfer-encoding")).toBe(false);
+      expect(response.headers.getSetCookie()).toEqual([
+        "b=2; Path=/",
+        "a=1; Path=/",
+        "c=3; Path=/",
+      ]);
+      await expect(response.text()).resolves.toBe(body);
+    });
+
+    it.each<[string, (res: PagesReqResResponse) => void, string]>([
+      [
+        "write() before end()",
+        (res) => {
+          res.write("one ");
+          res.end("two");
+        },
+        "one two",
+      ],
+      [
+        "a corked write() before end()",
+        (res) => {
+          res.cork();
+          res.write("one ");
+          res.end("two");
+        },
+        "one two",
+      ],
+      ["another encoding", (res) => res.end("aGk=", "base64"), "hi"],
+      ["an empty end()", (res) => res.end(), ""],
+      ["an empty string", (res) => res.end(""), ""],
+      ["redirect()", (res) => void res.redirect("/next"), "/next"],
+    ])("keeps the stream for %s", async (_name, write, body) => {
+      const response = await answer(write);
+      expect(isFullyBufferedBody(response)).toBe(false);
+      await expect(response.text()).resolves.toBe(body);
+    });
+
+    it("keeps the bytes of end() when the handler reuses its Buffer", async () => {
+      const buffer = Buffer.from("before");
+      const response = await answer((res) => {
+        res.send(buffer);
+        buffer.write("after!");
+      });
+      buffer.fill(0);
+      await expect(response.text()).resolves.toBe("before");
+    });
+
+    // Fetch takes a view of shared memory, such as a threaded WebAssembly
+    // module's, for an object to convert to text, or rejects it. Node 22's also
+    // rejects a resizable buffer.
+    it.each<[string, () => Uint8Array]>([
+      ["shared", () => new Uint8Array(new SharedArrayBuffer(16), 4, 8)],
+      [
+        "resizable",
+        () => new Uint8Array(Reflect.construct(ArrayBuffer, [16, { maxByteLength: 32 }]), 4, 8),
+      ],
+    ])("sends bytes in %s memory", async (_name, allocate) => {
+      const png = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0xff];
+      const bytes = allocate();
+      bytes.set(png);
+      const buffer = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+      for (const write of [
+        (res: PagesReqResResponse) => res.end(bytes),
+        (res: PagesReqResResponse) => res.send(buffer),
+      ]) {
+        const response = await answer(write);
+        expect(response.headers.get("content-length")).toBe("8");
+        expect([...new Uint8Array(await response.arrayBuffer())]).toEqual(png);
+      }
+    });
+
+    it.each<[string, (res: PagesReqResResponse, done: () => void) => void]>([
+      ["end(data, callback)", (res, done) => res.end("data", done)],
+      ["end(data, encoding, callback)", (res, done) => res.end("data", "utf-8", done)],
+      ["finish", (res, done) => void res.once("finish", done).end("data")],
+      ["close", (res, done) => void res.once("close", done).end("data")],
+    ])("reports %s without waiting for a reader, as Node does", async (_name, write) => {
+      let done!: () => void;
+      const reported = new Promise<void>((resolve) => {
+        done = resolve;
+      });
+      const response = await answer((res) => {
+        write(res, done);
+        expect(res.headersSent).toBe(true);
+        expect(res.writableEnded).toBe(true);
+      });
+      await reported;
+      expect(response.bodyUsed).toBe(false);
+      await expect(response.text()).resolves.toBe("data");
+    });
+
+    it("reports a second end() as Node does, and keeps the first body", async () => {
+      const errors: unknown[] = [];
+      const response = await answer((res) => {
+        res.on("error", (error) => errors.push(error));
+        res.end("first");
+        res.end("second");
+      });
+      await expect(response.text()).resolves.toBe("first");
+      await vi.waitFor(() => expect(errors).toHaveLength(1));
+      expect(errors).toMatchObject([{ code: "ERR_STREAM_WRITE_AFTER_END" }]);
+    });
+
+    it("throws from end() for a status that Fetch rejects", () => {
+      void answer((res) => {
+        res.statusCode = 99;
+        expect(() => res.end("data")).toThrow(RangeError);
+      });
+      expect.assertions(1);
+    });
+  });
+
+  it("closes a streamed body once, and still fails it when the response fails late", async () => {
+    const close = vi.spyOn(ReadableStreamDefaultController.prototype, "close");
+    try {
+      const start = () =>
+        createPagesReqRes({
+          body: undefined,
+          query: {},
+          request: new Request("https://example.test/api/stream"),
+          url: "/api/stream",
+        });
+      const { res, responsePromise } = start();
+      const closed = once(res, "close");
+      res.write("one ");
+      res.end("two");
+      await expect((await responsePromise).text()).resolves.toBe("one two");
+      await closed;
+      expect(close).toHaveBeenCalledTimes(1);
+
+      close.mockClear();
+      const destroyed = start();
+      destroyed.res.destroy();
+      await expect((await destroyed.responsePromise).text()).resolves.toBe("");
+      expect(close).toHaveBeenCalledTimes(1);
+
+      const late = start();
+      late.res.on("error", () => {});
+      late.res.write("one ");
+      late.res.end("two");
+      const response = await late.responsePromise;
+      late.res.destroy(new Error("late failure"));
+      await expect(response.text()).rejects.toThrow("late failure");
+    } finally {
+      close.mockRestore();
+    }
+  });
 
   // Next.js only attaches res.revalidate() in apiResolver:
   // packages/next/src/server/api-utils/node/api-resolver.ts

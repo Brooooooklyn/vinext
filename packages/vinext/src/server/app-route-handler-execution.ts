@@ -1,4 +1,7 @@
-import { isFullyBufferedBody } from "./fully-buffered-response.js";
+import {
+  isFullyBufferedBody,
+  preserveFullyBufferedBodyMetadata,
+} from "./fully-buffered-response.js";
 import type { NextI18nConfig } from "../config/next-config.js";
 import { patternToNextFormat } from "../routing/route-validation.js";
 import {
@@ -141,7 +144,7 @@ function hasExplicitCacheableResponsePolicy(headers: Headers): boolean {
 export async function completeAppRouteHandlerResponse(
   response: Response,
 ): Promise<CompletedAppRouteHandlerResponse> {
-  // Framework metadata serializers already completed their in-memory body.
+  // A metadata serializer's or a NextResponse's in-memory body is complete.
   // Keep its runtime length and close-tracking metadata instead of rewrapping.
   if (isFullyBufferedBody(response)) return { completed: true, response };
   // Match Next.js static App Route generation: resolve only after clean EOF,
@@ -222,11 +225,14 @@ export function applyDraftModeCachePolicy(response: Response, isDraftMode: boole
 
   const headers = new Headers(response.headers);
   applyCdnResponseHeaders(headers, { cacheControl: NEVER_CACHE_CONTROL });
-  const result = new Response(response.body, {
-    status: response.status,
-    statusText: response.statusText,
-    headers,
-  });
+  const result = preserveFullyBufferedBodyMetadata(
+    response,
+    new Response(response.body, {
+      status: response.status,
+      statusText: response.statusText,
+      headers,
+    }),
+  );
   copyLinkHeaderProvenance(response.headers, result.headers);
   return result;
 }
@@ -632,11 +638,14 @@ async function executeAppRouteHandlerImpl(
     if (responseMustStayPrivate && !preserveHandlerPolicy) {
       const headers = new Headers(finalized.headers);
       applyCdnResponseHeaders(headers, { cacheControl: NEVER_CACHE_CONTROL });
-      finalized = new Response(finalized.body, {
-        headers,
-        status: finalized.status,
-        statusText: finalized.statusText,
-      });
+      finalized = preserveFullyBufferedBodyMetadata(
+        finalized,
+        new Response(finalized.body, {
+          headers,
+          status: finalized.status,
+          statusText: finalized.statusText,
+        }),
+      );
       copyLinkHeaderProvenance(response.headers, finalized.headers);
     }
     // Draft mode's never-cache policy replaced the handler's own.

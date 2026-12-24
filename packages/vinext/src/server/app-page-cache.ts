@@ -1,4 +1,8 @@
-import type { CachedAppPageValue, CacheControlMetadata } from "vinext/shims/cache-handler";
+import {
+  getCachedHtmlBody,
+  type CachedAppPageValue,
+  type CacheControlMetadata,
+} from "vinext/shims/cache-handler";
 import {
   VINEXT_RSC_CONTENT_TYPE,
   VINEXT_RSC_VARY_HEADER,
@@ -412,6 +416,7 @@ export function buildAppPageCachedResponse(
         status,
         headers: rscHeaders,
       }),
+      cachedValue.rscData,
     );
   }
 
@@ -431,14 +436,15 @@ export function buildAppPageCachedResponse(
     storedHeaders: cachedValue.headers,
   });
 
-  const response = new Response(cachedValue.html, {
+  const html = getCachedHtmlBody(cachedValue);
+  const response = new Response(html, {
     status,
     headers: htmlHeaders,
   });
   markFrameworkLinkHeaders(response.headers, cachedValue.headers?.link);
   // The entry holds the whole document, so nothing is left to produce it. A
   // redirect's empty one writes no chunk, so it starts no response to trace.
-  return cachedValue.html.length > 0 ? markFullyBufferedBody(response) : response;
+  return cachedValue.html.length > 0 ? markFullyBufferedBody(response, html) : response;
 }
 
 type ServeAppPageCachedHtmlOptions = {

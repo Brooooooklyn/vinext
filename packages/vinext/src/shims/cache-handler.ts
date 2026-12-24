@@ -161,6 +161,26 @@ type MemoryEntry = {
   prerendered?: true;
 };
 
+// By page value, so an entry leaves with its value. Shared across module
+// instances, like the handlers: one stage's copy of this module can read a page
+// that another's stored.
+const STORED_HTML_ENCODERS_KEY = Symbol.for("vinext.storedHtmlEncoders");
+type StoredHtmlEncoders = WeakMap<CachedAppPageValue, () => Uint8Array<ArrayBuffer> | undefined>;
+const storedHtmlEncoders = ((
+  globalThis as unknown as Record<PropertyKey, StoredHtmlEncoders | undefined>
+)[STORED_HTML_ENCODERS_KEY] ??= new WeakMap());
+
+/**
+ * A cached App page's HTML as a response body. The memory handler keeps a
+ * page's bytes from its first hit on while it has room to spare, so that later
+ * hits don't encode the whole page again. They are shared between requests:
+ * only build responses from them. Any other handler can return a new object per
+ * read, so its page stays a string.
+ */
+export function getCachedHtmlBody(value: CachedAppPageValue): string | Uint8Array<ArrayBuffer> {
+  return storedHtmlEncoders.get(value)?.() ?? value.html;
+}
+
 const DEFAULT_MEMORY_CACHE_MAX_SIZE = 50 * 1024 * 1024;
 
 type MemoryCacheHandlerOptions = Pick<CacheHandlerContext, "maxMemoryCacheSize"> & {
@@ -329,6 +349,9 @@ export class MemoryCacheHandler implements CacheHandler {
   private store = new Map<string, MemoryEntry>();
   private tagsManifest = new Map<string, TagManifestEntry>();
   private readonly maxMemoryCacheSize: number;
+  /** The HTML of stored App pages as UTF-8, least recently used first. */
+  private htmlBytes = new Map<MemoryEntry, Uint8Array<ArrayBuffer>>();
+  /** The size of all entries and of `htmlBytes`. */
   private currentMemoryCacheSize = 0;
 
   constructor(options?: number | MemoryCacheHandlerOptions) {
@@ -370,8 +393,14 @@ export class MemoryCacheHandler implements CacheHandler {
   private deleteEntry(key: string): void {
     const existing = this.store.get(key);
     if (!existing) return;
+    this.dropHtmlBytes(existing);
     this.currentMemoryCacheSize -= this.estimateEntrySize(key, existing);
     this.store.delete(key);
+  }
+
+  private dropHtmlBytes(entry: MemoryEntry): void {
+    this.currentMemoryCacheSize -= this.htmlBytes.get(entry)?.byteLength ?? 0;
+    this.htmlBytes.delete(entry);
   }
 
   private touchEntry(key: string, entry: MemoryEntry): void {
@@ -381,6 +410,12 @@ export class MemoryCacheHandler implements CacheHandler {
 
   private evictLeastRecentlyUsed(): void {
     while (this.maxMemoryCacheSize > 0 && this.currentMemoryCacheSize > this.maxMemoryCacheSize) {
+      // Bytes save an encoding, but an entry saves a render.
+      const oldestPage = this.htmlBytes.keys().next().value;
+      if (oldestPage) {
+        this.dropHtmlBytes(oldestPage);
+        continue;
+      }
       const oldestKey = this.store.keys().next().value;
       if (oldestKey === undefined) return;
       this.deleteEntry(oldestKey);
@@ -570,6 +605,35 @@ export class MemoryCacheHandler implements CacheHandler {
     this.store.set(key, entry);
     this.currentMemoryCacheSize += entrySize;
     this.evictLeastRecentlyUsed();
+
+    const { value } = entry;
+    if (value?.kind === "APP_PAGE" && value.html) {
+      storedHtmlEncoders.set(value, () => this.encodeStoredHtml(key, entry, value.html));
+    }
+  }
+
+  private encodeStoredHtml(
+    key: string,
+    entry: MemoryEntry,
+    html: string,
+  ): Uint8Array<ArrayBuffer> | undefined {
+    const kept = this.htmlBytes.get(entry);
+    if (kept) {
+      this.htmlBytes.delete(entry);
+      this.htmlBytes.set(entry, kept);
+      return kept;
+    }
+    // Never evict anything for the bytes. There are at least as many of them as
+    // characters, so a full cache encodes nothing here.
+    const room = this.maxMemoryCacheSize - this.currentMemoryCacheSize;
+    // The entry can be evicted or replaced since the request read it.
+    if (html.length > room || this.store.get(key) !== entry) return undefined;
+    const bytes = new TextEncoder().encode(html);
+    if (bytes.byteLength <= room) {
+      this.htmlBytes.set(entry, bytes);
+      this.currentMemoryCacheSize += bytes.byteLength;
+    }
+    return bytes;
   }
 
   async revalidateTag(tags: string | string[], durations?: { expire?: number }): Promise<void> {

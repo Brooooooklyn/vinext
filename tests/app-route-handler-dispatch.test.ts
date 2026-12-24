@@ -49,7 +49,9 @@ import {
   VINEXT_ROUTE_MISS_HEADER,
 } from "../packages/vinext/src/server/headers.js";
 import { CloudflareCdnCacheAdapter } from "../packages/cloudflare/src/cache/cdn-adapter.runtime.js";
-import { after, connection } from "../packages/vinext/src/shims/server.js";
+import { after, connection, NextResponse } from "../packages/vinext/src/shims/server.js";
+import { isFullyBufferedBody } from "../packages/vinext/src/server/fully-buffered-response.js";
+import { frameworkTracer } from "../packages/vinext/src/server/tracer.js";
 import { registerCachedFunction } from "../packages/vinext/src/shims/cache-runtime.js";
 import { _isOnDemandRevalidate } from "../packages/vinext/src/shims/cache-request-state.js";
 import {
@@ -584,6 +586,149 @@ describe("app route handler dispatch", () => {
     expect(response.headers.get("content-type")).toBe("text/event-stream");
     expect(response.body).toBeNull();
     expect(cancel).toHaveBeenCalledTimes(1);
+  });
+
+  describe("a body that is complete when the handler returns", () => {
+    type Options = Parameters<typeof dispatchAppRouteHandler>[0];
+
+    function dispatchBody(
+      routeHandler: Options["route"]["routeHandler"],
+      overrides: Partial<Options> = {},
+    ) {
+      return dispatchAppRouteHandler({
+        cleanPathname: "/api/json",
+        clearRequestContext() {},
+        draftModeSecret: "test-draft-secret",
+        i18n: null,
+        isDevelopment: false,
+        isProduction: true,
+        isrGet: async () => null,
+        isrRouteKey: (pathname) => `route:${pathname}`,
+        isrSet: async () => {},
+        middlewareContext: { headers: null, status: null },
+        middlewareRequestHeaders: null,
+        params: null,
+        request: new Request("https://example.com/api/json"),
+        route: { pattern: "/api/json", routeHandler, routeSegments: ["api", "json"] },
+        scheduleBackgroundRegeneration() {},
+        searchParams: new URLSearchParams(),
+        ...overrides,
+      });
+    }
+
+    // Each of these rebuilds the handler's response for its headers.
+    it.each<[string, Options["route"]["routeHandler"], Partial<Options>]>([
+      ["a dynamic handler", { dynamic: "force-dynamic" }, {}],
+      [
+        "middleware headers",
+        { dynamic: "force-dynamic" },
+        {
+          middlewareContext: {
+            headers: new Headers([
+              ["x-from-middleware", "1"],
+              ["set-cookie", "mw=1; Path=/"],
+            ]),
+            status: null,
+          },
+        },
+      ],
+      [
+        "draft mode",
+        {},
+        {
+          request: new Request("https://example.com/api/json", {
+            headers: { cookie: "__prerender_bypass=test-draft-secret" },
+          }),
+        },
+      ],
+      ["an ISR miss", { revalidate: 60 }, {}],
+      ["a bypassed shared cache", {}, { bypassSharedCache: true }],
+    ])("stays fully buffered with %s", async (_name, config, overrides) => {
+      const trace = vi.spyOn(frameworkTracer, "trace");
+      try {
+        const answer = (build: () => Response) =>
+          dispatchBody(
+            {
+              ...config,
+              GET() {
+                const response = build();
+                response.headers.append("set-cookie", "b=2; Path=/");
+                response.headers.append("set-cookie", "a=1; Path=/");
+                return response;
+              },
+            },
+            overrides,
+          );
+        const starts = () =>
+          trace.mock.calls.filter(([{ type }]) => type === "NextNodeServer.startResponse").length;
+
+        const buffered = await answer(() => NextResponse.json({ ok: true }));
+        expect(isFullyBufferedBody(buffered)).toBe(true);
+        expect(starts()).toBe(1);
+
+        const streamed = await answer(
+          () =>
+            new Response(new Response('{"ok":true}').body, {
+              headers: { "content-type": "application/json" },
+            }),
+        );
+        expect(isFullyBufferedBody(streamed)).toBe(false);
+        expect([...buffered.headers]).toEqual([...streamed.headers]);
+        expect(buffered.headers.getSetCookie().slice(-2)).toEqual(["b=2; Path=/", "a=1; Path=/"]);
+
+        await expect(buffered.text()).resolves.toBe('{"ok":true}');
+        await expect(streamed.text()).resolves.toBe('{"ok":true}');
+        expect(starts()).toBe(2);
+      } finally {
+        trace.mockRestore();
+      }
+    });
+
+    it("is stored by ISR and replayed fully buffered", async () => {
+      let stored: CachedRouteValue | undefined;
+      const GET = vi.fn(() => NextResponse.json({ ok: true }));
+      const isrGet = vi.fn(async () => (stored ? buildISRCacheEntry(stored) : null));
+      const overrides: Partial<Options> = {
+        isrGet,
+        isrSet: async (_key, value) => {
+          stored = value;
+        },
+      };
+
+      const miss = await dispatchBody({ revalidate: 60, GET }, overrides);
+      expect(miss.headers.get("x-vinext-cache")).toBe("MISS");
+      await expect(miss.text()).resolves.toBe('{"ok":true}');
+      await expect.poll(() => stored).toBeDefined();
+      expect(new TextDecoder().decode(stored?.body)).toBe('{"ok":true}');
+
+      const hit = await dispatchBody({ revalidate: 60, GET }, overrides);
+      expect(hit.headers.get("x-vinext-cache")).toBe("HIT");
+      expect(hit.headers.get("content-type")).toBe("application/json");
+      expect(isFullyBufferedBody(hit)).toBe(true);
+      await expect(hit.text()).resolves.toBe('{"ok":true}');
+      expect(GET).toHaveBeenCalledTimes(1);
+    });
+
+    it("is not sent, and starts no response, for a HEAD request", async () => {
+      const trace = vi.spyOn(frameworkTracer, "trace");
+      try {
+        for (const routeHandler of [
+          { dynamic: "force-dynamic", GET: () => NextResponse.json({ ok: true }) },
+          { HEAD: () => NextResponse.json({ ok: true }) },
+        ]) {
+          const response = await dispatchBody(routeHandler, {
+            request: new Request("https://example.com/api/json", { method: "HEAD" }),
+          });
+          expect(response.headers.get("content-type")).toBe("application/json");
+          expect(response.headers.has("content-length")).toBe(false);
+        }
+        expect(
+          trace.mock.calls.filter(([{ type }]) => type === "NextNodeServer.startResponse"),
+        ).toEqual([]);
+      } finally {
+        trace.mockRestore();
+      }
+    });
   });
 
   it("reads eligible ISR route handler responses before executing user code", async () => {

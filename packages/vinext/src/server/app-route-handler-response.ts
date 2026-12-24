@@ -28,7 +28,11 @@ import {
   copyLinkHeaderProvenance,
   markEdgeRouteHandlerLinkHeaders,
 } from "./app-response-header-provenance.js";
-import { preserveFullyBufferedBodyMetadata } from "./fully-buffered-response.js";
+import {
+  isInMemoryBody,
+  markFullyBufferedBody,
+  preserveFullyBufferedBodyMetadata,
+} from "./fully-buffered-response.js";
 
 export type RouteHandlerMiddlewareContext = {
   headers: Headers | null;
@@ -119,11 +123,14 @@ export function applyRouteHandlerMiddlewareContext(
     responseHeaders.append("link", responseLink);
   }
 
-  const result = new Response(response.body, {
-    status: resolveMiddlewareResponseStatus(response, middlewareContext.status),
-    statusText: response.statusText,
-    headers: responseHeaders,
-  });
+  const result = preserveFullyBufferedBodyMetadata(
+    response,
+    new Response(response.body, {
+      status: resolveMiddlewareResponseStatus(response, middlewareContext.status),
+      statusText: response.statusText,
+      headers: responseHeaders,
+    }),
+  );
   markEdgeRouteHandlerLinkHeaders(result.headers, responseLink);
   return result;
 }
@@ -201,10 +208,12 @@ export function buildRouteHandlerCachedResponse(
     cachedValue.status === 204 ||
     cachedValue.status === 205 ||
     cachedValue.status === 304;
-  return new Response(hasNoBody ? null : cachedValue.body, {
+  const body = hasNoBody ? null : cachedValue.body;
+  const response = new Response(body, {
     status: cachedValue.status,
     headers,
   });
+  return isInMemoryBody(body) ? markFullyBufferedBody(response, cachedValue.body) : response;
 }
 
 export function applyRouteHandlerRevalidateHeader(
@@ -388,9 +397,12 @@ export function finalizeRouteHandlerResponse(
     });
   }
 
-  return new Response(isHead ? null : response.body, {
-    status: response.status,
-    statusText: response.statusText,
-    headers,
-  });
+  return preserveFullyBufferedBodyMetadata(
+    response,
+    new Response(isHead ? null : response.body, {
+      status: response.status,
+      statusText: response.statusText,
+      headers,
+    }),
+  );
 }
