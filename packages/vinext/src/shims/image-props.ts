@@ -17,7 +17,8 @@ import type {
   StaticImport,
 } from "@vinext/types/next/upstream/dist/shared/lib/get-img-props";
 import { getDeploymentId } from "../utils/deployment-id.js";
-import { hasRemoteMatch, isPrivateIp, type RemotePattern } from "./image-config.js";
+import { hasRemoteMatch, type RemotePattern } from "./image-config.js";
+import { isPrivateIp } from "./image-private-ip.js";
 
 /**
  * Image config injected at build time via Vite define.

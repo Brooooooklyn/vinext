@@ -293,6 +293,7 @@ import {
 } from "./build/verify-typescript-version.js";
 import { renderVinextBuiltUrl } from "./utils/built-asset-url.js";
 import { asyncHooksStubPlugin } from "./plugins/async-hooks-stub.js";
+import { createBrowserShimsPlugin } from "./plugins/browser-shims.js";
 import { createNitroDevDepsOptimizerGatePlugin } from "./plugins/nitro-dev-deps-optimizer-gate.js";
 import { createClientCompileHintsPlugin } from "./plugins/client-compile-hints.js";
 import { clientReferenceDedupPlugin } from "./plugins/client-reference-dedup.js";
@@ -686,13 +687,12 @@ const APP_CLIENT_OPTIONAL_OPTIMIZE_DEPS_INCLUDE = Object.freeze([
 // The third-party imports of vinext's client shims. App Router apps keep the
 // shims out of the optimizer (see shimOptimizeDepsExclude), so the dependency
 // scan never crawls them. An installed vinext serves them raw from node_modules, and Vite does not
-// pre-bundle the bare imports of files inside node_modules: ipaddr.js is
-// CommonJS-only and would reach the browser without its default export. A
-// linked vinext lives outside node_modules, so Vite would discover these on
-// the first request that renders next/image or next/web-vitals and reload.
+// pre-bundle the bare imports of files inside node_modules. A linked vinext
+// lives outside node_modules, so Vite would discover these on the first
+// request that renders next/image or next/web-vitals and reload. The browser
+// never loads ipaddr.js (see plugins/browser-shims.ts).
 const CLIENT_OPTIONAL_OPTIMIZE_DEPS_INCLUDE = Object.freeze([
   "vinext > @unpic/react",
-  "vinext > ipaddr.js",
   "vinext > web-vitals",
 ]);
 
@@ -7497,6 +7497,7 @@ export const loadServerActionClient = ${
     ),
     // Stub node:async_hooks in client builds — see src/plugins/async-hooks-stub.ts
     asyncHooksStubPlugin,
+    createBrowserShimsPlugin(_shimsDir),
     createInstrumentationClientTransformPlugin(
       () => instrumentationClientPath,
       () => nextConfig.instrumentationClientRouteManifest,

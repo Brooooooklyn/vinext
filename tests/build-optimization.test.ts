@@ -193,6 +193,7 @@ describe("clientManualChunks", () => {
     expect(clientManualChunks("/vinext/shims/form.tsx")).toBeUndefined();
     expect(clientManualChunks("/vinext/shims/image.tsx?client")).toBeUndefined();
     expect(clientManualChunks("/vinext/shims/image-config.ts")).toBeUndefined();
+    expect(clientManualChunks("/vinext/shims/image-private-ip.browser.ts")).toBeUndefined();
     expect(clientManualChunks("/vinext/shims/image-props.js")).toBeUndefined();
     expect(clientManualChunks("/vinext/shims/legacy-image.tsx")).toBeUndefined();
     expect(clientManualChunks("/vinext/shims/offline.ts")).toBeUndefined();
@@ -287,6 +288,7 @@ describe("clientManualChunks", () => {
     expect(appClientManualChunks("/vinext/shims/router.ts")).toBeUndefined();
     expect(appClientManualChunks("/vinext/shims/image.tsx?client")).toBeUndefined();
     expect(appClientManualChunks("/vinext/shims/image-config.ts")).toBeUndefined();
+    expect(appClientManualChunks("/vinext/shims/image-private-ip.browser.ts")).toBeUndefined();
     expect(appClientManualChunks("/vinext/shims/image-props.js")).toBeUndefined();
     expect(
       appClientManualChunks("/vinext/shims/internal/hybrid-client-route-owner.js"),
@@ -1270,12 +1272,11 @@ describe("optimizeDeps.exclude for vinext", () => {
         "use-sync-external-store/with-selector",
         "use-sync-external-store/with-selector.js",
         "vinext > @unpic/react",
-        "vinext > ipaddr.js",
         "vinext > web-vitals",
       ]);
       expect(ssr.optimizeDeps.include).toEqual(["some-lib"]);
       expect(browser.optimizeDeps.include).not.toContain("next/link");
-      expect(browser.optimizeDeps.include).toContain("vinext > ipaddr.js");
+      expect(browser.optimizeDeps.include).toContain("vinext > @unpic/react");
 
       // A filtered next/image include no longer pre-bundles the shim's
       // dependencies, so noDiscovery keeps them while the optimizer runs.
@@ -1293,7 +1294,6 @@ describe("optimizeDeps.exclude for vinext", () => {
       }
       expect(noDiscoveryClient.optimizeDeps.include).toEqual([
         "vinext > @unpic/react",
-        "vinext > ipaddr.js",
         "vinext > web-vitals",
       ]);
       expect(disabledClient.optimizeDeps).toEqual({ noDiscovery: true });
