@@ -29,6 +29,7 @@ import {
   cloneRequestWithUrl,
   filterInternalHeaders,
   guardProtocolRelativeUrl,
+  markInternalHeadersFiltered,
 } from "./request-pipeline.js";
 import {
   VINEXT_CACHEABILITY_PROBE_HEADER,
@@ -187,6 +188,8 @@ async function handleRequest(
     }
   }
   request = cloneRequestWithHeaders(request, filteredHeaders);
+  // The handler needn't filter again, unless internal headers were kept.
+  if (!ctx.isInternalPagesRevalidation && !readinessResponse) markInternalHeadersFiltered(request);
 
   let responseStageDispatched = false;
   const trackedDispatchResponseStage: DispatchAppWorkerResponseStage = (

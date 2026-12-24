@@ -50,6 +50,7 @@ import {
   cloneRequestWithUrl,
   filterInternalHeaders,
   guardProtocolRelativeUrl,
+  markInternalHeadersFiltered,
 } from "./request-pipeline.js";
 import {
   NEXT_ACTION_HEADER,
@@ -276,6 +277,10 @@ async function handleRequest(
       filteredHeaders.set(VINEXT_PRERENDER_ROUTE_PARAMS_HEADER, prerenderRouteParamsHeader);
     }
     request = cloneRequestWithHeaders(request, filteredHeaders);
+    // The handler needn't filter again, unless internal headers were kept.
+    if (!ctx.isInternalPagesRevalidation && prerenderRouteParamsHeader === null) {
+      markInternalHeadersFiltered(request);
+    }
   }
 
   // Do NOT decode/normalize the pathname here. The RSC handler

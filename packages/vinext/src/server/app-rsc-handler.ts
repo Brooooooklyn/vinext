@@ -187,6 +187,7 @@ import {
   normalizeTrailingSlashPathname,
   resolvePublicFileRoute,
   canonicalizeRequestUrl,
+  takeInternalHeadersFilteredMark,
   withRequestUrl,
 } from "./request-pipeline.js";
 import {
@@ -4065,6 +4066,7 @@ export function createAppRscRequestHandler<TRoute extends AppRscHandlerRoute>(
     // connection signal only until a clone materializes its native Request,
     // whose signal merely follows it.
     const rawRequestSignal = hostRequest.signal;
+    const headersAreFiltered = takeInternalHeadersFilteredMark(hostRequest);
     // srvx (Nitro, `vite preview`) keeps a `#fragment` sent on the request line,
     // and `/%61dmin` must reach middleware and config rules as `/admin`.
     const rawRequest = canonicalizeRequestUrl(hostRequest);
@@ -4135,35 +4137,42 @@ export function createAppRscRequestHandler<TRoute extends AppRscHandlerRoute>(
           : null;
     const prerenderRouteParamsPayload = trustedPrerenderState?.routeParams ?? null;
     const isTrustedSpeculativePrerender = trustedPrerenderState?.speculative === true;
-    const filteredHeaders = executionContext?.isInternalPagesRevalidation
-      ? new Headers(rawRequest.headers)
-      : filterInternalHeaders(rawRequest.headers);
-    filteredHeaders.delete(VINEXT_REVALIDATE_HOST_HEADER);
+    const trustedHeaders: [name: string, value: string][] = [];
     if (isForwardedActionContext(ctx)) {
-      filteredHeaders.set("x-action-forwarded", "1");
+      trustedHeaders.push(["x-action-forwarded", "1"]);
     }
     if (mwCtx !== null) {
-      filteredHeaders.set(VINEXT_MW_CTX_HEADER, mwCtx);
+      trustedHeaders.push([VINEXT_MW_CTX_HEADER, mwCtx]);
     }
     const prerenderRouteParamsHeader = serializePrerenderRouteParamsHeader(
       prerenderRouteParamsPayload,
     );
     if (prerenderRouteParamsHeader !== null) {
-      filteredHeaders.set(VINEXT_PRERENDER_ROUTE_PARAMS_HEADER, prerenderRouteParamsHeader);
+      trustedHeaders.push([VINEXT_PRERENDER_ROUTE_PARAMS_HEADER, prerenderRouteParamsHeader]);
     }
     if (isTrustedSpeculativePrerender) {
-      filteredHeaders.set(VINEXT_PRERENDER_SPECULATIVE_HEADER, "1");
+      trustedHeaders.push([VINEXT_PRERENDER_SPECULATIVE_HEADER, "1"]);
     }
-    let appRequest = rawRequest;
-    if (pagesDataNormalization?.isDataReq) {
-      const appRequestUrl = new URL(pagesDataNormalization.request.url);
-      appRequestUrl.pathname = restoreBasePath(appRequestUrl.pathname, options.basePath);
-      appRequest = cloneRequestWithUrl(pagesDataCandidate!, appRequestUrl.toString());
+    let request = rawRequest;
+    let pagesDataRequest: Request | null = null;
+    // A Worker entry's request is already the one to route, unless its URL or
+    // headers still change here.
+    if (!headersAreFiltered || trustedHeaders.length > 0 || isPagesDataRequest) {
+      const filteredHeaders = executionContext?.isInternalPagesRevalidation
+        ? new Headers(rawRequest.headers)
+        : filterInternalHeaders(rawRequest.headers);
+      filteredHeaders.delete(VINEXT_REVALIDATE_HOST_HEADER);
+      for (const [name, value] of trustedHeaders) filteredHeaders.set(name, value);
+      if (pagesDataNormalization?.isDataReq) {
+        const appRequestUrl = new URL(pagesDataNormalization.request.url);
+        appRequestUrl.pathname = restoreBasePath(appRequestUrl.pathname, options.basePath);
+        request = cloneRequestWithUrl(pagesDataCandidate!, appRequestUrl.toString());
+      }
+      request = cloneRequestWithHeaders(request, filteredHeaders);
+      if (isPagesDataRequest) {
+        pagesDataRequest = cloneRequestWithHeaders(pagesDataCandidate!, filteredHeaders);
+      }
     }
-    const request = cloneRequestWithHeaders(appRequest, filteredHeaders);
-    const pagesDataRequest = pagesDataNormalization?.isDataReq
-      ? cloneRequestWithHeaders(pagesDataCandidate!, filteredHeaders)
-      : null;
 
     const headersContext = headersContextFromRequest(request, {
       draftModeSecret: options.draftModeSecret,

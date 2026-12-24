@@ -9,8 +9,10 @@ import {
   type CdnCacheAdapter,
 } from "../packages/vinext/src/shims/cdn-cache.js";
 import {
+  INTERNAL_HEADERS,
   VINEXT_CACHEABILITY_PROBE_HEADER,
   VINEXT_CACHEABILITY_PROBE_ROUTE_HEADER,
+  VINEXT_INTERNAL_HEADERS,
   VINEXT_PAGES_NO_FALLBACK_HEADER,
   VINEXT_PRERENDER_SECRET_HEADER,
   VINEXT_ROUTE_MISS_HEADER,
@@ -893,6 +895,104 @@ describe("App Router Production server worker entry compatibility", () => {
       Reflect.deleteProperty(globalThis, CAPTURE_RSC_REQUEST);
       if (previousPrerender === undefined) delete process.env.VINEXT_PRERENDER;
       else process.env.VINEXT_PRERENDER = previousPrerender;
+    }
+  });
+
+  it("tells the handler which requests had their internal headers dropped", async () => {
+    // Vinext-specific: both Worker entries filter a request before the handler,
+    // which doesn't repeat it for a request they marked.
+    const capturedRequests: Request[] = [];
+    Reflect.set(globalThis, CAPTURE_RSC_REQUEST, (request: Request) => {
+      capturedRequests.push(request);
+    });
+    vi.stubEnv("VINEXT_PRERENDER", "1");
+    const serverModule = (name: string) =>
+      path.resolve(import.meta.dirname, "../packages/vinext/src/server", name);
+
+    let server: Awaited<ReturnType<typeof createServer>> | undefined;
+    try {
+      server = await createServer({
+        appType: "custom",
+        configFile: false,
+        logLevel: "silent",
+        plugins: [workerEntryVirtualModules()],
+        resolve: {
+          alias: {
+            "vinext/shims": path.resolve(import.meta.dirname, "../packages/vinext/src/shims"),
+          },
+        },
+        server: { middlewareMode: true },
+      });
+      const { default: entry } = (await server.ssrLoadModule(
+        serverModule("app-router-entry.ts"),
+      )) as {
+        default: { fetch(request: Request, env?: unknown, ctx?: unknown): Promise<Response> };
+      };
+      const { handleRequestStage } = (await server.ssrLoadModule(
+        serverModule("app-request-stage-independent-entry.ts"),
+      )) as {
+        handleRequestStage: (
+          request: Request,
+          env: unknown,
+          ctx: unknown,
+          dispatchResponseStage: () => Promise<Response>,
+        ) => Promise<Response>;
+      };
+      const { takeInternalHeadersFilteredMark } = (await server.ssrLoadModule(
+        serverModule("request-pipeline.ts"),
+      )) as { takeInternalHeadersFilteredMark: (request: Request) => boolean };
+
+      const forgedHeaders = {
+        ...Object.fromEntries(
+          [...INTERNAL_HEADERS, ...VINEXT_INTERNAL_HEADERS].map((name) => [name, "1"]),
+        ),
+        "x-client-header": "kept",
+      };
+      const forgedRequest = () =>
+        new Request("https://example.com/forged", { headers: forgedHeaders });
+      const waitUntil = () => {};
+      const entries: Array<(request: Request, ctx: unknown) => Promise<Response>> = [
+        (request, ctx) => entry.fetch(request, undefined, ctx),
+        (request, ctx) =>
+          handleRequestStage(request, undefined, ctx, async () => new Response("response stage")),
+      ];
+      for (const dispatch of entries) {
+        await dispatch(forgedRequest(), { waitUntil });
+        const [filtered] = capturedRequests.splice(0);
+        expect([...filtered.headers.keys()]).toEqual(["x-client-header"]);
+        expect(takeInternalHeadersFilteredMark(filtered)).toBe(true);
+
+        // An internal Pages revalidation keeps its headers.
+        await dispatch(forgedRequest(), {
+          isInternalPagesRevalidation: true,
+          trustedRevalidateOrigin: "http://127.0.0.1:3000",
+          waitUntil,
+        });
+        const [revalidation] = capturedRequests.splice(0);
+        expect(revalidation.headers.has("x-vinext-mw-ctx")).toBe(true);
+        expect(takeInternalHeadersFilteredMark(revalidation)).toBe(false);
+      }
+
+      // The Node server's prerender passes the route params it verified.
+      await entry.fetch(
+        new Request("https://example.com/blog/a", {
+          headers: {
+            "x-vinext-prerender-route-params": encodeURIComponent(
+              JSON.stringify({ params: { slug: "a" }, routePattern: "/blog/:slug" }),
+            ),
+            "x-vinext-prerender-secret": "verified-by-the-node-server",
+          },
+        }),
+        undefined,
+        { hostRuntime: "node", trustedRevalidateOrigin: "http://127.0.0.1:3000", waitUntil },
+      );
+      const [prerender] = capturedRequests.splice(0);
+      expect(prerender.headers.has("x-vinext-prerender-route-params")).toBe(true);
+      expect(takeInternalHeadersFilteredMark(prerender)).toBe(false);
+    } finally {
+      await server?.close();
+      Reflect.deleteProperty(globalThis, CAPTURE_RSC_REQUEST);
+      vi.unstubAllEnvs();
     }
   });
 
