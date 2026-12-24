@@ -19,6 +19,7 @@ import {
   classifyPagesRoute,
   classifyAppRoute,
   classifyAppRouteHandler,
+  isAppRouteHandlerStoredByPolicyOnly,
   buildReportRows,
   formatBuildReport,
   printBuildReport,
@@ -587,6 +588,33 @@ describe("classifyAppRouteHandler", () => {
         export type * from "./types";
       `),
     ).resolves.toEqual({ hasGet: true, staticGenerationEnabled: true });
+  });
+});
+
+describe("isAppRouteHandlerStoredByPolicyOnly", () => {
+  const get = 'export function GET() { return new Response("get"); }';
+
+  it.each([
+    ["", true],
+    ['export const dynamic = "auto";', true],
+    ["export const revalidate = 0;", true],
+    ['export type * from "./types";', true],
+    // A force-dynamic handler already bypasses the shared cache.
+    ['export const dynamic = "force-dynamic";', false],
+    ['export const dynamic = "force-static";', false],
+    ['export const dynamic = "error";', false],
+    ["export const revalidate = 60;", false],
+    ["export const revalidate = false;", false],
+    ["export function generateStaticParams() { return []; }", false],
+    // The built module may hold config this source doesn't show.
+    ["export const revalidate = seconds;", false],
+    ['export { dynamic } from "./config";', false],
+    ['export * from "./config";', false],
+    ["export const { revalidate } = config;", false],
+    ["export const { POST, ...rest } = handlers;", true],
+    ["export const = ;", false],
+  ])("reads %j as %s", (config, expected) => {
+    expect(isAppRouteHandlerStoredByPolicyOnly(`${config}\n${get}`)).toBe(expected);
   });
 });
 

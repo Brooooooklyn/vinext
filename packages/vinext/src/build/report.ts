@@ -831,6 +831,20 @@ export function classifyAppRouteHandler(filePath: string): {
   };
 }
 
+/**
+ * Whether vinext itself never stores a Route Handler's responses, so only an
+ * explicit provider policy such as `CDN-Cache-Control` can: its source has no
+ * config that opts into static generation. False when that can't be read.
+ */
+export function isAppRouteHandlerStoredByPolicyOnly(code: string): boolean {
+  const dynamicValue = extractExportConstString(code, "dynamic");
+  return !mayExportRuntimeName(code, [
+    "generateStaticParams",
+    ...(dynamicValue === "auto" ? [] : ["dynamic"]),
+    ...(extractExportConstNumber(code, "revalidate") === 0 ? [] : ["revalidate"]),
+  ]);
+}
+
 // ─── Row building ─────────────────────────────────────────────────────────────
 
 /**

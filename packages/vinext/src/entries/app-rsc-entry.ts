@@ -20,7 +20,11 @@ import {
   DRAFT_MODE_SECRET_REFERENCE,
   PRERENDER_SECRET_REFERENCE,
 } from "../build/build-values-module.js";
-import { extractExportConstString, getAppRouteRenderEntryPath } from "../build/report.js";
+import {
+  extractExportConstString,
+  getAppRouteRenderEntryPath,
+  isAppRouteHandlerStoredByPolicyOnly,
+} from "../build/report.js";
 import type {
   NextHeader,
   NextI18nConfig,
@@ -437,9 +441,9 @@ function buildAppRequestRouteMetadata(
   // A cacheComponents build can store any route.
   const isNeverStored = (route: AppRoute): boolean => {
     if (config?.cacheComponents) return false;
-    // A Route Handler's response can declare a policy that stores it.
-    if (route.routePath) return false;
-    return isAppPageRouteNeverStored(route, config?.readMdxEsm ?? null);
+    if (!route.routePath) return isAppPageRouteNeverStored(route, config?.readMdxEsm ?? null);
+    const source = readSource(route.routePath);
+    return source !== null && isAppRouteHandlerStoredByPolicyOnly(source);
   };
 
   return routes.map((route) => ({
