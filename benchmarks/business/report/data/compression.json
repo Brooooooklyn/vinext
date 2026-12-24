@@ -1,0 +1,66 @@
+{
+  "rows": [
+    {
+      "id": "landing",
+      "page": "Landing page, cached",
+      "nextPlain": 0.733,
+      "nextGzip": 1.55,
+      "nextBrowser": 1.72,
+      "vinextToday": 2.59,
+      "vinextPlain": 0.36,
+      "vinextGzip": 1.5,
+      "vinextBrowser": 2.36,
+      "vinextEleven": 0.766,
+      "vinextTen": 2.39,
+      "nextEleven": 1.7
+    },
+    {
+      "id": "product-ssr",
+      "page": "Product page, 3 API calls",
+      "nextPlain": 10,
+      "nextGzip": 14.1,
+      "nextBrowser": 11.4,
+      "vinextToday": 15.2,
+      "vinextPlain": 12.3,
+      "vinextGzip": 11.8,
+      "vinextBrowser": 15.2,
+      "vinextEleven": 12.7,
+      "vinextTen": 13.3,
+      "nextEleven": 12.9
+    },
+    {
+      "id": "listing",
+      "page": "Category listing, 48 cards",
+      "nextPlain": 14.2,
+      "nextGzip": 16.4,
+      "nextBrowser": 16.8,
+      "vinextToday": 17.8,
+      "vinextPlain": 14.9,
+      "vinextGzip": 14.2,
+      "vinextBrowser": 18,
+      "vinextEleven": 14.1,
+      "vinextTen": 16.2,
+      "nextEleven": 16.4
+    },
+    {
+      "id": "api-json",
+      "page": "JSON search API",
+      "nextPlain": 1.33,
+      "nextGzip": 1.86,
+      "nextBrowser": 2.16,
+      "vinextToday": 8.8,
+      "vinextPlain": 1.17,
+      "vinextGzip": 2.11,
+      "vinextBrowser": 7.56,
+      "vinextEleven": 1.7,
+      "vinextTen": 8.07,
+      "nextEleven": 1.98
+    }
+  ],
+  "meta": [
+    {
+      "label": "How",
+      "value": "CPU ms per request on one core at full load, Node.js 26, medians of two rounds of results/ab-compression.jsonl. Plain: the client accepts no compression; Browser: it accepts what Chrome does (gzip, deflate, br, zstd), which vinext answers with zstd and Next.js with gzip. vinext has patches 1 to 10, Today none; vinextEleven also patch 11, and vinextTen without it, both from a later run of three rounds (results/ab-zstd.jsonl), as is nextEleven: Next.js in that run."
+    }
+  ]
+}

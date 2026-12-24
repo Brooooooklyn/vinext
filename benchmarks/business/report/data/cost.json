@@ -1,0 +1,199 @@
+{
+  "rows": [
+    {
+      "id": "landing",
+      "page": "Landing page, cached",
+      "vercel": 2,
+      "vercelCompute": 0,
+      "vercelTransfer": 0,
+      "workers": 0.91,
+      "times": 2.2
+    },
+    {
+      "id": "isr-product",
+      "page": "Product page, cached (ISR)",
+      "vercel": 2,
+      "vercelCompute": 0,
+      "vercelTransfer": 0,
+      "workers": 0.73,
+      "times": 2.74
+    },
+    {
+      "id": "product-ssr",
+      "page": "Product page, 3 API calls",
+      "vercel": 4.12,
+      "vercelCompute": 2.12,
+      "vercelTransfer": 4.37,
+      "workers": 2.37,
+      "times": 1.74
+    },
+    {
+      "id": "product-cached",
+      "page": "Product page, cached data",
+      "vercel": 4.93,
+      "vercelCompute": 2.93,
+      "vercelTransfer": 4.33,
+      "workers": 2.93,
+      "times": 1.68
+    },
+    {
+      "id": "listing",
+      "page": "Category listing, 48 cards",
+      "vercel": 3.94,
+      "vercelCompute": 1.94,
+      "vercelTransfer": 7.57,
+      "workers": 1.69,
+      "times": 2.34
+    },
+    {
+      "id": "rsc-nav",
+      "page": "Click to a product (client navigation)",
+      "vercel": 3.31,
+      "vercelCompute": 1.31,
+      "vercelTransfer": 3.48,
+      "workers": 1.21,
+      "times": 2.73
+    },
+    {
+      "id": "server-action",
+      "page": "Add to cart (Server Action)",
+      "vercel": 3.47,
+      "vercelCompute": 1.47,
+      "vercelTransfer": 3.81,
+      "workers": 0.853,
+      "times": 4.07
+    },
+    {
+      "id": "admin-table",
+      "page": "Admin table, 500 rows",
+      "vercel": 5.48,
+      "vercelCompute": 3.48,
+      "vercelTransfer": 39.4,
+      "workers": 3.68,
+      "times": 1.49
+    },
+    {
+      "id": "dashboard",
+      "page": "Dashboard, 4 streamed widgets",
+      "vercel": 4.44,
+      "vercelCompute": 2.44,
+      "vercelTransfer": 3.23,
+      "workers": 1.08,
+      "times": 4.11
+    },
+    {
+      "id": "account",
+      "page": "Account page, signed in",
+      "vercel": 3.22,
+      "vercelCompute": 1.22,
+      "vercelTransfer": 1.06,
+      "workers": 0.68,
+      "times": 4.74
+    },
+    {
+      "id": "api-login",
+      "page": "Login (bcrypt)",
+      "vercel": 6.53,
+      "vercelCompute": 4.53,
+      "vercelTransfer": 0.00384,
+      "workers": 2.51,
+      "times": 2.6
+    },
+    {
+      "id": "blog",
+      "page": "Blog post, Markdown and code",
+      "vercel": 3.58,
+      "vercelCompute": 1.58,
+      "vercelTransfer": 4.56,
+      "workers": 1.23,
+      "times": 2.91
+    },
+    {
+      "id": "og-image",
+      "page": "Social image (PNG)",
+      "vercel": 8.81,
+      "vercelCompute": 6.81,
+      "vercelTransfer": 8.43,
+      "workers": 4.62,
+      "times": 1.91
+    },
+    {
+      "id": "api-json",
+      "page": "JSON search API",
+      "vercel": 2.79,
+      "vercelCompute": 0.793,
+      "vercelTransfer": 1.12,
+      "workers": 0.542,
+      "times": 5.15
+    },
+    {
+      "id": "api-order",
+      "page": "Create order API",
+      "vercel": 2.79,
+      "vercelCompute": 0.791,
+      "vercelTransfer": 0.0896,
+      "workers": 0.429,
+      "times": 6.51
+    },
+    {
+      "id": "api-webhook",
+      "page": "Payment webhook",
+      "vercel": 2.79,
+      "vercelCompute": 0.792,
+      "vercelTransfer": 0.00852,
+      "workers": 0.409,
+      "times": 6.82
+    },
+    {
+      "id": "api-bff",
+      "page": "API over 5 other APIs",
+      "vercel": 3.47,
+      "vercelCompute": 1.47,
+      "vercelTransfer": 0.275,
+      "workers": 0.478,
+      "times": 7.25
+    },
+    {
+      "id": "api-csv",
+      "page": "CSV export, 20,000 rows",
+      "vercel": 5.29,
+      "vercelCompute": 3.29,
+      "vercelTransfer": 114,
+      "workers": 1.81,
+      "times": 2.92
+    },
+    {
+      "id": "api-upload",
+      "page": "1 MB upload",
+      "vercel": 3.66,
+      "vercelCompute": 1.66,
+      "vercelTransfer": 0.00786,
+      "workers": 0.458,
+      "times": 8
+    },
+    {
+      "id": "pages-ssr",
+      "page": "Product page (Pages Router)",
+      "vercel": 3.46,
+      "vercelCompute": 1.46,
+      "vercelTransfer": 2.38,
+      "workers": 1.46,
+      "times": 2.36
+    },
+    {
+      "id": "pages-api",
+      "page": "JSON API (Pages Router)",
+      "vercel": 2.77,
+      "vercelCompute": 0.774,
+      "vercelTransfer": 1.12,
+      "workers": 0.892,
+      "times": 3.11
+    }
+  ],
+  "meta": [
+    {
+      "label": "How",
+      "value": "US dollars per million requests at list prices of 22 December 2026 (live/cost.mjs has the prices and assumptions), from the CPU time measured on the hosts with vinext 1.4.9. Plan fees, included amounts, logs and transfer are left out. vercelCompute is without the CDN request fee of $2. vercelTransfer is what Vercel would add for the way from the function to its CDN if nothing is compressed there; Workers have no such fee."
+    }
+  ]
+}

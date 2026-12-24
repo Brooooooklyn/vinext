@@ -1,0 +1,54 @@
+{
+  "rows": [
+    {
+      "requests": 24,
+      "cachedRequests": 2,
+      "otherRequests": 22,
+      "costPages": 21,
+      "costCheaper": 21,
+      "costLow": 1.49,
+      "costHigh": 8,
+      "computeCheaper": 5,
+      "isolatesLow": 15,
+      "isolatesHigh": 19,
+      "hostedServed": 19,
+      "hostedMore": 17,
+      "hostedToday": 1.39,
+      "hostedFixedLow": 1.3,
+      "hostedFixedHigh": 3.3,
+      "hostedFixedRequests": 6,
+      "todayAll": 1.17,
+      "todayCached": 2.11,
+      "todayOther": 1.11,
+      "todaySolo": 1.29,
+      "fixedAll": 0.897,
+      "fixedCached": 0.627,
+      "fixedOther": 0.926,
+      "fixedSolo": 1.04,
+      "tunedAll": 0.822,
+      "tunedCached": 0.631,
+      "tunedOther": 0.842,
+      "tunedSolo": 1.02,
+      "nodeTodayAll": 1.04,
+      "nodeTodayCached": 0.925,
+      "nodeTodayOther": 1.08,
+      "nodeTodaySolo": 1,
+      "nodeFixedAll": 0.849,
+      "nodeFixedCached": 0.52,
+      "nodeFixedOther": 0.976,
+      "nodeFixedSolo": 0.876,
+      "nodeRequests": 9,
+      "nodeTodayOnWorkerd": 1.48,
+      "nodeFixedOnWorkerd": 0.906,
+      "relayToday": 6.34,
+      "relayFixed": 3.66,
+      "relayNext": 5.44
+    }
+  ],
+  "meta": [
+    {
+      "label": "How",
+      "value": "Geometric means of the ratios in local.json over the rows with inMean, and ranges over cost.json, live.json and live-ab.json. hosted: mean CPU time over that on Vercel. relay: CPU ms from results/relay.json."
+    }
+  ]
+}
