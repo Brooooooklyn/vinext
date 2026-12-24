@@ -4,14 +4,23 @@ import type { VinextMultiStageOutput } from "../server/multi-stage.js";
  * Generate the Worker entry of a multi-stage output: the adapter's module, and
  * the stages the adapter wants evaluated when the isolate starts. They follow
  * the adapter, request stage first, which is the order the adapter's own
- * `import()` calls evaluate them in.
+ * `import()` calls evaluate them in. With `nativeBodyRelay`, the module that
+ * exports `withNativeBodyRelay()`, the runtime sends another server's body
+ * itself.
  */
 export function generateMultiStageWorkerEntry({
   eagerStages,
   entry,
-}: Pick<VinextMultiStageOutput, "eagerStages" | "entry">): string {
+  nativeBodyRelay,
+}: Pick<VinextMultiStageOutput, "eagerStages" | "entry"> & { nativeBodyRelay?: string }): string {
   return [
-    `export { default } from ${JSON.stringify(entry)};`,
+    ...(nativeBodyRelay
+      ? [
+          `import handler from ${JSON.stringify(entry)};`,
+          `import { withNativeBodyRelay } from ${JSON.stringify(nativeBodyRelay)};`,
+          "export default withNativeBodyRelay(handler);",
+        ]
+      : [`export { default } from ${JSON.stringify(entry)};`]),
     `export * from ${JSON.stringify(entry)};`,
     ...(eagerStages ? ['import "virtual:vinext-request-stage";'] : []),
     ...(eagerStages === "all" ? ['import "virtual:vinext-response-stage";'] : []),

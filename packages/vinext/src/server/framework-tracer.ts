@@ -38,6 +38,8 @@ export type FrameworkTracingIntegration = {
     descriptor: ResolvedFrameworkSpanDescriptor,
     callback: (span: FrameworkTracingBackendSpan) => T,
   ): T;
+  /** Whether a span entered now may be recorded. Left out, it may be. */
+  isRecording?(): boolean;
   runWithDetachedContext?<T>(callback: () => T): T;
   withPropagatedContext?<T>(carrier: Headers, callback: () => T): T;
 };
@@ -55,6 +57,8 @@ export type FrameworkSpan = {
 export type FrameworkTracer = {
   captureActiveContext(): <T>(callback: () => T) => T;
   getActiveScopeSpan(): FrameworkSpan | undefined;
+  /** Whether any backend may record a span entered in the active context. */
+  isRecording(): boolean;
   runWithDetachedContext<T>(callback: () => T): T;
   trace<T>(descriptor: FrameworkSpanDescriptor, callback: (span: FrameworkSpan) => T): T;
   withPropagatedContext<T>(carrier: Headers, callback: () => T): T;
@@ -147,6 +151,10 @@ export function createFrameworkTracer(
         return span ? [span] : [];
       });
       return spans.length ? createCompositeSpan(spans) : undefined;
+    },
+
+    isRecording() {
+      return integrations.some((integration) => integration.isRecording?.() ?? true);
     },
 
     runWithDetachedContext<T>(callback: () => T): T {
