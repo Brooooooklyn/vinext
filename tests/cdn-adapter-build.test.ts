@@ -4,7 +4,8 @@ import path from "node:path";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 import { createBuilder } from "vite";
-import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
+import { responseStoreAdapter } from "../packages/cloudflare/src/cache/response-store-adapter.js";
 import { workersCacheCdnAdapter } from "../packages/cloudflare/src/cache/workers-cache-cdn-adapter.js";
 import { VINEXT_BUILD_LIFECYCLE_CONFIG } from "../packages/vinext/src/build/lifecycle.js";
 import vinext from "../packages/vinext/src/index.js";
@@ -261,4 +262,79 @@ describe("Cloudflare CDN adapter build output", () => {
       await fs.rm(pagesRoot, { recursive: true, force: true });
     }
   }, 120_000);
+});
+
+// The cold-start experiment, VINEXT_EXPERIMENT_EAGER=a|b.
+describe("Response Store adapter eager stages", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it.each([
+    { requestStage: false, responseStage: false, variant: undefined },
+    { requestStage: true, responseStage: false, variant: "a" },
+    { requestStage: true, responseStage: true, variant: "b" },
+  ])(
+    "evaluates the stages of variant $variant with the Worker entry",
+    async ({ requestStage, responseStage, variant }) => {
+      vi.stubEnv("VINEXT_EXPERIMENT_EAGER", variant);
+      const root = await fs.mkdtemp(path.join(os.tmpdir(), "vinext-eager-stages-"));
+      try {
+        await fs.symlink(CLOUDFLARE_NODE_MODULES, path.join(root, "node_modules"), "dir");
+        await fs.mkdir(path.join(root, "app"), { recursive: true });
+        await fs.writeFile(
+          path.join(root, "package.json"),
+          JSON.stringify({ name: "eager-stages", type: "module" }),
+        );
+        await fs.writeFile(
+          path.join(root, "app/layout.tsx"),
+          "export default function Layout({ children }) { return <html><body>{children}</body></html>; }\n",
+        );
+        await fs.writeFile(
+          path.join(root, "app/page.tsx"),
+          "export default function Page() { return <main>home</main>; }\n",
+        );
+        await fs.writeFile(
+          path.join(root, "wrangler.jsonc"),
+          JSON.stringify({
+            name: "eager-stages",
+            compatibility_date: "2026-09-02",
+            compatibility_flags: ["nodejs_compat"],
+            main: "vinext/server/fetch-handler",
+            assets: { not_found_handling: "none", binding: "ASSETS" },
+          }),
+        );
+
+        const { cloudflare } = (await import(pathToFileURL(CLOUDFLARE_PLUGIN_PATH).href)) as {
+          cloudflare: (options: {
+            viteEnvironment: { name: string; childEnvironments: string[] };
+          }) => import("vite").Plugin;
+        };
+        const builder = await createBuilder({
+          root,
+          configFile: false,
+          logLevel: "silent",
+          plugins: [
+            vinext({ appDir: root, cache: responseStoreAdapter() }),
+            cloudflare({ viteEnvironment: { name: "rsc", childEnvironments: ["ssr"] } }),
+          ],
+        });
+        await builder.buildApp();
+
+        const serverDir = path.join(root, "dist/server");
+        const manifest = await readManifest(serverDir);
+        const workerEntry = Object.values(manifest).find((chunk) => chunk.file === "index.js");
+        expect(workerEntry).toBeDefined();
+        const workerClosure = await readStaticClosure(serverDir, manifest, workerEntry!);
+        // Each stage's generated entry imports its own cacheability module.
+        const importsModule = (name: string) =>
+          new RegExp(`["'][./]*${name}\\.js["']`).test(workerClosure);
+        expect(importsModule("__vinext_cacheability_request_projection")).toBe(requestStage);
+        expect(importsModule("__vinext_cacheability_manifest")).toBe(responseStage);
+        // The SSR bundle stays behind import(), as in the single-stage build.
+        expect(workerClosure).not.toMatch(/(?:from|import)\s*["'][^"']*ssr\/index\.js["']/);
+      } finally {
+        await fs.rm(root, { recursive: true, force: true });
+      }
+    },
+    120_000,
+  );
 });

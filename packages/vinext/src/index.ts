@@ -94,6 +94,7 @@ import {
   rootBoundaryRouteFiles,
 } from "./entries/app-rsc-manifest.js";
 import { generateSsrEntry } from "./entries/app-ssr-entry.js";
+import { generateMultiStageWorkerEntry } from "./entries/multi-stage-worker-entry.js";
 import { resolveRuntimeEntryModule } from "./entries/runtime-entry-module.js";
 import {
   VIRTUAL_USE_CACHE_MEMORY_SIZE,
@@ -6541,11 +6542,7 @@ export default function vinext(options: VinextOptions = {}): PluginOption[] {
         async handler(id) {
           if (id === RESOLVED_WORKER_ENTRY) {
             if (selectedMultiStageOutput?.type === "multi-stage") {
-              return [
-                `export { default } from ${JSON.stringify(selectedMultiStageOutput.entry)};`,
-                `export * from ${JSON.stringify(selectedMultiStageOutput.entry)};`,
-                "",
-              ].join("\n");
+              return generateMultiStageWorkerEntry(selectedMultiStageOutput);
             }
             const entry = hasAppDir
               ? "vinext/server/app-router-entry"

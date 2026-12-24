@@ -36,6 +36,20 @@ export type ResponseStoreAdapterOptions = {
 };
 
 /**
+ * The cold-start experiment, selected when the Vite config is evaluated:
+ * `VINEXT_EXPERIMENT_EAGER=a` evaluates the request stage when the isolate
+ * starts, `b` the response stage too. Unset, every stage stays behind
+ * `import()`.
+ */
+function readEagerStages(): "request" | "all" | undefined {
+  const variant = process.env.VINEXT_EXPERIMENT_EAGER;
+  if (!variant) return undefined;
+  if (variant === "a") return "request";
+  if (variant === "b") return "all";
+  throw new Error(`VINEXT_EXPERIMENT_EAGER must be "a" or "b", got ${JSON.stringify(variant)}`);
+}
+
+/**
  * Use Workers Response Store for both vinext response-stage and data caching.
  * Service-binding mode keeps storage in a separate cache Worker. Self-contained
  * mode keeps the same API and loopback in the application Worker.
@@ -77,6 +91,7 @@ export function responseStoreAdapter(options: ResponseStoreAdapterOptions = {}) 
   };
   const runtimeOptions =
     Object.keys(configuredOptions).length === 0 ? {} : { options: configuredOptions };
+  const eagerStages = readEagerStages();
   const workerEntry = fileURLToPath(
     import.meta.resolve(
       mode === "self-contained"
@@ -93,6 +108,7 @@ export function responseStoreAdapter(options: ResponseStoreAdapterOptions = {}) 
       adapter: fileURLToPath(import.meta.resolve("./response-store-cdn.runtime.js")),
       ...runtimeOptions,
       output: {
+        ...(eagerStages === undefined ? {} : { eagerStages }),
         entry: workerEntry,
         matchesBuild({ plugins }: { plugins: readonly { name?: string }[] }) {
           return plugins.some(
