@@ -1,9 +1,9 @@
 /**
  * The image CDNs unpic recognizes from a URL, copied from its data files
  * (unpic/esm/data/{domains,subdomains,paths}.js) without the name of the CDN.
- * The component of @unpic/react doesn't tell whether it recognized one.
- * tests/image-cdn.test.ts fails when unpic recognizes a CDN that is missing
- * here.
+ * The browser needs them to know whether it needs unpic at all, whose URL
+ * formats are 7 KB compressed. tests/image-cdn.test.ts fails when unpic
+ * recognizes a CDN that is missing here.
  */
 const CDN_HOSTNAMES = [
   "images.ctfassets.net",

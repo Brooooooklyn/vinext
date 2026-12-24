@@ -3,8 +3,9 @@ import { expect, test, type Page, type APIRequestContext } from "@playwright/tes
 // The remote image checks of next/image should load only on the routes that
 // render it, never with the runtime on every route.
 const REMOTE_CHECK_MARKER = "is not configured in images.remotePatterns";
-// Those checks use ipaddr.js on the server. The browser has a smaller version.
-const IPADDR_MARKER = "neither IPv6 nor IPv4";
+// Those checks use ipaddr.js on the server. The browser has a smaller version,
+// and loads unpic only for an image on an image CDN (see image-cdn.spec.ts).
+const LIBRARY_MARKERS = ["neither IPv6 nor IPv4", "ci_url_encoded"];
 
 async function loadedScripts(page: Page, request: APIRequestContext, path: string) {
   await page.goto(path);
@@ -28,6 +29,6 @@ test("only routes that render next/image load its remote image checks", async ({
 
   const image = await loadedScripts(page, request, "/nextjs-compat/image-blur-placeholder");
   expect(image).toContain(REMOTE_CHECK_MARKER);
-  expect(image).not.toContain(IPADDR_MARKER);
+  for (const marker of LIBRARY_MARKERS) expect(image).not.toContain(marker);
   await expect(page.locator("#transparent-image")).toBeVisible();
 });

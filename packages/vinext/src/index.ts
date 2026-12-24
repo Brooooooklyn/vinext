@@ -689,8 +689,8 @@ const APP_CLIENT_OPTIONAL_OPTIMIZE_DEPS_INCLUDE = Object.freeze([
 // scan never crawls them. An installed vinext serves them raw from node_modules, and Vite does not
 // pre-bundle the bare imports of files inside node_modules. A linked vinext
 // lives outside node_modules, so Vite would discover these on the first
-// request that renders next/image or next/web-vitals and reload. The browser
-// never loads ipaddr.js (see plugins/browser-shims.ts).
+// request that renders next/web-vitals or a next/image on an image CDN and
+// reload. The browser never loads ipaddr.js (see plugins/browser-shims.ts).
 const CLIENT_OPTIONAL_OPTIMIZE_DEPS_INCLUDE = Object.freeze([
   "vinext > @unpic/react",
   "vinext > web-vitals",
