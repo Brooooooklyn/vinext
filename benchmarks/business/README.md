@@ -69,7 +69,8 @@ node live/static.mjs                          # a page from the Worker against t
 
 (*) First deploy the HTML of the landing page as `/_next/static/bench/landing.html`.
 
-`<run>` is a file such as `live/results/next-<time>.json`. `live/capture.mjs` needs Playwright in `NODE_PATH` and a proxy in `HTTPS_PROXY`.
+`<run>` is a file such as `live/results/next-<time>.json`. `report/data.mjs` reads the two runs on Vercel by their names: change them there
+for new runs. `live/capture.mjs` needs Playwright in `NODE_PATH` and a proxy in `HTTPS_PROXY`.
 
 CPU time on Vercel is the process's own counter, read before and after each scenario. On Workers it is `cpuTimeMs` of the Worker and
 its cache Workers. Tracing is off when CPU is measured, and a second run with tracing on shows what a request waits for.
@@ -80,6 +81,13 @@ its cache Workers. Tracing is off when CPU is measured, and a second run with tr
 `static-live.json`). `layers.json` compares each pull request with the one below it. The raw files of the hosted runs are not committed.
 
 [experiments/](experiments/README.md) has the changes to vinext and workerd that the measurements suggested.
+
+## Report
+
+`node report/data.mjs` turns `results/` and `live/results/` into the tables in `report/data/`. Without `live/results/`, which is not committed, the
+tables of the hosted runs stay as they are. `report/index.html` with `report/report.js` shows the tables, but only where the globals `dash` and `d3`
+exist: they are not in this repository. The numbers marked `data-draw="num"` in the text come from those tables. The others, such as ranges and percentages, were typed by hand:
+check them after new measurements. The tables about the patches are written by hand in `report/words.mjs`.
 
 ## What to know before quoting a number
 

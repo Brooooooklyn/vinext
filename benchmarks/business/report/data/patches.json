@@ -1,0 +1,88 @@
+{
+  "rows": [
+    {
+      "n": "1",
+      "change": "Pages that can never be stored no longer ask the page cache before they render.",
+      "helps": "Time inside the Worker. On the product page that question took 108 ms in the traced run of 22 December and about 177 ms on 23 December.",
+      "watch": "Pages that the build knows to be never stored answer X-Vinext-Cache: BYPASS instead of MISS. Others, such as the admin table, still ask once a minute in each isolate."
+    },
+    {
+      "n": "2",
+      "change": "An isolate can load all code when it starts. Off unless switched on for the build.",
+      "helps": "Cold starts on Cloudflare. With patches 1 to 10 and this one switched on, the first answer took 389 ms in the median of five samples, today's vinext 629 in the same turns. With this one off, five other samples gave 549 against 687, so part of the gain comes from the other patches. No effect on one machine.",
+      "watch": "Only when switched on: stylesheets are split and ordered in another way."
+    },
+    {
+      "n": "3",
+      "change": "React's HTML is turned into bytes 16 KB at a time instead of piece by piece.",
+      "helps": "CPU time of large pages.",
+      "watch": "Nothing known."
+    },
+    {
+      "n": "4",
+      "change": "Browsers no longer load code of the App Router that a page does not use.",
+      "helps": "16 KB less JavaScript on a first visit.",
+      "watch": "In apps with both routers, App Router pages load one more file and 0.4 KB more for the last of these changes (layer 16 of the stack). Their HTML is 0.1 KB larger for it."
+    },
+    {
+      "n": "5",
+      "change": "The built-in 401 and 403 pages are not part of every page any more, and cached pages are handed over whole.",
+      "helps": "Page size, and CPU time of cached pages.",
+      "watch": "Titles and other tags from generateMetadata() that are ready when the document starts are now in <head>, as in Next.js, not in <body>."
+    },
+    {
+      "n": "6",
+      "change": "Fewer promises and wrappers between a request and its page.",
+      "helps": "CPU time of cached pages: about 15 to 20% less. For other requests this run shows no clear gain. Measured on its own, layer 23 of the stack took about 20% off the CPU time of the JSON search.",
+      "watch": "Nothing known."
+    },
+    {
+      "n": "7",
+      "change": "Links from the Pages Router to the App Router no longer load whole documents ahead.",
+      "helps": "Traffic and server work.",
+      "watch": "Nothing known."
+    },
+    {
+      "n": "8",
+      "change": "The App Router's error pages are not loaded on pages of the Pages Router.",
+      "helps": "JavaScript of the Pages Router: 153 to 127 KB, together with patch 4.",
+      "watch": "Nothing known."
+    },
+    {
+      "n": "9",
+      "change": "Answers that are complete, such as JSON or a cached page, skip JavaScript streams and carry a Content-Length. A Route Handler whose answer is not cached must return a NextResponse for this, not a plain Response.",
+      "helps": "CPU time of APIs and cached pages.",
+      "watch": "Under many parallel requests workerd holds more memory. The Node.js server does not compress such answers under 1,024 bytes. Work that a Route Handler does not await can be cut off behind a large answer."
+    },
+    {
+      "n": "10",
+      "change": "The same for answers that pass the Response Store on Cloudflare.",
+      "helps": "Meant to save CPU time of APIs on Cloudflare. The hosted run, with 34 requests for each of two APIs, was too small to show it.",
+      "watch": "Nothing known."
+    },
+    {
+      "n": "11",
+      "change": "vinext's Node.js server reserves less memory for each answer that it compresses with zstd, and tells zstd the size of complete answers.",
+      "helps": "Self-hosting without a CDN that compresses. Workers are not affected.",
+      "watch": "The admin table, a streamed page of 660 KB, gets 10% larger, which is still smaller than with gzip. The product page grows by 0.5%."
+    },
+    {
+      "n": "12",
+      "change": "next/image no longer brings the address formats of all image services to every page, only to pages that show an image from one of them.",
+      "helps": "10 KB less JavaScript on every measured page.",
+      "watch": "On pages with images from an image service: 2 KB less instead of 10, and after a click to such a page the first photos of a visit appear about 0.2 s later on a slow connection. Not tested in Firefox and Safari."
+    },
+    {
+      "n": "13",
+      "change": "A route that returns another server's stream unchanged, such as an AI provider's answer, lets workerd pass it on itself.",
+      "helps": "CPU time of such streams. On one machine: about 40% less with 50 chunks, 15 to 20% less with 10, no change with one. On Cloudflare, median: 6 ms instead of 19 with 50 chunks, 5 instead of 8 with 10.",
+      "watch": "Needs compatibility date 2026-11-17, or two flags, and a workerd from mid-October 2026 or later. No gain for apps whose Worker has an entry of its own that calls vinext, or for routes that call after() before they answer."
+    }
+  ],
+  "meta": [
+    {
+      "label": "How",
+      "value": "Written by hand. experiments/README.md names the pull requests of each patch. The figures are from the other tables of this report."
+    }
+  ]
+}

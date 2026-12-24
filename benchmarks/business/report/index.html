@@ -1,0 +1,1339 @@
+<meta name="dash-one-writer" />
+<meta name="dash-form" content="freeform" />
+<style>
+  .vb {
+    container-type: inline-size;
+    max-width: 1040px;
+    margin: 0 auto;
+    font-family: var(--font-anthropic-sans);
+    font-size: var(--cds-font-size-body);
+    color: var(--color-fg);
+    line-height: 1.55;
+  }
+  .vb-title {
+    font-family: var(--font-anthropic-serif);
+    font-weight: 400;
+    font-size: clamp(28px, 4.4vw, 42px);
+    line-height: 1.15;
+    margin: 0 0 var(--cds-gap-md);
+    text-wrap: balance;
+  }
+  .vb-lead {
+    font-size: var(--cds-font-size-heading);
+    line-height: 1.5;
+    max-width: 66ch;
+    margin: 0 0 var(--cds-gap-xl);
+  }
+  .vb-h2 {
+    font-family: var(--font-anthropic-serif);
+    font-weight: 400;
+    font-size: 26px;
+    line-height: 1.25;
+    margin: 0 0 var(--cds-gap-sm);
+    text-wrap: balance;
+  }
+  .vb-h3 {
+    font-size: var(--cds-font-size-body);
+    font-weight: var(--cds-font-weight-medium);
+    margin: var(--cds-gap-lg) 0 var(--cds-gap-xs);
+  }
+  .vb-p {
+    max-width: 68ch;
+    margin: 0 0 var(--cds-gap-md);
+  }
+  .vb-section {
+    margin: 56px 0 0;
+  }
+  .vb b {
+    font-weight: var(--cds-font-weight-medium);
+    font-variant-numeric: tabular-nums;
+  }
+  .vb-tiles {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+    gap: var(--cds-gap-md);
+  }
+  .vb-tile {
+    background: var(--color-panel);
+    border: 1px solid var(--color-border-line);
+    border-radius: var(--cds-radius);
+    padding: var(--cds-pad-lg);
+  }
+  .vb-tile-label {
+    font-weight: var(--cds-font-weight-medium);
+    margin: 0 0 var(--cds-gap-xs);
+  }
+  .vb-tile-value {
+    font-family: var(--font-anthropic-serif);
+    font-size: 34px;
+    line-height: 1.15;
+    white-space: nowrap;
+  }
+  .vb-tile-note {
+    color: var(--color-fg-muted);
+    font-size: var(--cds-font-size-caption);
+    margin: var(--cds-gap-xs) 0 0;
+  }
+  .vb-card {
+    background: var(--color-panel);
+    border: 1px solid var(--color-border-line);
+    border-radius: var(--cds-radius);
+    padding: var(--cds-pad-lg);
+  }
+  .vb-card + .vb-card,
+  .vb-card + .vb-details,
+  .vb-details + .vb-card {
+    margin-top: var(--cds-gap-md);
+  }
+  .vb-card-title {
+    font-weight: var(--cds-font-weight-medium);
+    margin: 0;
+  }
+  .vb-card-note {
+    color: var(--color-fg-muted);
+    font-size: var(--cds-font-size-caption);
+    margin: 2px 0 var(--cds-gap-sm);
+    max-width: 80ch;
+  }
+  .vb-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 18px;
+    font-size: var(--cds-font-size-caption);
+    color: var(--cds-text-secondary);
+    margin: 0 0 var(--cds-gap-sm);
+    padding: 0;
+    list-style: none;
+  }
+  .vb-legend li {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .vb-key {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    display: inline-block;
+  }
+  .vb-key-line {
+    width: 2px;
+    height: 14px;
+    border-radius: 0;
+    background: var(--cds-chart-reference);
+  }
+  .vb-key-diamond {
+    width: 9px;
+    height: 9px;
+    border-radius: 1px;
+    transform: rotate(45deg);
+  }
+  .vb-chart {
+    position: relative;
+    min-height: 200px;
+  }
+  .vb-chart svg {
+    display: block;
+    width: 100%;
+  }
+  .vb-chart text {
+    font-family: var(--font-anthropic-sans);
+    font-size: var(--cds-font-size-caption);
+    fill: var(--cds-text-secondary);
+  }
+  .vb-chart .vb-row-label {
+    fill: var(--color-fg);
+  }
+  .vb-tip {
+    position: absolute;
+    pointer-events: none;
+    background: var(--cds-surface-popover);
+    border: 1px solid var(--cds-border);
+    box-shadow: var(--cds-shadow-popover);
+    border-radius: var(--cds-radius);
+    padding: 8px 10px;
+    font-size: var(--cds-font-size-caption);
+    line-height: 1.5;
+    max-width: 260px;
+    z-index: 2;
+  }
+  .vb-tip strong {
+    display: block;
+    font-weight: var(--cds-font-weight-medium);
+  }
+  .vb-scroll {
+    overflow-x: auto;
+  }
+  .vb-table {
+    border-collapse: collapse;
+    width: 100%;
+    font-size: var(--cds-font-size-caption);
+    font-variant-numeric: tabular-nums;
+  }
+  .vb-table th,
+  .vb-table td {
+    text-align: right;
+    padding: 6px 10px;
+    border-bottom: 1px solid var(--color-border-line);
+    vertical-align: top;
+  }
+  .vb-table th {
+    font-weight: var(--cds-font-weight-medium);
+    color: var(--cds-text-secondary);
+    vertical-align: bottom;
+  }
+  .vb-table th:first-child,
+  .vb-table td:first-child {
+    text-align: left;
+    padding-left: 0;
+    min-width: 150px;
+  }
+  .vb-table .vb-group {
+    text-align: center;
+    border-bottom: 1px solid var(--color-border-line);
+  }
+  .vb-words td,
+  .vb-words th {
+    text-align: left;
+  }
+  .vb-words td:not(:first-child),
+  .vb-words th:not(:first-child) {
+    min-width: 180px;
+  }
+  .vb-num {
+    font-variant-numeric: tabular-nums;
+  }
+  .vb-p .vb-num,
+  .vb-lead .vb-num,
+  .vb-list .vb-num {
+    font-weight: var(--cds-font-weight-medium);
+  }
+  .vb-score td:not(:first-child):not(:last-child) {
+    white-space: nowrap;
+  }
+  .vb-table.vb-patches th:first-child,
+  .vb-table.vb-patches td:first-child {
+    min-width: 0;
+    width: 48px;
+  }
+  .vb-patches td:nth-child(2) {
+    min-width: 220px;
+  }
+  .vb-score td:nth-child(5),
+  .vb-score th:nth-child(5) {
+    text-align: left;
+    white-space: nowrap;
+  }
+  .vb-score td:last-child,
+  .vb-score th:last-child {
+    text-align: left;
+    min-width: 240px;
+  }
+  .vb-mark {
+    display: inline-block;
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    margin-right: 6px;
+  }
+  .vb .vb-after {
+    margin-top: var(--cds-gap-md);
+  }
+  .vb-details {
+    margin-top: var(--cds-gap-md);
+  }
+  .vb-details summary {
+    cursor: pointer;
+    color: var(--cds-text-secondary);
+    font-size: var(--cds-font-size-caption);
+  }
+  .vb-list {
+    max-width: 72ch;
+    margin: 0 0 var(--cds-gap-md);
+    padding-left: 1.2em;
+  }
+  .vb-list li {
+    margin: 0 0 6px;
+  }
+  .vb-two {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr));
+    gap: var(--cds-gap-md);
+  }
+  .vb-two .vb-card + .vb-card {
+    margin-top: 0;
+  }
+  @container (max-width: 560px) {
+    .vb-table th,
+    .vb-table td {
+      padding-left: 6px;
+      padding-right: 6px;
+    }
+    .vb-table th:first-child,
+    .vb-table td:first-child {
+      min-width: 104px;
+    }
+  }
+  @media print {
+    .vb-details > * {
+      display: block;
+    }
+  }
+</style>
+
+<main class="vb">
+  <h1 class="vb-title" id="title">vinext on Workers against Next.js on Vercel</h1>
+  <p class="vb-lead" id="lead">
+    The same Next.js app, a shop with a back office and APIs, was built with vinext and with
+    Next.js. On one CPU core at full load, today's vinext on workerd needs
+    <span
+      class="vb-num"
+      data-draw="num"
+      data-source="summary"
+      data-field="todayAll"
+      data-row="0"
+      data-format="times"
+      >—</span
+    >
+    the CPU time of Next.js on Node.js, on average over
+    <span
+      class="vb-num"
+      data-draw="num"
+      data-source="summary"
+      data-field="requests"
+      data-row="0"
+      data-format="int"
+      >—</span
+    >
+    kinds of request. With the patches of this study it needs
+    <span
+      class="vb-num"
+      data-draw="num"
+      data-source="summary"
+      data-field="fixedCached"
+      data-row="0"
+      data-format="times"
+      >—</span
+    >
+    for cached pages and
+    <span
+      class="vb-num"
+      data-draw="num"
+      data-source="summary"
+      data-field="fixedOther"
+      data-row="0"
+      data-format="times"
+      >—</span
+    >
+    for all others. On the two hosts, Cloudflare and Vercel, Workers cost less for all
+    <span
+      class="vb-num"
+      data-draw="num"
+      data-source="summary"
+      data-field="costPages"
+      data-row="0"
+      data-format="int"
+      >—</span
+    >
+    requests that were priced, but vinext still uses more CPU time than Next.js on Vercel.
+  </p>
+
+  <div class="vb-tiles" id="headlines">
+    <section class="vb-tile" id="tile-cpu" data-embeddable>
+      <p class="vb-tile-label">CPU per request, against Next.js</p>
+      <div class="vb-tile-value">
+        <span
+          class="vb-num"
+          data-draw="num"
+          data-source="summary"
+          data-field="todayOther"
+          data-row="0"
+          data-format="times"
+          >—</span
+        >
+        →
+        <span
+          class="vb-num"
+          data-draw="num"
+          data-source="summary"
+          data-field="fixedOther"
+          data-row="0"
+          data-format="times"
+          >—</span
+        >
+      </div>
+      <p class="vb-tile-note">
+        today → with the patches, one machine, without cached pages. Cached pages:
+        <span
+          class="vb-num"
+          data-draw="num"
+          data-source="summary"
+          data-field="todayCached"
+          data-row="0"
+          data-format="times"
+          >—</span
+        >
+        →
+        <span
+          class="vb-num"
+          data-draw="num"
+          data-source="summary"
+          data-field="fixedCached"
+          data-row="0"
+          data-format="times"
+          >—</span
+        >
+      </p>
+    </section>
+    <section class="vb-tile" id="tile-wall" data-embeddable>
+      <p class="vb-tile-label">Product page, time inside the Worker</p>
+      <div class="vb-tile-value">
+        <span
+          class="vb-num"
+          data-draw="num"
+          data-source="live-ab"
+          data-field="wallBefore"
+          data-where="id=product-ssr"
+          data-format="int"
+          >—</span
+        >
+        →
+        <span
+          class="vb-num"
+          data-draw="num"
+          data-source="live-ab"
+          data-field="wallAfter"
+          data-where="id=product-ssr"
+          data-format="ms"
+          >—</span
+        >
+      </div>
+      <p class="vb-tile-note">
+        today → with the patches. Live on Cloudflare, median, with 3 API calls
+      </p>
+    </section>
+    <section class="vb-tile" id="tile-cold" data-embeddable>
+      <p class="vb-tile-label">Cold start, first product page</p>
+      <div class="vb-tile-value">
+        <span
+          class="vb-num"
+          data-draw="num"
+          data-source="cold-local"
+          data-field="ms"
+          data-where="id=vinext-workerd%7Ctoday%7Cproduct-ssr"
+          data-format="int"
+          >—</span
+        >
+        <span class="vb-tile-note">vs</span>
+        <span
+          class="vb-num"
+          data-draw="num"
+          data-source="cold-local"
+          data-field="ms"
+          data-where="id=next-vercel-fn%7Cbytecode%7Cproduct-ssr"
+          data-format="ms"
+          >—</span
+        >
+      </div>
+      <p class="vb-tile-note">
+        workerd against the code of the Vercel function with a bytecode cache, on one machine
+      </p>
+    </section>
+    <section class="vb-tile" id="tile-cost" data-embeddable>
+      <p class="vb-tile-label">A million product pages</p>
+      <div class="vb-tile-value">
+        <span
+          class="vb-num"
+          data-draw="num"
+          data-source="cost"
+          data-field="workers"
+          data-where="id=product-ssr"
+          data-format="usd"
+          >—</span
+        >
+        <span class="vb-tile-note">vs</span>
+        <span
+          class="vb-num"
+          data-draw="num"
+          data-source="cost"
+          data-field="vercel"
+          data-where="id=product-ssr"
+          data-format="usd"
+          >—</span
+        >
+      </div>
+      <p class="vb-tile-note">Workers against Vercel Pro, list prices, vinext as it is today</p>
+    </section>
+  </div>
+
+  <section class="vb-section" id="score">
+    <h2 class="vb-h2">Where vinext is ahead, and where it is not</h2>
+    <p class="vb-p">
+      Smaller is better in every row. The last two columns compare Next.js with the patched vinext,
+      and give the reason or what would help next.
+    </p>
+    <div class="vb-card" id="score-table">
+      <div class="vb-scroll">
+        <table class="vb-table vb-score" data-source="score" data-row-key="id">
+          <thead>
+            <tr>
+              <th data-field="measure">Measure</th>
+              <th data-field="today">vinext today</th>
+              <th data-field="fixed">with patches</th>
+              <th data-field="next">Next.js</th>
+              <th data-field="ahead" data-mark>Ahead</th>
+              <th data-field="step">Reason, or what would help next</th>
+            </tr>
+          </thead>
+          <tbody data-draw="rows"></tbody>
+        </table>
+      </div>
+      <p class="vb-card-note vb-after">
+        CPU times are multiples of Next.js, except for the compressed JSON API, which is in ms with
+        both on Node.js. These rows come from Cloudflare and Vercel: CPU time on the hosts, time in
+        the server, first byte, the two requests after 20 quiet minutes, and price. All others come
+        from one machine, with Next.js on Node.js 26; the cold start there is that of the Vercel
+        function's code with a bytecode cache. The CPU time on the hosts covers the requests that
+        were measured with and without the patches; over all
+        <span
+          class="vb-num"
+          data-draw="num"
+          data-source="summary"
+          data-field="hostedServed"
+          data-row="0"
+          data-format="int"
+          >—</span
+        >
+        requests that reach a server on Vercel, today's vinext needs
+        <span
+          class="vb-num"
+          data-draw="num"
+          data-source="summary"
+          data-field="hostedToday"
+          data-row="0"
+          data-format="times"
+          >—</span
+        >. "Even" means less than 10% apart, or less than 20% for the compressed JSON API, a single
+        request on one machine. The 8.8 ms of today's vinext in that row come from an earlier run,
+        in which Next.js needed 2.2 ms. The price with patches is calculated: $0.66 less because the
+        page cache is no longer asked, and $0.32 less for CPU time, which is within the noise of the
+        hosted runs.
+      </p>
+    </div>
+  </section>
+
+  <section class="vb-section" id="cpu">
+    <h2 class="vb-h2">CPU time on the same machine</h2>
+    <p class="vb-p">
+      Each server had one core and one JavaScript thread: a single workerd isolate against a single
+      Node.js process. The chart shows vinext's CPU time per request as a multiple of Next.js. Left
+      of the line, vinext needs less.
+    </p>
+    <div class="vb-card" id="cpu-chart" data-embeddable data-source="local">
+      <p class="vb-card-title">CPU per request, Next.js = 1</p>
+      <p class="vb-card-note">
+        64 requests at a time, except in eight rows: 8 for the admin table, the login and the social
+        image, 16 for the CSV export and the upload, 128 for the API over 5 other APIs, 256 for the
+        dashboard and 400 for the chat. Median of three to five rounds; the thin lines run from the
+        lowest to the highest round, and the wider, paler line only joins the two dots. The averages
+        on this page leave out the pages renewed every second and the mixed traffic. Logarithmic
+        scale.
+      </p>
+      <ul class="vb-legend">
+        <li><span class="vb-key" style="background: var(--cds-chart-muted)"></span>vinext today</li>
+        <li><span class="vb-key vb-c0"></span>vinext with the patches</li>
+        <li><span class="vb-key vb-key-line"></span>Next.js on Node.js 26</li>
+      </ul>
+      <div class="vb-chart dash-skeleton" data-draw="cpu-chart"></div>
+    </div>
+    <ul class="vb-list vb-after">
+      <li>
+        <b>One request at a time.</b> Then the patched vinext needs
+        <span
+          class="vb-num"
+          data-draw="num"
+          data-source="summary"
+          data-field="fixedSolo"
+          data-row="0"
+          data-format="times"
+          >—</span
+        >
+        the CPU time of Next.js on average, and today's
+        <span
+          class="vb-num"
+          data-draw="num"
+          data-source="summary"
+          data-field="todaySolo"
+          data-row="0"
+          data-format="times"
+          >—</span
+        >.
+      </li>
+      <li>
+        <b>vinext on Node.js.</b> In
+        <span
+          class="vb-num"
+          data-draw="num"
+          data-source="summary"
+          data-field="nodeRequests"
+          data-row="0"
+          data-format="int"
+          >—</span
+        >
+        kinds of request vinext also ran on Node.js. There today's vinext needs
+        <span
+          class="vb-num"
+          data-draw="num"
+          data-source="summary"
+          data-field="nodeTodayAll"
+          data-row="0"
+          data-format="times"
+          >—</span
+        >
+        the CPU time of Next.js, and on workerd
+        <span
+          class="vb-num"
+          data-draw="num"
+          data-source="summary"
+          data-field="nodeTodayOnWorkerd"
+          data-row="0"
+          data-format="times"
+          >—</span
+        >
+        for the same requests. With the patches it needs
+        <span
+          class="vb-num"
+          data-draw="num"
+          data-source="summary"
+          data-field="nodeFixedAll"
+          data-row="0"
+          data-format="times"
+          >—</span
+        >
+        on Node.js and
+        <span
+          class="vb-num"
+          data-draw="num"
+          data-source="summary"
+          data-field="nodeFixedOnWorkerd"
+          data-row="0"
+          data-format="times"
+          >—</span
+        >
+        on workerd. So most of today's gap comes from the way vinext and workerd work together, not
+        from rendering.
+      </li>
+      <li>
+        <b>Streamed AI answers</b> are the one request where the patched vinext stays far behind,
+        with
+        <span
+          class="vb-num"
+          data-draw="num"
+          data-source="local"
+          data-field="fixedRatio"
+          data-where="id=api-chat"
+          data-format="times"
+          >—</span
+        >
+        the CPU time of Next.js. The chat sends 50 small chunks. Most of the gap comes from workerd:
+        the same route without a framework needs about twice the CPU time of Node.js there. vinext
+        adds about as much as Next.js does, about 1 ms of it for a JavaScript stream around every
+        answer. No safe patch was found. Half as many chunks of twice the size made the answer 41%
+        cheaper.
+      </li>
+      <li>
+        <b>Answers passed on from an AI provider.</b> If a route returns the provider's stream
+        unchanged, workerd can pass it on itself with patch 13. An answer of 50 chunks then takes
+        <span
+          class="vb-num"
+          data-draw="num"
+          data-source="summary"
+          data-field="relayFixed"
+          data-row="0"
+          data-format="n1"
+          >—</span
+        >
+        ms of CPU time, instead of
+        <span
+          class="vb-num"
+          data-draw="num"
+          data-source="summary"
+          data-field="relayToday"
+          data-row="0"
+          data-format="n1"
+          >—</span
+        >. Next.js needs
+        <span
+          class="vb-num"
+          data-draw="num"
+          data-source="summary"
+          data-field="relayNext"
+          data-row="0"
+          data-format="n1"
+          >—</span
+        >
+        ms. This comes from a run of its own and is not part of the averages. On the hosts, the
+        median of 36 answers was 6 ms with the patch, 19 without it and 30 for Next.js on Vercel.
+        The averages are higher and too uneven to compare, because the first answer of each new
+        isolate takes much longer. Routes that change the stream, as many AI libraries do, gain
+        nothing.
+      </li>
+      <li>
+        <b>ETags.</b> Next.js computes an ETag for each cached page and for the pages and the JSON
+        of the Pages Router, and vinext does not. On the landing page that is about a quarter of
+        Next.js's CPU time.
+      </li>
+      <li>
+        <b>Memory limit.</b> workerd ran with the 128 MB limit of Workers, Node.js without a limit.
+        Without its limit, workerd needed 13 to 21% less CPU in two earlier runs, and 80 to 190 MB
+        more memory.
+      </li>
+    </ul>
+    <details class="vb-details" id="cpu-table">
+      <summary>All values: CPU time, response time without load, memory</summary>
+      <div class="vb-scroll">
+        <table class="vb-table" data-source="local" data-row-key="id">
+          <thead>
+            <tr>
+              <td></td>
+              <td class="vb-group" colspan="7">CPU ms per request, full load</td>
+              <td class="vb-group" colspan="3">CPU ms, one request at a time</td>
+              <td class="vb-group" colspan="3">Response time, ms, one at a time</td>
+              <td class="vb-group" colspan="4">Memory, MB</td>
+            </tr>
+            <tr>
+              <th data-field="page">Request</th>
+              <th data-field="todayCpu" data-format="n2">vinext today</th>
+              <th data-field="fixedCpu" data-format="n2">with patches</th>
+              <th data-field="tunedCpu" data-format="n2">and tuned workerd</th>
+              <th data-field="nodeTodayCpu" data-format="n2">vinext today, on Node.js</th>
+              <th data-field="nodeFixedCpu" data-format="n2">with patches, on Node.js</th>
+              <th data-field="nextCpu" data-format="n2">Next.js, Node 26</th>
+              <th data-field="next24Cpu" data-format="n2">Next.js, Node 24</th>
+              <th data-field="todaySolo" data-format="n2">vinext today</th>
+              <th data-field="fixedSolo" data-format="n2">with patches</th>
+              <th data-field="nextSolo" data-format="n2">Next.js</th>
+              <th data-field="todayAlone" data-format="n2">vinext today</th>
+              <th data-field="fixedAlone" data-format="n2">with patches</th>
+              <th data-field="nextAlone" data-format="n2">Next.js</th>
+              <th data-field="todayMb" data-format="int">vinext today</th>
+              <th data-field="fixedMb" data-format="int">with patches</th>
+              <th data-field="tunedMb" data-format="int">and tuned workerd</th>
+              <th data-field="nextMb" data-format="int">Next.js</th>
+            </tr>
+          </thead>
+          <tbody data-draw="rows"></tbody>
+        </table>
+      </div>
+      <p class="vb-card-note vb-after">
+        Tuned workerd: faster byte copies, more room for new objects and one switch, all described
+        below. Response time is what the client on the same machine sees. It includes the waits for
+        the test API, a small server that stands in for the shop's back end: 5 to 20 ms per call, up
+        to 150 on the dashboard. The chat takes a second because it sends 50 chunks 20 ms apart.
+        Memory is that of the whole process right after the load. It can be above 128 MB, because
+        workerd's limit is for one isolate and not for the process. It does not say how much memory
+        each server needs. After the Server Action, vinext asks the test API twice and Next.js once:
+        when vinext renders the page again, it does not combine equal fetch() calls. The patches do
+        not change that.
+      </p>
+    </details>
+  </section>
+
+  <section class="vb-section" id="live">
+    <h2 class="vb-h2">Live: time inside the Worker</h2>
+    <p class="vb-p">
+      Both versions of vinext ran side by side on Cloudflare in one region, with requests sent
+      alternately. Today's vinext asks its page cache, on Cloudflare the Response Store, before it
+      renders a page, even one that can never be stored. It does not ask if the page is marked as
+      dynamic, or if proxy.ts has changed the request's headers, as it does for the account page.
+      The first patch removes that wait where the build can tell that a page is never stored. Other
+      pages, here the admin table and the Pages Router API, still ask about once a minute in each
+      isolate.
+    </p>
+    <div class="vb-card" id="wall-chart" data-embeddable data-source="live-ab">
+      <p class="vb-card-title">Median time inside the server, ms</p>
+      <p class="vb-card-note">
+        34 requests per page and Worker on 23 December, 80 on Vercel the day before. Vercel serves
+        the two cached pages from its CDN, without a server. Where no grey dot shows, it lies under
+        the blue one.
+      </p>
+      <ul class="vb-legend">
+        <li><span class="vb-key" style="background: var(--cds-chart-muted)"></span>vinext today</li>
+        <li><span class="vb-key vb-c0"></span>vinext with the patches</li>
+        <li><span class="vb-key vb-key-diamond vb-c1"></span>Next.js on Vercel</li>
+      </ul>
+      <div class="vb-chart dash-skeleton" data-draw="wall-chart"></div>
+    </div>
+    <ul class="vb-list vb-after">
+      <li>
+        <b>Vercel waits longer for the test API,</b> because that API, which stands in for the
+        shop's back end, is a Worker too. Without that wait Next.js needs
+        <span
+          class="vb-num"
+          data-draw="num"
+          data-source="live-ab"
+          data-field="ownVercel"
+          data-where="id=product-ssr"
+          data-format="ms"
+          >—</span
+        >
+        for the product page and
+        <span
+          class="vb-num"
+          data-draw="num"
+          data-source="live-ab"
+          data-field="ownVercel"
+          data-where="id=listing"
+          data-format="ms"
+          >—</span
+        >
+        for the listing, less than vinext on every page.
+      </li>
+      <li>
+        <b>Clear changes:</b> both rendered product pages, the listing and the Pages Router API. The
+        change of the admin table is within the noise, and the medians of the other three moved by 1
+        ms or less.
+      </li>
+      <li>
+        <b>CPU time:</b> none of the eight differences is larger than the noise of 34 requests. This
+        run confirms the shorter waits, not the savings of CPU time.
+      </li>
+      <li>
+        <b>The page cache is not equally fast every day.</b> The day before, today's vinext needed
+        about 190 to 200 ms for the product page instead of
+        <span
+          class="vb-num"
+          data-draw="num"
+          data-source="live-ab"
+          data-field="wallBefore"
+          data-where="id=product-ssr"
+          data-format="int"
+          >—</span
+        >.
+      </li>
+    </ul>
+    <div class="vb-card" id="live-table">
+      <p class="vb-card-title">Hosted, before and after the patches</p>
+      <p class="vb-card-note">
+        Medians in ms, except mean CPU time. First byte is seen from one client in the USA, network
+        included. The time of a Worker includes work after the answer, that of Vercel does not.
+      </p>
+      <div class="vb-scroll">
+        <table class="vb-table" data-source="live-ab" data-row-key="id">
+          <thead>
+            <tr>
+              <td></td>
+              <td class="vb-group" colspan="4">Time inside the server</td>
+              <td class="vb-group" colspan="3">First byte at the client</td>
+              <td class="vb-group" colspan="3">CPU time, mean</td>
+            </tr>
+            <tr>
+              <th data-field="page">Request</th>
+              <th data-field="wallBefore" data-format="int">vinext today</th>
+              <th data-field="wallAfter" data-format="int">with patches</th>
+              <th data-field="wallClear">clear change</th>
+              <th data-field="wallVercel" data-format="int" data-empty="CDN">Vercel</th>
+              <th data-field="firstByteBefore" data-format="int">vinext today</th>
+              <th data-field="firstByteAfter" data-format="int">with patches</th>
+              <th data-field="firstByteVercel" data-format="int">Vercel</th>
+              <th data-field="cpuMeanBefore" data-format="n1">vinext today</th>
+              <th data-field="cpuMeanAfter" data-format="n1">with patches</th>
+              <th data-field="cpuMeanVercel" data-format="n1" data-empty="CDN">Vercel</th>
+            </tr>
+          </thead>
+          <tbody data-draw="rows"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section class="vb-section" id="hosts">
+    <h2 class="vb-h2">Live: CPU time and waits on both hosts</h2>
+    <p class="vb-p">
+      On the hosts, today's vinext used more CPU time than Next.js for
+      <span
+        class="vb-num"
+        data-draw="num"
+        data-source="summary"
+        data-field="hostedMore"
+        data-row="0"
+        data-format="int"
+        >—</span
+      >
+      of the
+      <span
+        class="vb-num"
+        data-draw="num"
+        data-source="summary"
+        data-field="hostedServed"
+        data-row="0"
+        data-format="int"
+        >—</span
+      >
+      requests that reach a server, on average
+      <span
+        class="vb-num"
+        data-draw="num"
+        data-source="summary"
+        data-field="hostedToday"
+        data-row="0"
+        data-format="times"
+        >—</span
+      >
+      as much. One reason is that Cloudflare spreads few requests over many isolates: 40 requests of
+      a page reached
+      <span
+        class="vb-num"
+        data-draw="num"
+        data-source="summary"
+        data-field="isolatesLow"
+        data-row="0"
+        data-format="int"
+        >—</span
+      >
+      to
+      <span
+        class="vb-num"
+        data-draw="num"
+        data-source="summary"
+        data-field="isolatesHigh"
+        data-row="0"
+        data-format="int"
+        >—</span
+      >
+      of them. The first page that an isolate renders costs far more than later ones, because its
+      code is loaded and compiled then:
+      <span
+        class="vb-num"
+        data-draw="num"
+        data-source="live"
+        data-field="workersFirst"
+        data-where="id=product-ssr"
+        data-format="int"
+        >—</span
+      >
+      instead of
+      <span
+        class="vb-num"
+        data-draw="num"
+        data-source="live"
+        data-field="workersLater"
+        data-where="id=product-ssr"
+        data-format="ms"
+        >—</span
+      >
+      on the product page. Next.js pays a similar price, but once for each process, and on Vercel
+      one warm process answered all 40 requests of a page.
+    </p>
+    <div class="vb-card" id="hosts-table">
+      <p class="vb-card-title">All requests, vinext as it is today</p>
+      <p class="vb-card-note">
+        ms per request; 40 requests each on 22 December, 20 for the CSV export and the upload. Page
+        cache holds whole pages, data cache the results of fetch().
+      </p>
+      <div class="vb-scroll">
+        <table class="vb-table" data-source="live" data-row-key="id">
+          <thead>
+            <tr>
+              <td></td>
+              <td class="vb-group" colspan="4">Next.js on Vercel</td>
+              <td class="vb-group" colspan="8">vinext on Workers</td>
+            </tr>
+            <tr>
+              <th data-field="page">Request</th>
+              <th data-field="vercelCpu" data-format="n1" data-empty="CDN">CPU, median</th>
+              <th data-field="vercelCpuMean" data-format="n1" data-empty="CDN">CPU, mean</th>
+              <th data-field="vercelCache" data-format="int" data-empty="–">data cache</th>
+              <th data-field="vercelApi" data-format="int" data-empty="–">API</th>
+              <th data-field="workersCpu" data-format="n1">CPU, median</th>
+              <th data-field="workersCpuMean" data-format="n1">CPU, mean</th>
+              <th data-field="workersFirst" data-format="n1">first in its isolate</th>
+              <th data-field="workersLater" data-format="n1">later ones</th>
+              <th data-field="workersCache" data-format="int">page cache, median</th>
+              <th data-field="workersCacheP90" data-format="int">page cache, 90th percentile</th>
+              <th data-field="workersData" data-format="int">data cache</th>
+              <th data-field="workersApi" data-format="int">API</th>
+            </tr>
+          </thead>
+          <tbody data-draw="rows"></tbody>
+        </table>
+      </div>
+      <p class="vb-card-note vb-after">
+        Page cache, data cache and API are the times in which such a call was open. Vercel can use
+        CPU meanwhile, so its columns do not add up. Compare the API columns within one host only.
+        On Vercel this wait changed from run to run: for the product page it was 38 ms in this run
+        and 100 ms in the one half an hour before. The chart of the time inside the server has both
+        runs.
+      </p>
+    </div>
+  </section>
+
+  <section class="vb-section" id="cold">
+    <h2 class="vb-h2">Cold starts</h2>
+    <p class="vb-p">
+      On one machine, workerd answers its first request sooner than any of the Node.js servers, with
+      or without the patches. On the hosts, the first request after a quiet period was also faster
+      on Workers. The second one was not: it probably reached another cold isolate.
+    </p>
+    <div class="vb-two">
+      <div class="vb-card" id="cold-local-card" data-embeddable>
+        <p class="vb-card-title">One machine: start to first answer, ms</p>
+        <p class="vb-card-note">
+          Average of two medians of 8 starts each. The two differ by up to 18%. Vercel and
+          Cloudflare do more than this in a cold start.
+        </p>
+        <div class="vb-scroll">
+          <table class="vb-table" data-source="cold-table" data-row-key="server">
+            <thead>
+              <tr>
+                <th data-field="server">Server</th>
+                <th data-field="api" data-format="int">JSON API</th>
+                <th data-field="product" data-format="int">Product page</th>
+                <th data-field="listing" data-format="int">Listing</th>
+              </tr>
+            </thead>
+            <tbody data-draw="rows"></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="vb-card" id="cold-live-card" data-embeddable data-source="cold-live">
+        <p class="vb-card-title">Hosted: after 20 quiet minutes, ms to the first byte</p>
+        <p class="vb-card-note">
+          Each dot is one request for a product page. Filled: the first. Hollow: the second. The
+          wait for the test API is included and is longer on Vercel: 65 to 215 ms in the second
+          requests, against about 30 ms on Workers in the run of 22 December. It was not recorded
+          for the first requests. "Code loaded early" means that patch 2, which is off by default,
+          was switched on. Next.js has only four starts, on Vercel's free plan.
+        </p>
+        <div class="vb-chart dash-skeleton" data-draw="cold-chart"></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="vb-section" id="weight">
+    <h2 class="vb-h2">What browsers download</h2>
+    <p class="vb-p">
+      On pages of the App Router, vinext sends about a third more JavaScript than Next.js on a first
+      visit, and 12 to 16% more with the patches. On the page of the Pages Router it sends 7% less
+      than Next.js with them. Pages that show images from an image service, such as Cloudinary, save
+      8 KB less than these.
+    </p>
+    <div class="vb-card" id="weight-table" data-embeddable>
+      <p class="vb-card-title">First visit, KB after gzip</p>
+      <div class="vb-scroll">
+        <table class="vb-table" data-source="weight" data-row-key="id">
+          <thead>
+            <tr>
+              <td></td>
+              <td class="vb-group" colspan="3">JavaScript</td>
+              <td class="vb-group" colspan="3">Page itself</td>
+              <td class="vb-group" colspan="3">Loaded ahead for the next pages</td>
+            </tr>
+            <tr>
+              <th data-field="page">Page</th>
+              <th data-field="todayJs" data-format="int">vinext today</th>
+              <th data-field="fixedJs" data-format="int">with patches</th>
+              <th data-field="nextJs" data-format="int">Next.js</th>
+              <th data-field="todayHtml" data-format="n1">vinext today</th>
+              <th data-field="fixedHtml" data-format="n1">with patches</th>
+              <th data-field="nextHtml" data-format="n1">Next.js</th>
+              <th data-field="todayPrefetched" data-format="n1">vinext today</th>
+              <th data-field="fixedPrefetched" data-format="n1">with patches</th>
+              <th data-field="nextPrefetched" data-format="n1">Next.js</th>
+            </tr>
+          </thead>
+          <tbody data-draw="rows"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section class="vb-section" id="compression">
+    <h2 class="vb-h2">Self-hosting: when the Node.js server compresses</h2>
+    <p class="vb-p">
+      Browsers accept zstd, and vinext's own Node.js server uses it. Each answer then reserves 3.5
+      MB, and with many answers at once V8 collects garbage again and again. Next.js uses gzip. With
+      patch 11 zstd reserves about 1 MB at most, and far less for a small answer that is complete,
+      such as JSON. vinext then needs no more CPU time than Next.js in the four requests of the
+      table and the admin table. On the two hosts this does not matter, because their CDNs compress.
+    </p>
+    <div class="vb-card" id="compression-table" data-embeddable>
+      <p class="vb-card-title">CPU ms per request on Node.js 26, one core, 64 requests at a time</p>
+      <div class="vb-scroll">
+        <table class="vb-table" data-source="compression" data-row-key="id">
+          <thead>
+            <tr>
+              <td></td>
+              <td class="vb-group" colspan="3">Next.js</td>
+              <td class="vb-group" colspan="3">vinext with patches 1 to 10</td>
+              <td class="vb-group" colspan="3">Later run, Chrome</td>
+            </tr>
+            <tr>
+              <th data-field="page">Request</th>
+              <th data-field="nextPlain" data-format="n2">no compression</th>
+              <th data-field="nextGzip" data-format="n2">gzip</th>
+              <th data-field="nextBrowser" data-format="n2">Chrome (gzip)</th>
+              <th data-field="vinextPlain" data-format="n2">no compression</th>
+              <th data-field="vinextGzip" data-format="n2">gzip</th>
+              <th data-field="vinextBrowser" data-format="n2">Chrome (zstd)</th>
+              <th data-field="vinextTen" data-format="n2">vinext, patches 1 to 10</th>
+              <th data-field="vinextEleven" data-format="n2">with patch 11</th>
+              <th data-field="nextEleven" data-format="n2">Next.js</th>
+            </tr>
+          </thead>
+          <tbody data-draw="rows"></tbody>
+        </table>
+      </div>
+      <p class="vb-card-note vb-after">
+        Medians of two rounds, and of three in the later run. Differences under about 20% mean
+        nothing here. Compare within one run only.
+      </p>
+    </div>
+  </section>
+
+  <section class="vb-section" id="cost">
+    <h2 class="vb-h2">Cost per million requests</h2>
+    <p class="vb-p">
+      Vercel costs
+      <span
+        class="vb-num"
+        data-draw="num"
+        data-source="summary"
+        data-field="costLow"
+        data-row="0"
+        data-format="times"
+        >—</span
+      >
+      to
+      <span
+        class="vb-num"
+        data-draw="num"
+        data-source="summary"
+        data-field="costHigh"
+        data-row="0"
+        data-format="times"
+        >—</span
+      >
+      as much as Workers for these requests, mostly because Vercel charges $2 per million requests
+      at its CDN before any code runs. Without that fee, Vercel would be cheaper for
+      <span
+        class="vb-num"
+        data-draw="num"
+        data-source="summary"
+        data-field="computeCheaper"
+        data-row="0"
+        data-format="int"
+        >—</span
+      >
+      of the
+      <span
+        class="vb-num"
+        data-draw="num"
+        data-source="summary"
+        data-field="costPages"
+        data-row="0"
+        data-format="int"
+        >—</span
+      >
+      requests, two of them cached pages that start no server.
+    </p>
+    <div class="vb-card" id="cost-chart" data-embeddable data-source="cost">
+      <p class="vb-card-title">US dollars per million requests</p>
+      <p class="vb-card-note">
+        List prices of 22 December 2026 and the CPU time measured on each host, with vinext as it is
+        today. Where no ring shows, it lies under the blue dot: both prices are about the same.
+      </p>
+      <ul class="vb-legend">
+        <li><span class="vb-key vb-c0"></span>Workers</li>
+        <li><span class="vb-key vb-c1"></span>Vercel Pro</li>
+        <li><span class="vb-key vb-hollow-c1"></span>Vercel Pro without the CDN request fee</li>
+      </ul>
+      <div class="vb-chart dash-skeleton" data-draw="cost-chart"></div>
+    </div>
+    <ul class="vb-list vb-after">
+      <li>
+        <b>Transfer is left out, and only Vercel charges for it:</b> $0.06 per GB between a function
+        and the CDN, up to
+        <span
+          class="vb-num"
+          data-draw="num"
+          data-source="cost"
+          data-field="vercelTransfer"
+          data-where="id=product-ssr"
+          data-format="usd"
+          >—</span
+        >
+        for a million of these product pages, and $0.15 per GB to visitors. If the transfer between
+        function and CDN is added, only the two cached pages would still be cheaper on Vercel
+        without the $2 fee.
+      </li>
+      <li>
+        <b>Also left out:</b> plan fees, included amounts and logs. At small volumes the included
+        amounts decide the bill.
+      </li>
+      <li>
+        <b>Assumed:</b> on Vercel, every request has its instance to itself, and the APIs answer as
+        fast as they do on Cloudflare. On Cloudflare, calls between vinext and its page cache by RPC
+        are free; the documentation does not say this clearly.
+      </li>
+    </ul>
+    <details class="vb-details" id="cost-table">
+      <summary>All prices</summary>
+      <div class="vb-scroll">
+        <table class="vb-table" data-source="cost" data-row-key="id">
+          <thead>
+            <tr>
+              <th data-field="page">Request</th>
+              <th data-field="workers" data-format="usd">Workers</th>
+              <th data-field="vercel" data-format="usd">Vercel Pro</th>
+              <th data-field="times" data-format="times">Vercel / Workers</th>
+              <th data-field="vercelCompute" data-format="usd">Vercel without the CDN fee</th>
+              <th data-field="vercelTransfer" data-format="usd">transfer to the CDN, at most</th>
+            </tr>
+          </thead>
+          <tbody data-draw="rows"></tbody>
+        </table>
+      </div>
+    </details>
+  </section>
+
+  <section class="vb-section" id="vinext-changes">
+    <h2 class="vb-h2">What to change in vinext</h2>
+    <p class="vb-p">
+      These patches exist, and are proposed in the fork as a stack of 45 small pull requests. With
+      all of them, vinext's unit and integration tests ran in full: all integration tests pass, and
+      the few unit tests that fail here also fail without the patches. The file
+      <code>benchmarks/business/experiments/README.md</code> says which pull requests belong to
+      which patch.
+    </p>
+    <div class="vb-card" id="patches-table">
+      <div class="vb-scroll">
+        <table class="vb-table vb-words vb-patches" data-source="patches" data-row-key="n">
+          <thead>
+            <tr>
+              <th data-field="n">Patch</th>
+              <th data-field="change">Change</th>
+              <th data-field="helps">What it helps</th>
+              <th data-field="watch">What else changes</th>
+            </tr>
+          </thead>
+          <tbody data-draw="rows"></tbody>
+        </table>
+      </div>
+    </div>
+    <div class="vb-card" id="steps-table" data-embeddable>
+      <p class="vb-card-title">CPU ms per request as the patches are added</p>
+      <p class="vb-card-note">
+        One machine, workerd, medians of three rounds. A run of its own, so compare within a row
+        only.
+      </p>
+      <div class="vb-scroll">
+        <table class="vb-table" data-source="steps" data-row-key="id">
+          <thead>
+            <tr>
+              <th data-field="page">Request</th>
+              <th data-field="base" data-format="n2">none</th>
+              <th data-field="step01" data-format="n2">1</th>
+              <th data-field="step03" data-format="n2">1–3</th>
+              <th data-field="step05" data-format="n2">1–5</th>
+              <th data-field="step08" data-format="n2">1–8</th>
+              <th data-field="final" data-format="n2">1–10</th>
+            </tr>
+          </thead>
+          <tbody data-draw="rows"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section class="vb-section" id="workerd-changes">
+    <h2 class="vb-h2">What to change in workerd</h2>
+    <p class="vb-p">
+      In profiles of today's vinext, compiled JavaScript costs no more on workerd than on Node.js.
+      For cached pages and APIs the extra time goes mostly to streams, HTTP and the layer between
+      JavaScript and C++; for rendered pages to garbage collection, text conversion and V8's
+      compiler. Why the compiler takes longer is not known. All of this was measured on the
+      open-source workerd; whether Cloudflare's production build behaves the same is unknown.
+    </p>
+    <div class="vb-card" id="workerd-table">
+      <div class="vb-scroll">
+        <table class="vb-table vb-words" data-source="workerd" data-row-key="change">
+          <thead>
+            <tr>
+              <th data-field="change">Change</th>
+              <th data-field="found">What is slow today</th>
+              <th data-field="effect">Measured effect</th>
+              <th data-field="state">State</th>
+            </tr>
+          </thead>
+          <tbody data-draw="rows"></tbody>
+        </table>
+      </div>
+      <p class="vb-card-note vb-after">An autogate is workerd's switch for unfinished changes.</p>
+    </div>
+  </section>
+
+  <section class="vb-section" id="limits">
+    <h2 class="vb-h2">How far these numbers carry</h2>
+    <ul class="vb-list">
+      <li>
+        The app is one Next.js project with a shop, a back office, accounts, a blog and APIs. Its
+        code is the same on both sides, except for the database connection. "vinext today" is
+        version 1.4.9, commit 49cd997. Next.js is 16.5.3 on Node.js 26.15.1, both on one machine and
+        on Vercel, unless a column says Node 24. workerd on one machine is release 1.20261217.1.
+      </li>
+      <li>
+        On one machine, the lowest and the highest of three to five rounds of the same request
+        differ by 22% in the median, and by more than 30% in a third of the cases. For a single
+        request, a difference of less than about 20% between vinext and Next.js means nothing. The
+        averages move by less than 10% from round to round, except two: those of today's cached
+        pages and of the patched vinext on Node.js move by up to 18%.
+      </li>
+      <li>
+        Each server warmed up for 12 to 18 seconds. Next.js was still getting a few percent faster
+        then, so its CPU time may be slightly too high.
+      </li>
+      <li>
+        The hosted figures come from few requests, sent one at a time from one place to one region,
+        on a Hobby team at Vercel and Workers Paid at Cloudflare. They say nothing about load.
+        Vercel allows load tests only on Enterprise plans. Cloudflare reports CPU time in whole
+        milliseconds, which is coarse for the small APIs.
+      </li>
+      <li>
+        On one machine, cached pages come from memory. On Workers they come from vinext's Response
+        Store, and on Vercel from the CDN, which starts no server.
+      </li>
+      <li>
+        Under full load, the patched vinext on workerd holds more memory than before for cached
+        pages and the two JSON APIs: 407 to 604 MB instead of 191 to 261 for the cached pages. With
+        two settings of self-hosted workerd that is 254 to 299 MB. A site on Cloudflare cannot set
+        them, and what the patches mean for its limit of 128 MB was not tested under load.
+      </li>
+      <li>
+        The CPU times and hosted figures "with the patches" were measured with patches 1 to 10.
+        Patches 11 to 13 change little or nothing in them, with one exception: the JSON API that a
+        Node.js server compresses, in the first table, has patches 1 to 11. What browsers download
+        was measured with patches 1 to 12. The effect of patches 11 and 12 was measured on one
+        machine only, not on the hosts; patch 11 cannot matter there.
+      </li>
+      <li>Image optimization, Partial Prerendering and Cache Components are not covered.</li>
+    </ul>
+  </section>
+</main>
+
+<style>
+  .vb-c0 {
+    background: var(--vb-c0);
+  }
+  .vb-c1 {
+    background: var(--vb-c1);
+  }
+  .vb-even {
+    background: var(--cds-chart-muted);
+  }
+  .vb-hollow-c1 {
+    background: transparent;
+    border: 2px solid var(--vb-c1);
+  }
+</style>
+<script src="report.js"></script>
