@@ -1158,6 +1158,9 @@ export async function handleSsr(
           }
         }
 
+        // The document's render has its shell, so no other replaces it.
+        rscEmbed.endReplays();
+
         // Populated before any SSR request runs: at prod-server startup
         // (prod-server.ts) or via build-time bundle injection (index.ts). Left
         // undefined in dev, which naturally disables inline CSS there.

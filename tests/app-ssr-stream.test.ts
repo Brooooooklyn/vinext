@@ -215,6 +215,85 @@ describe("createRscEmbedTransform raw buffer (#981)", () => {
     expect(transform.replay()).toBeNull();
   });
 
+  it("releases the bytes nothing captures once replays end", async () => {
+    let streamController!: ReadableStreamDefaultController<Uint8Array>;
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        streamController = controller;
+        controller.enqueue(new TextEncoder().encode("first"));
+      },
+    });
+    const transform = createRscEmbedTransform(stream);
+
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const replayed = transform.replay();
+    transform.endReplays();
+    streamController.enqueue(new TextEncoder().encode("second"));
+    streamController.close();
+
+    // A replay under way still reads to the end, and so does the embed.
+    expect(await new Response(replayed).text()).toBe("firstsecond");
+    expect(text(await transform.finalize())).toContain('.rsc.push("firstsecond")');
+    expect(transform.replay()).toBeNull();
+    // The cache stores the raw buffer, so it's refused rather than truncated.
+    await expect(transform.getRawBuffer()).rejects.toThrow("bytes were released");
+  });
+
+  it("captures the whole stream when replays end before it does", async () => {
+    let streamController!: ReadableStreamDefaultController<Uint8Array>;
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        streamController = controller;
+        controller.enqueue(new TextEncoder().encode("first"));
+      },
+    });
+    const transform = createRscEmbedTransform(stream, { mirrorNextFlight: () => false });
+    const rawBuffer = transform.getRawBuffer();
+
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    transform.endReplays();
+    streamController.enqueue(new TextEncoder().encode("second"));
+    streamController.close();
+
+    expect(new TextDecoder().decode(await rawBuffer)).toBe("firstsecond");
+    expect(transform.replay()).toBeNull();
+  });
+
+  it("keeps the bytes for a mirror that may still start until the stream ends", async () => {
+    const render = async (mirrors: boolean) => {
+      let streamController!: ReadableStreamDefaultController<Uint8Array>;
+      const stream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          streamController = controller;
+          controller.enqueue(new TextEncoder().encode("first"));
+        },
+      });
+      let mirror = false;
+      const transform = createRscEmbedTransform(stream, { mirrorNextFlight: () => mirror });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      transform.endReplays();
+      expect(text(transform.flush())).not.toContain("self.__next_f");
+      mirror = mirrors;
+      streamController.enqueue(new TextEncoder().encode("second"));
+      streamController.close();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const isReleased = transform.replay() === null;
+      return { isReleased, scripts: text(await transform.finalize()) };
+    };
+
+    const mirrored = await render(true);
+    expect(mirrored.isReleased).toBe(false);
+    const firstIndex = mirrored.scripts.indexOf('self.__next_f.push([1,"first"])');
+    expect(firstIndex).toBeGreaterThan(-1);
+    expect(mirrored.scripts.indexOf('self.__next_f.push([1,"second"])')).toBeGreaterThan(
+      firstIndex,
+    );
+
+    const unmirrored = await render(false);
+    expect(unmirrored.isReleased).toBe(true);
+    expect(unmirrored.scripts).not.toContain("self.__next_f");
+  });
+
   it("starts mirroring mid-stream once asked, replaying the chunks already embedded", async () => {
     let streamController!: ReadableStreamDefaultController<Uint8Array>;
     const stream = new ReadableStream<Uint8Array>({
