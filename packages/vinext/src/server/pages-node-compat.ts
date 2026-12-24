@@ -541,6 +541,7 @@ class PagesResponseStream extends Writable {
   }
 
   override _destroy(error: Error | null, callback: (error?: Error | null) => void): void {
+    const { controller, streamEnded: finished } = this;
     this.streamEnded = true;
     // A write parked for backpressure would otherwise never complete; release
     // it so piped sources unwind instead of waiting on a dead stream.
@@ -553,12 +554,12 @@ class PagesResponseStream extends Writable {
         this.resolveOnce();
       }
     }
-    if (this.controller) {
+    if (controller) {
       try {
         if (error) {
-          this.controller.error(error);
-        } else {
-          this.controller.close();
+          controller.error(error);
+        } else if (!finished) {
+          controller.close();
         }
       } catch {
         // Already closed or errored
