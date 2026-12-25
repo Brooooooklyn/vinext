@@ -42,24 +42,51 @@ The server runs on CPU 1, the load generator on CPU 2, the mock API and the data
 
 ## Hosted
 
-`live/prepare.mjs` makes the two projects and `live/state.json` (names and a key, not committed). Add `workersSubdomain` and
-`cloudflareAccount` to that file by hand. `live/collect.mjs` sends no API token, because a proxy added it here: elsewhere, add an
-`Authorization` header to its request. Deploy the projects, then:
+`live/prepare.mjs` makes the two projects and `live/state.json` (names and a key, not committed). Add `workersSubdomain`,
+`cloudflareAccount` and `vercel` (`orgId` of the team and `repo`, the GitHub repository with the Next.js app) to that file by hand. The scripts
+take the tokens from `CLOUDFLARE_API_TOKEN` and `VERCEL_TOKEN`, except `live/collect.mjs`: it sends none, because a proxy added it here.
+Elsewhere, add an `Authorization` header to its request.
+
+For a release, one command compares both hosts, with at most 1,150 requests to Vercel and 2,600 to Cloudflare:
 
 ```sh
-node live/next-requests.mjs                   # the client navigation and the Server Action of the Next.js app
-node live/capture.mjs vinextEast              # the same for vinext, recorded in a browser
-node live/measure.mjs --target=next           # stops at 10,000 requests per host over all runs
-node live/measure.mjs --target=vinextEast
+node live/run.mjs --vinext=<build>            # prints the plan and the price, sends nothing
+node live/run.mjs --vinext=<build> --yes --before=<summary of the last release>
+```
+
+It puts the apps online, sends both the same requests in turn, downloads the logs, prints the report and deletes the deployments, also after an
+error or Ctrl+C. `<build>` is a folder with `bundle/`, `assets/` and `wrangler.json`. The report is `live/release-report.mjs`: it also takes
+two older runs. The summary, `live/results/release-<time>.json`, is what the next release gives to `--before`.
+
+The scripts that measure share the limits in `live/budget.json` and count in `live/spent.json`, calls to the test API included.
+Without `--yes` they only print their plan. `BENCH_LOCAL=<port>` sends everything to servers on this machine instead (`live/hosts.mjs`).
+A Worker is only deployed with a limit on its CPU time and its requests, because anybody who knows the address can call the apps.
+
+The single steps:
+
+```sh
+node live/hosts.mjs up --vinext=<build> --vinextEast=<build> --next   # `list` shows what is online, `down` deletes it
+node live/next-requests.mjs --yes             # the client navigation and the Server Action of the Next.js app
+node live/capture.mjs vinextEast --yes        # the same for vinext, recorded in a browser
+node live/measure.mjs --target=next --yes
+node live/measure.mjs --target=vinextEast --yes
 node live/collect.mjs <run>                   # downloads the Workers logs and traces of that run
 node live/analyse.mjs --next=<run>,<run> --cpu=<run> --waits=<run with traces> --json=live/results/live.json
-node live/ab.mjs                              # two builds of vinext take turns; then collect.mjs for both files
+node live/ab.mjs --yes                        # two builds of vinext take turns; then collect.mjs for both files
 node live/ab-report.mjs <run of vinextEast> <run of vinext> --json=live/results/ab-summary.json
 node live/cost.mjs live/results/live.json <Worker run with traces> <Next.js run> --json=live/results/cost.json
-node live/cold.mjs                            # the first requests after a quiet period
-node live/ab.mjs --scenarios=relay-50,relay-10   # another server's stream, passed on
-node live/static.mjs                          # a page from the Worker against the same page as a static file
+node live/cold.mjs --yes                      # the first requests after a quiet period
+node live/ab.mjs --scenarios=relay-50,relay-10 --yes   # another server's stream, passed on
+node live/static.mjs --yes                    # a page from the Worker against the same page as a static file
+node live/traffic.mjs --yes                   # CPU time at 1, 5 and 20 requests a second, on Cloudflare only; then live/traffic-report.mjs
+node live/coldpairs.mjs --build=<build> --yes # pairs of new deployments: page code loaded on demand, or when the isolate starts
+node live/settings.mjs --build=<build> --tag=<name> --yes   # with and without a fixed region, public files with and without the Worker
+node live/memory.mjs --tag=<name> --yes       # what counts toward the memory limit. Last: it replaces the app on vinextEast
 ```
+
+The apps run in us-east-1, near the test API, as Vercel's functions do. That is a choice of this benchmark: vinext sets no region. With it,
+the requests of one client meet many isolates, without it one or two, and that changes the CPU time a lot. To measure both, deploy with
+`hosts.mjs up … --noRegion=vinextEast` and run `run.mjs --online --also=vinextEast`.
 
 `<run>` is a file such as `live/results/next-<time>.json`. `report/data.mjs` reads the two runs on Vercel by their names: change them there
 for new runs. `live/capture.mjs` needs Playwright in `NODE_PATH` and a proxy in `HTTPS_PROXY`.

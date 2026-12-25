@@ -1,17 +1,43 @@
 // captured-next.json without a browser: the navigation and the action that the local build of the same
 // source sends, with the action id of the hosted build, which its public JavaScript contains.
+//   node live/next-requests.mjs --yes       at most 43 requests to Vercel, and 3 calls to the test API
 import fs from "node:fs";
-const state = JSON.parse(fs.readFileSync(new URL("state.json", import.meta.url)));
-const origin = `https://${state.names.next}.vercel.app`;
+import { reserve } from "./budget.mjs";
+import * as hosts from "./hosts.mjs";
+const origin = hosts.origin("next");
+/** The most scripts that are read of the page. */
+const MAX_FILES = 40;
+const plan = { vercel: 1 + MAX_FILES + 2, cloudflare: 3 };
+if (!process.argv.includes("--yes")) {
+  console.log(
+    `At most ${plan.vercel} requests to Vercel and ${plan.cloudflare} to Cloudflare. Add --yes`,
+  );
+  process.exit();
+}
+const purse = reserve(plan);
+let count = 0;
+/** `calls`: to the test API, which runs on Cloudflare. */
+async function get(path, calls = 0, options = {}) {
+  purse.spend("vercel");
+  purse.spend("cloudflare", calls);
+  const res = await fetch(origin + path, {
+    redirect: "manual",
+    signal: AbortSignal.timeout(30_000),
+    ...options,
+    headers: { ...headers, ...options.headers, "x-bench-id": `record-${Date.now()}-${count++}` },
+  });
+  if (res.headers.get("x-vercel-mitigated")) throw new Error("Challenged by the host: stopping");
+  return res;
+}
 const local = JSON.parse(
   fs.readFileSync(new URL("../harness/captured/next-node.json", import.meta.url)),
 );
 const headers = { "user-agent": "bizbench/1.0" };
-const html = await (await fetch(`${origin}/category/shoes?page=2&sort=price`, { headers })).text();
+const html = await (await get("/category/shoes?page=2&sort=price", 1)).text();
 const chunks = [...new Set([...html.matchAll(/\/_next\/static\/[^"\\ ]+?\.js/g)].map((m) => m[0]))];
 const ids = new Map();
-for (const c of chunks) {
-  const js = await (await fetch(origin + c, { headers })).text();
+for (const c of chunks.slice(0, MAX_FILES)) {
+  const js = await (await get(c)).text();
   for (const m of js.matchAll(/createServerReference\)?\("([0-9a-f]{40,44})"[^)]*?"(\w+)"\)/g))
     ids.set(m[2], m[1]);
 }
@@ -33,11 +59,10 @@ fs.writeFileSync(
   JSON.stringify([nav, action], null, 1),
 );
 for (const r of [nav, action]) {
-  const res = await fetch(origin + r.path, {
+  const res = await get(r.path, 1, {
     method: r.method,
-    headers: { ...headers, ...r.headers },
+    headers: r.headers,
     body: r.body && Buffer.from(r.body, "base64"),
-    redirect: "manual",
   });
   const t = await res.text();
   console.log(

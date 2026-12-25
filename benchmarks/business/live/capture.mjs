@@ -1,20 +1,48 @@
 #!/usr/bin/env node
 // Records the client navigation and the Server Action of the hosted builds with a real browser.
-//   node live/capture.mjs next|vinextEast
+//   node live/capture.mjs next|vinextEast --yes
+// It counts each request of the browser before it leaves (live/budget.mjs), and stops after 150.
 import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
-const { chromium } = createRequire("/")("playwright");
+import { reserve } from "./budget.mjs";
+import * as hosts from "./hosts.mjs";
 const LIVE = import.meta.dirname;
 const target = process.argv[2];
-const state = JSON.parse(fs.readFileSync(path.join(LIVE, "state.json"), "utf8"));
-const origin =
-  target === "next"
-    ? `https://${state.names.next}.vercel.app`
-    : `https://${state.names.vinextEast}.${state.workersSubdomain}.workers.dev`;
+if (!["next", "vinextEast"].includes(target)) throw new Error("capture.mjs next|vinextEast");
+const origin = hosts.origin(target);
+const MAX = 150;
+/** The most calls to the test API that one page of this app makes. Which page it is, is not known here. */
+const CALLS = 5;
+const host = target === "next" ? "vercel" : "cloudflare";
+const plan = { vercel: 0, cloudflare: 0 };
+plan[host] += MAX;
+plan.cloudflare += MAX * CALLS;
+if (!process.argv.includes("--yes")) {
+  console.log(
+    `At most ${plan.vercel} requests to Vercel and ${plan.cloudflare} to Cloudflare. Add --yes`,
+  );
+  process.exit();
+}
+const purse = reserve(plan);
+const { chromium } = createRequire("/")("playwright");
 const LISTING = "/category/shoes?page=2&sort=price";
-const browser = await chromium.launch({ proxy: { server: process.env.HTTPS_PROXY } });
+const proxy = process.env.BENCH_LOCAL ? undefined : { server: process.env.HTTPS_PROXY };
+const browser = await chromium.launch({ proxy });
 const tab = await (await browser.newContext({ viewport: { width: 1280, height: 900 } })).newPage();
+let count = 0;
+await tab.route("**/*", (route) => {
+  const url = new URL(route.request().url());
+  try {
+    if (url.origin !== origin) throw new Error("Not our app");
+    purse.spend(host);
+    if (!/\.\w+$/.test(url.pathname)) purse.spend("cloudflare", CALLS); // not a file
+  } catch {
+    return route.abort();
+  }
+  const id = { "user-agent": "bizbench/1.0", "x-bench-id": `capture-${target}-${count++}` };
+  return route.continue({ headers: { ...route.request().headers(), ...id } });
+});
 const all = [];
 const errors = [];
 tab.on("request", (r) => all.push(r));
@@ -47,7 +75,7 @@ const record = async (scenario, r) => {
   for (const [k, v] of Object.entries(await r.allHeaders()))
     if (
       !k.startsWith(":") &&
-      !/^(host|connection|content-length|cookie|user-agent|accept-encoding)$/.test(k)
+      !/^(host|connection|content-length|cookie|user-agent|x-bench-id|accept-encoding)$/.test(k)
     )
       headers[k] = v;
   const u = new URL(r.url());
@@ -71,3 +99,4 @@ else
     ),
   );
 await browser.close();
+purse.close();

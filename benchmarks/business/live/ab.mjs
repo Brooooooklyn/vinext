@@ -3,62 +3,67 @@
 // other, in alternating order. Then: node live/collect.mjs <each results file>, node live/ab-report.mjs.
 //
 //   node live/ab.mjs [--n=36] [--warm=6] [--scenarios=a,b] [--targets=vinextEast,vinext]
+//                    [--out=live/results] [--yes]
 //
-// It writes results/ab-<target>-<time>.json.
+// It writes ab-<target>-<time>.json into the results folder. Without --yes it only prints the plan.
 //
-// The CPU and wall times come from Cloudflare's log of each invocation, not from here. It counts its
-// requests in live/spent.json like measure.mjs, with the same limit, and stops after three errors in a row.
+// The CPU and wall times come from Cloudflare's log of each invocation, not from here. live/budget.mjs
+// limits the requests of all runs together. It stops after three errors in a row.
 import fs from "node:fs";
 import path from "node:path";
+import { reserve } from "./budget.mjs";
+import { origin } from "./hosts.mjs";
+import { agreed, apiCalls, arg, RESULTS } from "./measure.mjs";
 
-const LIVE = import.meta.dirname;
-// 1,000 more than live/measure.mjs allows: agreed for the last run.
-const MAX_TOTAL = 10_740;
 const PAUSE_MS = 40;
-const arg = (name, fallback) =>
-  process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3) ?? fallback;
 const N = Number(arg("n", 36));
 const WARM = Number(arg("warm", 6));
-const state = JSON.parse(fs.readFileSync(path.join(LIVE, "state.json"), "utf8"));
 const TARGETS = arg("targets", "vinextEast,vinext").split(",");
-const origin = (target) => `https://${state.names[target]}.${state.workersSubdomain}.workers.dev`;
+if (!TARGETS.every((t) => ["vinextEast", "vinext"].includes(t)))
+  throw new Error("--targets=vinextEast,vinext");
 
-// `calls`: requests to the mock API that one request causes. They run on Cloudflare too.
 const SCENARIOS = {
-  landing: { path: () => "/", calls: 0 },
-  "isr-product": { path: () => "/isr/products/42", calls: 0 },
-  "product-ssr": { path: (i) => `/products/${100 + i}`, calls: 3 },
-  "product-cached": { path: (i) => `/cached/products/${10 + (i % 5)}`, calls: 1 },
-  listing: { path: () => "/category/shoes?page=2&sort=price", calls: 1 },
-  "admin-table": { path: () => "/admin/orders?rows=500", calls: 0 },
-  "api-json": { path: () => "/api/products?limit=50&q=shoe", calls: 0 },
-  "pages-api": { path: () => "/api/legacy/products?limit=50&q=shoe", calls: 0 },
+  landing: { path: () => "/" },
+  "isr-product": { path: () => "/isr/products/42" },
+  "product-ssr": { path: (i) => `/products/${100 + i}` },
+  "product-cached": { path: (i) => `/cached/products/${10 + (i % 5)}` },
+  listing: { path: () => "/category/shoes?page=2&sort=price" },
+  "admin-table": { path: () => "/admin/orders?rows=500" },
+  "api-json": { path: () => "/api/products?limit=50&q=shoe" },
+  "pages-api": { path: () => "/api/legacy/products?limit=50&q=shoe" },
   // Another server's stream, passed on: 50 or 10 events, 20 ms apart. Only when named.
-  "relay-50": { path: () => "/api/relay?n=50&gap=20", calls: 1, extra: true },
-  "relay-10": { path: () => "/api/relay?n=10&gap=20", calls: 1, extra: true },
+  "relay-50": { path: () => "/api/relay?n=50&gap=20", extra: true },
+  "relay-10": { path: () => "/api/relay?n=10&gap=20", extra: true },
 };
 const only =
   arg("scenarios")?.split(",") ?? Object.keys(SCENARIOS).filter((id) => !SCENARIOS[id].extra);
-const spentFile = path.join(LIVE, "spent.json");
-const spent = JSON.parse(fs.readFileSync(spentFile, "utf8"));
-const planned = only.reduce(
-  (a, id) => a + TARGETS.length * (N + WARM) * (1 + SCENARIOS[id].calls),
-  0,
-);
-console.log(`${planned} requests planned, ${MAX_TOTAL - spent.cloudflare} left`);
-if (spent.cloudflare + planned > MAX_TOTAL) throw new Error("That is over the limit");
+if (!only.every((id) => SCENARIOS[id])) throw new Error("--scenarios has an unknown name");
+const lead = (id, i) => ({ url: SCENARIOS[id].path(800 - i), bench: `${id}-w${i}` });
+const measured = (id, i) => ({ url: SCENARIOS[id].path(i), bench: `${id}-${i}` });
+// Each request, and its calls to the mock API: they run on Cloudflare too.
+const plan = { vercel: 0, cloudflare: 0 };
+for (const id of only) {
+  const calls = apiCalls("vinext");
+  for (let i = 0; i < WARM; i++) plan.cloudflare += 1 + calls(id, lead(id, i).url);
+  for (let i = 0; i < N; i++) plan.cloudflare += 1 + calls(id, measured(id, i).url);
+}
+plan.cloudflare *= TARGETS.length;
+if (!agreed(plan)) process.exit();
+const purse = reserve(plan);
+const calls = Object.fromEntries(TARGETS.map((target) => [target, apiCalls(target)]));
 
-let errors = 0;
-async function send(target, url, id, calls) {
-  spent.cloudflare += 1 + calls;
+const errors = {}; // for each Worker: the other one's good answers must not hide them
+async function send(target, id, { url, bench }) {
+  purse.spend("cloudflare", 1 + calls[target](id, url));
   const start = performance.now();
   const res = await fetch(origin(target) + url, {
-    headers: { "user-agent": "bizbench/1.0", "x-bench-id": id },
+    redirect: "manual",
+    headers: { "user-agent": "bizbench/1.0", "x-bench-id": bench },
   });
   const headersMs = performance.now() - start;
   const data = await res.arrayBuffer();
-  errors = res.status >= 400 ? errors + 1 : 0;
-  if (errors >= 3) throw new Error(`Three errors in a row, last ${res.status} at ${url}`);
+  errors[target] = res.status >= 400 ? (errors[target] ?? 0) + 1 : 0;
+  if (errors[target] >= 3) throw new Error(`Three errors in a row, last ${res.status} at ${url}`);
   return {
     client: [
       +headersMs.toFixed(1),
@@ -77,14 +82,13 @@ const runs = Object.fromEntries(
 );
 try {
   for (const id of only) {
-    const { path: url, calls } = SCENARIOS[id];
     for (let i = 0; i < WARM; i++)
-      for (const target of TARGETS) await send(target, url(800 - i), `${id}-w${i}`, calls);
+      for (const target of TARGETS) await send(target, id, lead(id, i));
     const from = Date.now();
     const got = Object.fromEntries(TARGETS.map((t) => [t, { seen: {}, client: [], bytes: 0 }]));
     for (let i = 0; i < N; i++) {
       for (const target of i % 2 ? [...TARGETS].reverse() : TARGETS) {
-        const r = await send(target, url(i), `${id}-${i}`, calls);
+        const r = await send(target, id, measured(id, i));
         const g = got[target];
         g.seen[r.status] = (g.seen[r.status] ?? 0) + 1;
         g.client.push(r.client);
@@ -101,11 +105,11 @@ try {
     }
   }
 } finally {
-  fs.writeFileSync(spentFile, JSON.stringify(spent));
+  purse.close();
+  fs.mkdirSync(RESULTS, { recursive: true });
   for (const target of TARGETS) {
-    const file = path.join(LIVE, `results/ab-${target}-${startedAt.replace(/[:.]/g, "-")}.json`);
+    const file = path.join(RESULTS, `ab-${target}-${startedAt.replace(/[:.]/g, "-")}.json`);
     fs.writeFileSync(file, JSON.stringify(runs[target]));
     console.log(file);
   }
-  console.log("requests so far:", JSON.stringify(spent));
 }

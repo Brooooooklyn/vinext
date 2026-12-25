@@ -1,33 +1,24 @@
 #!/usr/bin/env node
 // First request after a quiet period, on the hosts, and then some more for comparison.
-//   node live/cold.mjs [--hosts=next,vinextEast] [--requests=7] [--label=...]     appends to results/cold.jsonl
+//   node live/cold.mjs [--hosts=next,vinextEast] [--requests=7] [--label=...] [--out=live/results] [--yes]
+// It appends to cold.jsonl in the results folder. Without --yes it only prints the plan.
 // The start of a process or isolate can't be seen from inside, so this compares client times: first minus median of the rest.
 import fs from "node:fs";
 import path from "node:path";
-const LIVE = import.meta.dirname;
-const state = JSON.parse(fs.readFileSync(path.join(LIVE, "state.json"), "utf8"));
-const spentFile = path.join(LIVE, "spent.json");
-const out = path.join(LIVE, "results/cold.jsonl");
+import { reserve } from "./budget.mjs";
+import { origin } from "./hosts.mjs";
+import { agreed, apiCalls, arg, hostOf, RESULTS } from "./measure.mjs";
+const out = path.join(RESULTS, "cold.jsonl");
 // A static file of each host: it opens the connection and leaves the server asleep.
 const STATIC = {
   next: "/images/products/shoes.svg",
   vinextEast: "/_next/static/css/626k6wbJ.css",
   vinext: "/_next/static/css/626k6wbJ.css",
 };
-const arg = (name, fallback) =>
-  process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3) ?? fallback;
 const REQUESTS = Number(arg("requests", 7));
 const label = arg("label");
-const hosts = Object.fromEntries(
-  arg("hosts", "next,vinextEast")
-    .split(",")
-    .map((target) => [
-      target,
-      target === "next"
-        ? `https://${state.names.next}.vercel.app`
-        : `https://${state.names[target]}.${state.workersSubdomain}.workers.dev`,
-    ]),
-);
+const hosts = arg("hosts", "next,vinextEast").split(",");
+if (!hosts.every((target) => STATIC[target])) throw new Error("--hosts=next,vinextEast,vinext");
 const last = fs.existsSync(out)
   ? fs
       .readFileSync(out, "utf8")
@@ -35,15 +26,30 @@ const last = fs.existsSync(out)
       .split("\n")
       .map((l) => JSON.parse(l))
   : [];
-const spent = JSON.parse(fs.readFileSync(spentFile, "utf8"));
-if (Math.max(spent.vercel, spent.cloudflare) > 9_900)
-  throw new Error("The request limit is reached");
 const tag = `cold${last.length}`;
-const get = async (origin, p, id) => {
+const PAGE_CALLS = apiCalls("vinext")("product-ssr"); // to the mock API, a Worker
+const plan = { vercel: 0, cloudflare: 0 };
+for (const target of hosts) {
+  // The static file, and on Vercel the records at the end.
+  plan[hostOf(target)] += REQUESTS + (target === "next" ? 2 : 1);
+  plan.cloudflare += REQUESTS * PAGE_CALLS;
+}
+if (!agreed(plan)) process.exit();
+const purse = reserve(plan);
+const errors = {};
+const get = async (target, p, id, calls = 0) => {
+  purse.spend(hostOf(target));
+  if (calls) purse.spend("cloudflare", calls);
   const t0 = performance.now();
-  const res = await fetch(origin + p, {
+  const res = await fetch(origin(target) + p, {
+    redirect: "manual",
     headers: { "user-agent": "bizbench/1.0", "x-bench-id": id },
   });
+  if (res.headers.get("x-vercel-mitigated"))
+    throw new Error(`Challenged by the host at ${p}: stopping`);
+  errors[target] = res.status >= 400 ? (errors[target] ?? 0) + 1 : 0;
+  if (errors[target] >= 3)
+    throw new Error(`Three errors in a row, last ${res.status} at ${p}: stopping`);
   const first = performance.now() - t0;
   const text = await res.text();
   return {
@@ -55,19 +61,27 @@ const get = async (origin, p, id) => {
   };
 };
 const rows = await Promise.all(
-  Object.entries(hosts).map(async ([target, origin]) => {
+  hosts.map(async (target) => {
     // Open the connection with a file from the CDN, so that TLS is not part of the first time.
-    await get(origin, STATIC[target], `${tag}-open`);
+    await get(target, STATIC[target], `${tag}-open`);
+    // Without this pause fetch() opens a second connection for the first page. Rows of cold.jsonl from
+    // before 25 December 2026 were measured without it: their first time is too high.
+    await new Promise((resolve) => setTimeout(resolve, 40));
     const seen = [];
     for (let i = 0; i < REQUESTS; i++)
       seen.push(
-        await get(origin, `/products/${600 + ((last.length * 7 + i) % 390)}`, `${tag}-${i}`),
+        await get(
+          target,
+          `/products/${600 + ((last.length * 7 + i) % 390)}`,
+          `${tag}-${i}`,
+          PAGE_CALLS,
+        ),
       );
     let instance;
     if (target === "next") {
       const p = JSON.parse(
         Buffer.from(
-          /id="probe">([^<]+)</.exec((await get(origin, "/probe", `${tag}-probe`)).text)[1],
+          /id="probe">([^<]+)</.exec((await get(target, "/probe", `${tag}-probe`)).text)[1],
           "base64",
         ).toString(),
       );
@@ -95,12 +109,8 @@ const rows = await Promise.all(
     };
   }),
 );
-// The page calls the mock API, a Worker, three times.
-for (const target of Object.keys(hosts)) {
-  spent[target === "next" ? "vercel" : "cloudflare"] += REQUESTS + (target === "next" ? 2 : 1);
-  spent.cloudflare += REQUESTS * 3;
-}
-fs.writeFileSync(spentFile, JSON.stringify(spent));
+purse.close();
+fs.mkdirSync(RESULTS, { recursive: true });
 for (const r of rows) {
   fs.appendFileSync(out, JSON.stringify(r) + "\n");
   const [a, ...b] = r.requests.map((x) => x.headersMs),

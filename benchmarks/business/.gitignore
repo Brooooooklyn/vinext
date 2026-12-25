@@ -39,6 +39,7 @@ next-env.d.ts
 /live/state.json
 /live/backend/wrangler.json
 .wrangler/
+.wrangler-*.json
 /live/results/
 /live/spent.json
 /live/captured-*.json

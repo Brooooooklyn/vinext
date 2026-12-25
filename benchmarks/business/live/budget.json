@@ -1,0 +1,13 @@
+{
+  "//": "The most requests that all hosted runs together may send, counted in spent.json from the first run on. Raise a limit only with the approval of whoever pays, and add a line to `grants`.",
+  "limits": { "cloudflare": 25701, "vercel": 4046 },
+  "grants": [
+    { "date": "2026-12-22", "cloudflare": 10740, "vercel": 10000 },
+    {
+      "date": "2026-12-25",
+      "cloudflare": 15000,
+      "vercel": 1200,
+      "note": "On top of 10,701 and 2,846 already sent. What was left of the first grant has lapsed. Vercel: 1,200 per release."
+    }
+  ]
+}

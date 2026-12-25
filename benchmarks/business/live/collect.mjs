@@ -3,6 +3,7 @@
 //   node live/collect.mjs results/vinextEast-....json   ->  the same name with .events.jsonl
 // Only the fields that analyse.mjs needs. Run it half a minute after the measurement: logs arrive late.
 import fs from "node:fs";
+if (process.env.BENCH_LOCAL) throw new Error("BENCH_LOCAL is set: there are no logs to download");
 const file = process.argv[2];
 const run = JSON.parse(fs.readFileSync(file, "utf8"));
 const state = JSON.parse(fs.readFileSync(new URL("state.json", import.meta.url), "utf8"));

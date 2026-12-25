@@ -3,40 +3,48 @@
 // time until the response headers arrive over a connection that is already open, all variants in turn.
 // Then the landing page's scripts and styles as they are downloaded from each host.
 //
-//   node live/static.mjs [--n=30] [--warm=2]        writes results/static-<time>.json
+//   node live/static.mjs [--n=30] [--warm=2] [--out=live/results] [--yes]     writes static-<time>.json
 //
 // `/_next/static/bench/landing.html` is the landing page's HTML, deployed as a plain file by hand.
-// Requests count in live/spent.json, with the same limits as live/measure.mjs.
+// live/budget.mjs limits the requests of all runs together. Without --yes it only prints the plan.
 import fs from "node:fs";
 import path from "node:path";
+import { reserve } from "./budget.mjs";
+import { origin } from "./hosts.mjs";
+import { agreed, arg, hostOf, RESULTS } from "./measure.mjs";
 
-const LIVE = import.meta.dirname;
-const MAX_TOTAL = { vercel: 10_000, cloudflare: 10_740 };
-const arg = (name, fallback) =>
-  process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3) ?? fallback;
 const N = Number(arg("n", 30));
 const WARM = Number(arg("warm", 2));
-const state = JSON.parse(fs.readFileSync(path.join(LIVE, "state.json"), "utf8"));
-const worker = (name) => `https://${state.names[name]}.${state.workersSubdomain}.workers.dev`;
-const ORIGINS = {
-  next: `https://${state.names.next}.vercel.app`,
-  vinextEast: worker("vinextEast"),
-  vinext: worker("vinext"),
+const TARGETS = ["next", "vinextEast", "vinext"];
+/** The most scripts and styles that are read of one landing page. */
+const MAX_FILES = 25;
+// The three landing pages, the cases below in turn, and the files of each page.
+const plan = {
+  vercel: 1 + 2 * (N + WARM) + MAX_FILES,
+  cloudflare: 2 + 4 * (N + WARM) + 2 * MAX_FILES,
 };
-const spentFile = path.join(LIVE, "spent.json");
-const spent = JSON.parse(fs.readFileSync(spentFile, "utf8"));
+if (!agreed(plan)) process.exit();
+const purse = reserve(plan);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+let count = 0;
 async function get(target, pathname) {
-  const host = target === "next" ? "vercel" : "cloudflare";
-  if (++spent[host] > MAX_TOTAL[host]) throw new Error(`The limit for ${host} is reached`);
-  fs.writeFileSync(spentFile, JSON.stringify(spent));
+  if (!pathname) throw new Error(`The landing page of ${target} names no script`);
+  purse.spend(hostOf(target));
   const start = performance.now();
-  const res = await fetch(ORIGINS[target] + pathname, {
-    headers: { "accept-encoding": "br, gzip", accept: "text/html,*/*" },
+  const res = await fetch(origin(target) + pathname, {
+    redirect: "manual",
+    headers: {
+      "user-agent": "bizbench/1.0",
+      "x-bench-id": `static-${count++}`,
+      "accept-encoding": "br, gzip",
+      accept: "text/html,*/*",
+    },
   });
   const headers = performance.now() - start;
   const body = await res.text();
+  if (res.headers.get("x-vercel-mitigated"))
+    throw new Error(`Challenged by the host at ${pathname}: stopping`);
   if (res.status !== 200) throw new Error(`${target} ${pathname}: ${res.status}`);
   return {
     headers,
@@ -58,7 +66,7 @@ const files = (html) => [
   ),
 ];
 const pages = {};
-for (const target of Object.keys(ORIGINS)) pages[target] = await get(target, "/");
+for (const target of TARGETS) pages[target] = await get(target, "/");
 const firstScript = (t) => files(pages[t].body).find((f) => f.endsWith(".js"));
 const CASES = [
   ["vinextEast", "/", "page"],
@@ -68,11 +76,6 @@ const CASES = [
   ["next", "/", "page"],
   ["next", firstScript("next"), "script"],
 ];
-const plannedCf = 4 * (N + WARM);
-console.log(
-  `${plannedCf} timed requests to Cloudflare, ${MAX_TOTAL.cloudflare - spent.cloudflare} left`,
-);
-if (spent.cloudflare + plannedCf > MAX_TOTAL.cloudflare) throw new Error("That is over the limit");
 const rows = CASES.map(([target, pathname, kind]) => ({ target, pathname, kind, samples: [] }));
 for (let i = -WARM; i < N; i++) {
   for (const row of i % 2 ? rows : rows.toReversed()) {
@@ -82,9 +85,9 @@ for (let i = -WARM; i < N; i++) {
   }
 }
 const loads = {};
-for (const target of Object.keys(ORIGINS)) {
+for (const target of TARGETS) {
   const list = files(pages[target].body);
-  if (target !== "next" && spent.cloudflare + list.length > MAX_TOTAL.cloudflare) {
+  if (list.length > MAX_FILES) {
     console.log(`${target}: page weight skipped, ${list.length} files`);
     continue;
   }
@@ -94,11 +97,9 @@ for (const target of Object.keys(ORIGINS)) {
     loads[target].push({ file, bytes: Buffer.byteLength(body), transferred, encoding });
   }
 }
-const out = path.join(
-  LIVE,
-  "results",
-  `static-${new Date().toISOString().replace(/[:.]/g, "-")}.json`,
-);
+purse.close();
+fs.mkdirSync(RESULTS, { recursive: true });
+const out = path.join(RESULTS, `static-${new Date().toISOString().replace(/[:.]/g, "-")}.json`);
 fs.writeFileSync(out, JSON.stringify({ rows, loads }, null, 1));
 const at = (list, q) => list.toSorted((a, b) => a - b)[Math.floor((list.length - 1) * q)];
 for (const { target, kind, samples } of rows) {
@@ -131,4 +132,4 @@ for (const [target, list] of Object.entries(loads)) {
     js[0]?.encoding,
   );
 }
-console.log(JSON.stringify(spent));
+console.log(out);
